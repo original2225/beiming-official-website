@@ -7,6 +7,7 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
 import { AppShell, ShellRoute } from '../components/layout/AppShell'
+import { NotFoundPage } from '../pages/NotFoundPage'
 import { navDirectionOf, type NavDirection } from './navDepth'
 
 // 公开页
@@ -24,6 +25,7 @@ import { ActivityListPage } from '../pages/public/ActivityListPage'
 import { ActivityDetailPage } from '../pages/public/ActivityDetailPage'
 import { CalendarPage } from '../pages/public/CalendarPage'
 import { ChangelogPage } from '../pages/public/ChangelogPage'
+import { ChangelogDetailPage } from '../pages/public/ChangelogDetailPage'
 
 // 账号
 import { LoginPage } from '../pages/account/LoginPage'
@@ -123,6 +125,7 @@ export function AppRouter() {
       {shell(ROUTES.ACTIVITY_DETAIL, <ActivityDetailPage />, direction)}
       {shell(ROUTES.CALENDAR, <CalendarPage />, direction)}
       {shell(ROUTES.CHANGELOG, <ChangelogPage />, direction)}
+      {shell(ROUTES.CHANGELOG_DETAIL, <ChangelogDetailPage />, direction)}
 
       {/* 社区 */}
       {shell(ROUTES.BOARDS, <BoardListPage />, direction)}
@@ -151,6 +154,18 @@ export function AppRouter() {
       {shell(ROUTES.OPS, <ProtectedRoute requiredRole="HELPER"><OpsOverviewPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.OPS_NODES, <ProtectedRoute requiredRole="HELPER"><OpsNodesPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.OPS_ASSETS, <ProtectedRoute requiredRole="HELPER"><OpsAssetsPage /></ProtectedRoute>, direction)}
+
+      {/* 兜底：任何没匹配上的地址都落在这里。
+          以前没有这条，地址打错时 <Routes> 渲染 null —— 整页空白连顶栏都没有，
+          用户以为卡死、也退不回去（点「更新」点进 /changelog/:id 就是这个症状）。 */}
+      <Route
+        path="*"
+        element={
+          <AppShell pathname="/">
+            <ShellRoute direction="lateral"><NotFoundPage /></ShellRoute>
+          </AppShell>
+        }
+      />
     </Routes>
   )
 }

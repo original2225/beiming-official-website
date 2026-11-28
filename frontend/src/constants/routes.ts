@@ -23,6 +23,7 @@ export const ROUTES = {
   ACTIVITY_DETAIL: '/activities/:id',
   CALENDAR: '/calendar',
   CHANGELOG: '/changelog',
+  CHANGELOG_DETAIL: '/changelog/:id',
 
   // 用户中心
   PROFILE: '/me/profile',

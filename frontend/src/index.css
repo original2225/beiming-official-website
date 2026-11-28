@@ -683,3 +683,262 @@
     }
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════
+   水滴侧边栏（WaterDropSidebar）
+   ── 一套 DOM，各部件原位变形。所有过渡共用 --bm-drop-dur / --bm-drop-ease，
+      同时开始、同时结束，中途不会露出缝隙。 ── */
+
+@layer components {
+  .bm-drop {
+    position: fixed;
+    left: 12px;
+    top: 50%;
+    translate: 0 -50%;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    width: 64px;
+    padding: 10px 8px;
+    /* 水滴感靠非对称圆角 + 半透明玻璃 + 内高光 */
+    border-radius: 34px;
+    background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+    backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid var(--color-rim);
+    box-shadow:
+      0 10px 30px -12px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+    transition:
+      width 420ms cubic-bezier(.34,.78,.24,1),
+      border-radius 420ms cubic-bezier(.34,.78,.24,1),
+      background 420ms cubic-bezier(.34,.78,.24,1);
+    overflow: hidden;
+  }
+
+  /* 展开态。
+     注意：这里的属性只能出现在**一条**规则里 —— 拆成多条时后者会整条覆盖前者，
+     宽度目标值会退回 64px，过渡照跑但宽度纹丝不动，极难看出原因。
+     「物理感」完全交给 420ms 的缓动曲线（前段快、后段慢收），
+     不再叠 animation 做 scale 过冲：fixed + translate 元素上做 scale 会跳，
+     而且和 width 过渡同时跑会抢帧。 */
+  .bm-drop.is-open {
+    width: 232px;
+    border-radius: 26px;
+  }
+
+  /* ── 头像：始终最大，44 → 48 ── */
+  .bm-drop-avatar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    border: 1px solid var(--color-rim);
+    background: color-mix(in srgb, var(--color-surface-elevated) 80%, transparent);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    overflow: hidden;
+    justify-content: center;
+    transition:
+      width 420ms cubic-bezier(.34,.78,.24,1),
+      height 420ms cubic-bezier(.34,.78,.24,1),
+      background 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-open .bm-drop-avatar {
+    width: 100%;
+    height: 52px;
+    padding: 0 6px;
+    border-radius: 16px;
+    justify-content: flex-start;
+    cursor: default;
+  }
+
+  /* 头像首字：后端没有头像 URL，用用户名首字，展开后不变形 */
+  .bm-drop-initial {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    font-family: var(--font-display, inherit);
+    font-size: 1.05rem;
+    color: var(--color-indigo);
+    flex: 0 0 auto;
+  }
+
+  /* 用户名：收起时占 0 宽、透明，保留在 DOM 里才跟得上宽度 */
+  .bm-drop-name {
+    flex: 0 0 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 0;
+    font-size: 0.8rem;
+    color: var(--color-text-primary);
+    transition:
+      flex-basis 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-open .bm-drop-name {
+    flex: 0 0 auto;
+    opacity: 1;
+  }
+
+  /* ── 弹性空白热区：点它拉抽屉 ──
+     flex:1 挂在直接子元素上，不能套进 nav（会缩成一条点不中）。 */
+  .bm-drop-gap {
+    flex: 1 1 auto;
+    min-height: 22px;
+    border-radius: 12px;
+    cursor: grab;
+    transition: background 160ms ease;
+  }
+
+  .bm-drop-gap:hover {
+    background: color-mix(in srgb, var(--color-highlight) 40%, transparent);
+  }
+
+  /* ── 菜单 ── */
+  .bm-drop-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .bm-drop-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 13px;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    transition:
+      background 160ms ease,
+      color 160ms ease;
+    white-space: nowrap;
+  }
+
+  .bm-drop-item:hover {
+    background: color-mix(in srgb, var(--color-highlight) 55%, transparent);
+    color: var(--color-text-primary);
+  }
+
+  .bm-drop-item.is-active {
+    background: color-mix(in srgb, var(--color-indigo) 22%, transparent);
+    color: var(--color-indigo);
+  }
+
+  /* 图标：与头像不同尺寸，但彼此严格同大小 */
+  .bm-drop-icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+  }
+
+  /* 文字标签：收起时 0 宽透明，展开时出现 */
+  .bm-drop-label {
+    flex: 0 0 0;
+    min-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    font-size: 0.82rem;
+    transition:
+      flex-basis 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-open .bm-drop-label {
+    flex: 1 1 auto;
+    opacity: 1;
+  }
+
+  /* ── 底部放大镜 → 搜索框 ──
+     收起是 38×38 圆形按钮；展开后按钮保持圆形，输入框长出来占满剩余宽度。
+     不用 display:none，靠 width / opacity / pointer-events 过渡。 */
+  .bm-drop-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    flex: 0 0 auto;
+  }
+
+  .bm-drop-search-btn {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    transition:
+      background 160ms ease,
+      color 160ms ease,
+      border-color 160ms ease;
+  }
+
+  .bm-drop-search-btn:hover {
+    background: color-mix(in srgb, var(--color-highlight) 55%, transparent);
+    color: var(--color-text-primary);
+  }
+
+  .bm-drop.is-searching .bm-drop-search-btn {
+    color: var(--color-indigo);
+    border-color: color-mix(in srgb, var(--color-indigo) 40%, transparent);
+  }
+
+  .bm-drop-search-input {
+    width: 0;
+    flex: 0 0 0;
+    min-width: 0;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    outline: none;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-size: 0.8rem;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      flex-basis 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1),
+      padding 420ms cubic-bezier(.34,.78,.24,1),
+      background 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-searching .bm-drop-search-input {
+    flex: 1 1 auto;
+    padding: 0 12px;
+    opacity: 1;
+    pointer-events: auto;
+    background: color-mix(in srgb, var(--color-surface-elevated) 70%, transparent);
+    border: 1px solid var(--color-rim);
+  }
+
+  /* 系统设了「减少动态效果」：只保留 1ms 直接切换，信息一点不少 */
+  @media (prefers-reduced-motion: reduce) {
+    .bm-drop,
+    .bm-drop-avatar,
+    .bm-drop-name,
+    .bm-drop-label,
+    .bm-drop-search-input {
+      transition-duration: 1ms;
+    }
+    .bm-drop.is-open {
+      animation: none;
+    }
+  }
+}

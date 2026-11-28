@@ -24,6 +24,8 @@ import { useLocation } from 'react-router-dom'
 import { PublicNav } from './PublicNav'
 import { AdminSidebar } from './AdminSidebar'
 import { InkWashBg } from '../community/InkWashBg'
+import { WaterDropSidebar } from './WaterDropSidebar'
+import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
 import type { NavDirection } from '../../app/navDepth'
 
@@ -64,6 +66,9 @@ export function ShellRoute({ direction, children }: { direction: NavDirection; c
 export function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const staff = isStaffPath(pathname)
   const community = pathname.startsWith('/community')
+  // 水滴侧栏只在**已登录**的公开页出现；后台已经有 AdminSidebar，不再叠一层。
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const showWaterDrop = isAuthenticated && !staff
 
   if (staff) {
     return (
@@ -81,7 +86,12 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
     <div className={cn('min-h-screen bg-surface-dark flex flex-col', community && 'community-light')}>
       {community && <InkWashBg />}
       <PublicNav />
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 relative z-10">{children}</main>
+      {/* key=pathname：切页时组件重挂，抽屉状态自然重置（比在 effect 里 setState 干净，也避开 react-hooks/set-state-in-effect） */}
+      {showWaterDrop && <WaterDropSidebar key={pathname} />}
+      {/* 侧栏是覆盖式，不推挤内容；给正文留一点左内边距避免图标压字（收起态 64px + 12px 偏移） */}
+      <main className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pl-24')}>
+        {children}
+      </main>
     </div>
   )
 }
