@@ -588,6 +588,22 @@
 .bm-tear-cast { fill: rgba(16, 30, 36, 0.13); }
 .bm-tear-lip { opacity: 0.98; }
 .bm-tear-shade { fill: rgba(74, 66, 50, 0.22); }
-.bm-tear-rim-dark { fill: none; stroke: rgba(58, 70, 76, 0.20); stroke-width: 4; stroke-linejoin: round; }
-.bm-tear-rim-light { fill: none; stroke: rgba(255, 253, 245, 0.85); stroke-width: 1.8; stroke-linejoin: round; }
-.bm-tear-rim-edge { fill: none; stroke: rgba(150, 165, 172, 0.7); stroke-width: 0.9; stroke-linejoin: round; }
+/* 纸芯带：撕开处露出的纸胎，暖白，比正面暗一点 */
+.bm-tear-core { fill: #F5F1E4; }
+/* 撕线本身：极细暗线收边（只留这一根，另两根等宽描边已删） */
+.bm-tear-rim-edge {
+  fill: none;
+  stroke: rgba(146, 138, 118, 0.55);
+  stroke-width: 0.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+/* 纸纤维：细、半透明、圆头，比纸芯更亮更灰 */
+.bm-tear-fiber {
+  fill: none;
+  stroke: rgba(255, 253, 246, 0.55);
+  stroke-width: 0.55;
+  stroke-linecap: round;
+}
+/* 纸芯颗粒 */
+.bm-tear-grain { fill: #C9BFA6; }
