@@ -409,6 +409,159 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
         return Integer.parseInt(value.toString());
     }
 
+
+    // ══════════════════════════════════════════════════════════════════════
+    // 回读（2026-11-29 补）
+    //
+    // 此前本类只有写路径：写库成功、接口 200、审计也写了，但后端一重启
+    // CommunityStore 的内存集合全空，板块/帖子/评论/工单/处罚静默消失。
+    // 下面的 load* 是「假持久化」的收口——写入必须能被读回，才算落库。
+    //
+    // 约定：返回 camelCase 键，映射回记录对象由 CommunityStore.hydrate() 负责；
+    // 这里只读库，不做业务过滤（除互动的 active=true，见 loadReactions/loadFavorites）。
+    // jsonb 列统一 ::text 取出再交给 ObjectMapper，避免驱动返回 PGobject。
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Override
+    public List<Map<String, Object>> loadBoards() {
+        return jdbc.queryForList("""
+                SELECT board_id AS "boardId", slug, name, description, visibility, status,
+                       allowed_post_types::text AS "allowedPostTypes", tags::text AS "tags",
+                       sort_order AS "sortOrder", last_post_at AS "lastPostAt",
+                       created_at AS "createdAt", updated_at AS "updatedAt", archived_at AS "archivedAt"
+                FROM community_boards
+                ORDER BY sort_order ASC, created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadPosts() {
+        return jdbc.queryForList("""
+                SELECT post_id AS "postId", board_id AS "boardId", type, title, summary, body,
+                       tags::text AS "tags", status, author_user_id AS "authorUserId",
+                       author_snapshot::text AS "authorSnapshot",
+                       linked_content_snapshot::text AS "linkedContentSnapshot",
+                       linked_resource_snapshot::text AS "linkedResourceSnapshot",
+                       poll_id AS "pollId", like_count AS "likeCount", favorite_count AS "favoriteCount",
+                       view_count AS "viewCount", accepted_comment_id AS "acceptedCommentId",
+                       last_comment_at AS "lastCommentAt", submitted_at AS "submittedAt",
+                       reviewed_at AS "reviewedAt", reviewer_user_id AS "reviewerUserId",
+                       review_comment AS "reviewComment", notification_status AS "notificationStatus",
+                       notification_failure::text AS "notificationFailure",
+                       created_at AS "createdAt", updated_at AS "updatedAt",
+                       offline_at AS "offlineAt", archived_at AS "archivedAt", deleted_at AS "deletedAt"
+                FROM community_posts
+                ORDER BY created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadComments() {
+        return jdbc.queryForList("""
+                SELECT comment_id AS "commentId", post_id AS "postId", parent_comment_id AS "parentCommentId",
+                       body, status, author_user_id AS "authorUserId", author_snapshot::text AS "authorSnapshot",
+                       like_count AS "likeCount", is_accepted_answer AS "isAcceptedAnswer",
+                       submitted_at AS "submittedAt", reviewed_at AS "reviewedAt", review_comment AS "reviewComment",
+                       created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+                FROM community_comments
+                ORDER BY created_at ASC
+                """);
+    }
+
+    /** 只读 active=true：取消点赞后 active 置 false，不该在重启后复活成已点赞。 */
+    @Override
+    public List<Map<String, Object>> loadReactions() {
+        return jdbc.queryForList("""
+                SELECT target_type AS "targetType", target_id AS "targetId", actor_user_id AS "actorUserId",
+                       reaction_type AS "reactionType", active
+                FROM community_reactions
+                WHERE active = true
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadFavorites() {
+        return jdbc.queryForList("""
+                SELECT post_id AS "postId", actor_user_id AS "actorUserId", active
+                FROM community_favorites
+                WHERE active = true
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadPolls() {
+        return jdbc.queryForList("""
+                SELECT poll_id AS "pollId", post_id AS "postId", title, description, status,
+                       options_payload::text AS "options", multiple_choice AS "multipleChoice",
+                       min_choices AS "minChoices", max_choices AS "maxChoices",
+                       eligible_visibility AS "eligibleVisibility", anonymous_result AS "anonymousResult",
+                       vote_count AS "voteCount", opens_at AS "opensAt", closes_at AS "closesAt",
+                       created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM community_polls
+                ORDER BY created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadPollVotes() {
+        return jdbc.queryForList("""
+                SELECT poll_id AS "pollId", actor_user_id AS "actorUserId", option_ids::text AS "optionIds"
+                FROM community_poll_votes
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadReports() {
+        return jdbc.queryForList("""
+                SELECT report_id AS "reportId", target_type AS "targetType", target_id AS "targetId",
+                       reason_type AS "reasonType", description, evidence_links::text AS "evidenceLinks",
+                       status, reporter_user_id AS "reporterUserId", reporter_snapshot::text AS "reporterSnapshot",
+                       assignee_user_id AS "assigneeUserId", resolution, linked_penalty_id AS "linkedPenaltyId",
+                       notification_status AS "notificationStatus",
+                       created_at AS "createdAt", updated_at AS "updatedAt", resolved_at AS "resolvedAt"
+                FROM community_reports
+                ORDER BY created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadTickets() {
+        return jdbc.queryForList("""
+                SELECT ticket_id AS "ticketId", type, title, status, priority,
+                       creator_user_id AS "creatorUserId", creator_snapshot::text AS "creatorSnapshot",
+                       assignee_user_id AS "assigneeUserId", related_object::text AS "relatedObject",
+                       last_reply_at AS "lastReplyAt", resolved_at AS "resolvedAt", closed_at AS "closedAt",
+                       created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM community_tickets
+                ORDER BY created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadTicketMessages() {
+        return jdbc.queryForList("""
+                SELECT message_id AS "messageId", ticket_id AS "ticketId", message_type AS "messageType",
+                       body, author_user_id AS "authorUserId", author_snapshot::text AS "authorSnapshot",
+                       attachments::text AS "attachments", created_at AS "createdAt"
+                FROM community_ticket_messages
+                ORDER BY created_at ASC
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadPenalties() {
+        return jdbc.queryForList("""
+                SELECT penalty_id AS "penaltyId", target_user_id AS "targetUserId",
+                       target_member_id AS "targetMemberId", type, status, reason, public_reason AS "publicReason",
+                       evidence_report_id AS "evidenceReportId", related_post_id AS "relatedPostId",
+                       related_comment_id AS "relatedCommentId", starts_at AS "startsAt", expires_at AS "expiresAt",
+                       created_by AS "createdBy", revoked_by AS "revokedBy", revoked_at AS "revokedAt",
+                       revoke_reason AS "revokeReason", created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM community_penalties
+                ORDER BY created_at ASC
+                """);
+    }
+
     private String text(Map<String, Object> source, String key) {
         if (source == null) {
             return null;

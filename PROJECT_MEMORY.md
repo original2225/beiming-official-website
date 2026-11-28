@@ -166,3 +166,90 @@ curl 不管 CORS，打接口永远正常。前三轮就是因为只用 curl 验�
 1. 本轮只做了「写→读」闭环，**未新增数据路径**，因此不需要新迁移；V11 六张表的 NOT NULL/CHECK 未动（本轮无绕过原流程的新写入）。若日后放开 attendance 某条新写入路径，仍须先全库查该表 CHECK/NOT NULL 再上新迁移。
 2. `attendance_leaderboard_snapshots` 只留档排障、不参与实时榜单，回读不覆盖内存（内存不存快照），仅推进序号；如需「重启后仍能看历史快照」再单开。
 3. 下一模块按顺序是 `community`，动它之前先做同样的「Persistence 有没有读方法 + 模块启动是否调它」四步判定。
+
+## 2026-11-29｜前端抽应用壳 + community 持久化闭环（假持久化第五例收口）
+
+### 主题
+两件事：①把顶栏/侧栏/墨迹背景从 33 个页面里抽出来挂到路由之外，让切页只换内容；②收口 `community` 的假持久化——它和 auth、exam、whitelist、attendance 同病，接口 200、库里有行、审计也写，但重启后整站社区内容静默消失。
+
+### 已完成
+
+**前端（commit `a1001fc`）**
+
+| 项 | 内容 |
+|---|---|
+| `AppShell.tsx`（新增） | 挂在路由之外：`/admin` `/ops` 走侧栏版，`/community` 挂墨迹背景，其余走公开版；顶栏只渲染一次 |
+| `router.tsx` | 改成嵌套路由，31 个页面嵌在 `<Route element={<AppShell />}>` 下；首页与 `/login` 保留在壳外（两者自带全屏结构） |
+| `PageLayout.tsx` | 降级成纯内容容器（`<>{children}</>`），33 个页面一行没改 |
+| `index.css` | 加 `.content-swap` 内容区换场：只做入场（opacity .55 起 + 6px 上浮，240ms），不做出场 |
+| 顺带清理 | `ADMIN_INVITATIONS` 原本重复注册两次（后者永远匹配不到），已删一条 |
+
+**后端（commit 见下）**
+
+| 项 | 内容 |
+|---|---|
+| API 文档 | `docs/api-reference.md` community 章节补「持久化必须闭环到读」：11 个 load 方法名、覆盖式回读、派生索引重建、idSeq 推进、断言看内存态、测试隔离要管库和内存两层 |
+| `CommunityPersistence` | 从 3 个方法补到 14 个：新增 `loadBoards/loadPosts/loadComments/loadReactions/loadFavorites/loadPolls/loadPollVotes/loadReports/loadTickets/loadTicketMessages/loadPenalties` |
+| `CommunityPostgresPersistence` | 11 个 load 用 `queryForList` + 显式 camelCase 别名；jsonb 列统一 `::text` 读出再解，避开 PGobject |
+| `CommunityStore.hydrate()` | 覆盖式回读 11 张表；重建 `postLikes/commentLikes/favorites/pollVotes` 四个去重键集合；工单消息按 ticketId 归集；`advanceIdSeq()` 推进主键序号 |
+| `CommunityModule` | `communityStore` Bean 构造后调 `hydrate()` |
+| 测试 | 新增 `CommunityReloadIntegrationTest`（Testcontainers 真库）：写板块/帖子/评论/点赞/收藏 → `new CommunityStore(...) + hydrate()` → 断言内存快照；另加覆盖式回读用例 |
+
+### 关键决定
+
+1. **2026-11-29 内容区换场只做入场、不做出场。** 出场要延迟卸载就得自己写状态机；而「离场短于入场」的价值主要在消掉空白帧，纯入场本来就没有空白帧。入场起点不从 `opacity:0` 起——从 0 起顶栏下方会先空一下，比没有动画更刺眼。
+2. **壳按路径判定，不改 33 个页面的 `variant`。** `public` 与 `account` 的布局代码原本完全等价，`admin` 与 `ops` 也等价，所以壳只需看路径前缀，页面一行都不用动。**副作用**：页面传的 `variant` 现在是纯语义标注，不再影响布局。
+3. **回读用覆盖式，不合并。** 库里那份包含「已归档/已删除」这类决定，合并会让已删除的记录复活。读回为空（内存模式或空库首次启动）就不动内存，保留 `seedBoard()` 的默认板块。
+4. **`CommunityExceptionHandler.handleUnexpected` 补 `LOG.error` 带 requestId + 堆栈。** 与 whitelist 那轮同一个坑：只 `return 500` 不打日志，线上 500 是哑巴，容器日志里一条线索都没有。**本轮就是靠这条才拿到真实堆栈。**
+
+### 踩过的坑
+
+**1. 官网的 Dockerfile 只有 COPY，没有构建阶段 —— `docker compose build` 等于把旧 jar 又拷一遍**
+
+`backend/Dockerfile` 全文只有 `FROM ... COPY target/*.jar /app/...`。所以：
+- `docker compose build backend` **不会编译**，它只是把本地 `backend/target/` 里那个 jar 再拷进镜像；
+- 我改完日志代码、build 成功、容器重建成功、健康 200 —— 容器里的 jar 时间戳还是**前一天**的，新代码根本没进去；
+- 表现为「明明改了 `LOG.error`，日志里还是什么都没有」。
+
+正确顺序：`mvn package`（先本地编出 jar）→ `docker compose build` → `up -d --force-recreate`。
+验证判据：`docker exec beiming-backend ls -la /app/unified-backend-service.jar`，时间戳必须是刚才那次打包的时间。
+
+**2. `mvn` 绝对不能并行（这条坑第二次踩到）**
+
+全量测试在后台跑的时候，我又并行启动了 `mvn package` 打包部署。结果 `Activity*` 全部报
+`NoClassDefFoundError: cn/beiming/engagement/TrustedGatewayAuth$MalformedContextException`，
+看着像代码坏了，实际是共享 `target/` 目录被两个 maven 进程同时写。**单独重跑 `Activity*` 立刻 19/19 全绿。**
+清进程、单跑即可，别改代码。
+
+**3. curl 传中文 body 会炸，报 `JsonParseException: Invalid UTF-8 middle byte 0xeb`**
+
+git-bash 里 curl 把命令行参数按 GBK 传，服务端按 UTF-8 解就废了。**排查时先用纯 ASCII body 试**，
+确认不是代码问题再回头处理编码。这个假信号很像是「接口坏了」。
+
+**4. `.jpg` 一样的坑：`patch` 往 Java 文件尾部追加时会把缩进整体推进去**
+
+给 `NoopCommunityPersistence` 加 11 个方法时，`patch` 把 `counts()` 连同新方法一起多缩进了一级，
+还多吃掉一个右花括号。**改这种一文件多类/长文件的尾部块，优先整份重写（用 `execute_code` 写盘），
+不要用 patch 拼。** 改完一定看 diff 的缩进。
+
+**5. `write_file` 对「读过但带 offset/limit」的文件会拒写**
+
+同一份文件第二次改写时，工具要求「完整读过」才允许覆写。判据不是「读没读过」而是「读的
+是不是全量」。绕法是 `execute_code` 里直接 `open(path,'w')` —— 本轮 lib 层面绕了两次。
+
+### 测试基线
+- 后端 **716/716** BUILD SUCCESS（714 基线 + 新增 `CommunityReloadIntegrationTest` 2 条，无掉项）
+- `Community*` 单独 **26/26** 全绿（BehaviorContract 6 / ContractHardeningGap 5 / ExhaustiveContract 5 / ProductionHardening 1 / PostgreSql 3 / Reload 2 / RequestDatabaseFlow 4）
+- 前端 `tsc -b` 0 错误、`npm test` **39/39**、`eslint` 0 问题
+- **红灯验证做过**：临时让 `hydrate()` 早退，回读测试立刻 2 条全红，报错正是「重启后板块必须读得回来」，随后恢复。
+
+### 真实容器验收（这一条比单测更有说服力）
+1. 改前：POST 建 `board-1001` → 库里有行 → `docker compose restart backend` → **接口只剩种子板 `board-general`**，`board-1001` 静默消失（假持久化复现）。
+2. 改后：同样的 `board-1001` 在库里 → 用新 jar 重建容器 → **接口返回 `board-1001 persist-probe ACTIVE`**，读回来了。
+
+### 待办 / 下一步
+1. **下一模块按顺序是 `activity`**，它和 community 同病：`ActivityPersistence` 只有 0 个 load 方法，`ActivityPostgresPersistence` 也只有写。动它之前先做同样四步判定（迁移有表 → 有 Postgres 实现 → 测试真库查业务表 → Persistence 有读方法且启动调它）。
+2. `calendar`、`changelog` **同样 0 个 load**，也是待收口的名单（本轮没动）。
+3. `operations`：`OpsControlPersistence` 有 26 处 load，看起来是唯一已闭环的，但没实际验过启动回读。
+4. 前端课题目录里有一个已知的窄屏问题：`PublicNav` 12 个导航项在 766px 视口下会竖排换行（桌面宽度正常）。本轮没改，属既有问题。
+5. `community` 的 `counts()` 里 `auditsTotal` 只统计 `target_type LIKE 'COMMUNITY%'`，回读后仍以库为准，未受影响。

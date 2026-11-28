@@ -2,6 +2,7 @@ package cn.beiming.engagement.persistence;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.List;
 import java.util.Map;
 
 public interface CommunityPersistence {
@@ -13,4 +14,38 @@ public interface CommunityPersistence {
                       Map<String, Object> responseBody, int responseCode);
 
     Map<String, Object> counts();
+
+    // ── 回读契约（2026-11-29 补）──────────────────────────────────────────────
+    //
+    // 此前本接口只有写方法，一个读方法都没有：接口 200、库里有行、审计也写了，
+    // 但后端一重启内存集合全空，板块/帖子/评论/工单/处罚全部静默消失。
+    // 这与 auth、exam、whitelist、attendance 是同一个「假持久化」形态（第五例）。
+    //
+    // 返回行统一用 camelCase 键，由 CommunityStore.hydrate() 映射回记录对象；
+    // 实现方只负责原样读库，不做业务判定。
+
+    List<Map<String, Object>> loadBoards();
+
+    List<Map<String, Object>> loadPosts();
+
+    List<Map<String, Object>> loadComments();
+
+    /** 只返回 active=true 的点赞，用于重建点赞去重键集合。 */
+    List<Map<String, Object>> loadReactions();
+
+    /** 只返回 active=true 的收藏。 */
+    List<Map<String, Object>> loadFavorites();
+
+    List<Map<String, Object>> loadPolls();
+
+    List<Map<String, Object>> loadPollVotes();
+
+    List<Map<String, Object>> loadReports();
+
+    List<Map<String, Object>> loadTickets();
+
+    /** 工单消息单独读回，由 hydrate 按 ticketId 归集进各自的 TicketRecord。 */
+    List<Map<String, Object>> loadTicketMessages();
+
+    List<Map<String, Object>> loadPenalties();
 }

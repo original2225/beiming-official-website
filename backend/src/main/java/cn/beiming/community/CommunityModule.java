@@ -47,7 +47,11 @@ import java.util.concurrent.ConcurrentHashMap;
 class CommunityModule {
     @Bean
     CommunityStore communityStore(CommunityTestControls testControls, CommunityPersistence persistence) {
-        return new CommunityStore(testControls, persistence);
+        CommunityStore store = new CommunityStore(testControls, persistence);
+        // 启动回读：让库成为真实存储，而不是只在写的时候碰一下库。
+        // 漏了这行，接口照旧 200、库里有行、审计也写，但重启后全部静默消失（第五次假持久化）。
+        store.hydrate();
+        return store;
     }
 
     @Bean
@@ -635,6 +639,8 @@ class CommunityController {
 
 class CommunityStore {
     private static final String NOW = "2026-05-24T12:00:00Z";
+    /** 回读 jsonb 列用；只做反序列化，不带任何配置。 */
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private static final Set<String> BOARD_STATUSES = Set.of("DRAFT", "ACTIVE", "LOCKED", "ARCHIVED");
     private static final Set<String> VISIBILITIES = Set.of("PUBLIC", "MEMBER_ONLY", "STAFF_ONLY");
     private static final Set<String> POST_TYPES = Set.of("DISCUSSION", "QUESTION", "GUIDE", "SHOWCASE", "SUGGESTION", "ANNOUNCEMENT_DISCUSSION", "RESOURCE_DISCUSSION");
@@ -2197,6 +2203,581 @@ class CommunityStore {
         return values;
     }
 
+    /**
+     * 启动回读：把库里已有的社区状态读回内存。
+     *
+     * <p>此前 {@link CommunityPersistence} 只有写方法、一个 load 都没有：接口 200、库里有行、
+     * 审计也写了，但后端一重启 {@code CommunityStore} 的内存集合全空，板块/帖子/评论/工单/处罚
+     * 静默消失，无异常无告警。与 auth、exam、whitelist、attendance 是同一个「假持久化」形态（第五例）。
+     *
+     * <p><b>覆盖而非合并</b>：库里那份是运维的真实状态，包含「已归档 / 已删除」这类决定，
+     * 合并会让已删除的记录复活。读回为空（内存模式、或空库首次启动）就什么都不做，
+     * 保持初始状态连同 {@link #seedBoard()} 的默认板块。
+     *
+     * <p>回读后必须重建派生索引并推进 {@code idSeq}——否则重启后新建的 {@code board-1001}
+     * 会撞库里已有的同号主键（whitelist、attendance 都踩过这个坑）。
+     */
+    synchronized void hydrate() {
+        List<Map<String, Object>> storedBoards = persistence.loadBoards();
+        if (storedBoards != null && !storedBoards.isEmpty()) {
+            Map<String, BoardRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedBoards) {
+                BoardRecord board = boardFromRow(row);
+                if (board != null) loaded.put(board.boardId, board);
+            }
+            if (!loaded.isEmpty()) {
+                boards.clear();
+                boards.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedPosts = persistence.loadPosts();
+        if (storedPosts != null && !storedPosts.isEmpty()) {
+            Map<String, PostRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedPosts) {
+                PostRecord post = postFromRow(row);
+                if (post != null) loaded.put(post.postId, post);
+            }
+            if (!loaded.isEmpty()) {
+                posts.clear();
+                posts.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedComments = persistence.loadComments();
+        if (storedComments != null && !storedComments.isEmpty()) {
+            Map<String, CommentRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedComments) {
+                CommentRecord comment = commentFromRow(row);
+                if (comment != null) loaded.put(comment.commentId, comment);
+            }
+            if (!loaded.isEmpty()) {
+                comments.clear();
+                comments.putAll(loaded);
+            }
+        }
+
+        // 互动三类：重建去重键集合。不重建的话重启后「重复点赞」会被判成首次，
+        // 「取消点赞」也找不到记录，计数会越点越多。
+        List<Map<String, Object>> storedReactions = persistence.loadReactions();
+        if (storedReactions != null && !storedReactions.isEmpty()) {
+            postLikes.clear();
+            commentLikes.clear();
+            for (Map<String, Object> row : storedReactions) {
+                String targetType = text(row, "targetType");
+                String targetId = text(row, "targetId");
+                String actorUserId = text(row, "actorUserId");
+                if (targetType == null || targetId == null || actorUserId == null) continue;
+                if (!truthy(row.get("active"))) continue;
+                if ("POST".equals(targetType)) postLikes.add(actorUserId + ":POST:" + targetId);
+                else if ("COMMENT".equals(targetType)) commentLikes.add(actorUserId + ":COMMENT:" + targetId);
+            }
+        }
+
+        List<Map<String, Object>> storedFavorites = persistence.loadFavorites();
+        if (storedFavorites != null && !storedFavorites.isEmpty()) {
+            favorites.clear();
+            for (Map<String, Object> row : storedFavorites) {
+                String postId = text(row, "postId");
+                String actorUserId = text(row, "actorUserId");
+                if (postId == null || actorUserId == null) continue;
+                if (!truthy(row.get("active"))) continue;
+                favorites.add(actorUserId + ":POST:" + postId);
+            }
+        }
+
+        List<Map<String, Object>> storedPollVotes = persistence.loadPollVotes();
+        if (storedPollVotes != null && !storedPollVotes.isEmpty()) {
+            pollVotes.clear();
+            for (Map<String, Object> row : storedPollVotes) {
+                String pollId = text(row, "pollId");
+                String actorUserId = text(row, "actorUserId");
+                if (pollId == null || actorUserId == null) continue;
+                pollVotes.add(actorUserId + ":" + pollId);
+            }
+        }
+
+        List<Map<String, Object>> storedPolls = persistence.loadPolls();
+        if (storedPolls != null && !storedPolls.isEmpty()) {
+            Map<String, PollRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedPolls) {
+                PollRecord poll = pollFromRow(row);
+                if (poll != null) loaded.put(poll.pollId, poll);
+            }
+            if (!loaded.isEmpty()) {
+                polls.clear();
+                polls.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedReports = persistence.loadReports();
+        if (storedReports != null && !storedReports.isEmpty()) {
+            Map<String, ReportRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedReports) {
+                ReportRecord report = reportFromRow(row);
+                if (report != null) loaded.put(report.reportId, report);
+            }
+            if (!loaded.isEmpty()) {
+                reports.clear();
+                reports.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedTickets = persistence.loadTickets();
+        if (storedTickets != null && !storedTickets.isEmpty()) {
+            Map<String, TicketRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedTickets) {
+                TicketRecord ticket = ticketFromRow(row);
+                if (ticket != null) loaded.put(ticket.ticketId, ticket);
+            }
+            if (!loaded.isEmpty()) {
+                tickets.clear();
+                tickets.putAll(loaded);
+            }
+        }
+
+        // 工单消息按 ticketId 归集回各自的 TicketRecord.messages —— 消息不在 tickets 表里，
+        // 漏了这步重启后所有工单都会变成「没有对话记录」。
+        List<Map<String, Object>> storedMessages = persistence.loadTicketMessages();
+        if (storedMessages != null && !storedMessages.isEmpty()) {
+            for (Map<String, Object> row : storedMessages) {
+                String ticketId = text(row, "ticketId");
+                if (ticketId == null) continue;
+                TicketRecord ticket = tickets.get(ticketId);
+                if (ticket == null) continue;
+                TicketMessageRecord message = ticketMessageFromRow(row);
+                if (message != null && ticket.messages.stream().noneMatch(existing -> Objects.equals(existing.messageId, message.messageId))) {
+                    ticket.messages.add(message);
+                }
+            }
+            for (TicketRecord ticket : tickets.values()) {
+                ticket.messages.sort(Comparator.comparing(message -> message.createdAt == null ? "" : message.createdAt));
+            }
+        }
+
+        List<Map<String, Object>> storedPenalties = persistence.loadPenalties();
+        if (storedPenalties != null && !storedPenalties.isEmpty()) {
+            Map<String, PenaltyRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedPenalties) {
+                PenaltyRecord penalty = penaltyFromRow(row);
+                if (penalty != null) loaded.put(penalty.penaltyId, penalty);
+            }
+            if (!loaded.isEmpty()) {
+                penalties.clear();
+                penalties.putAll(loaded);
+            }
+        }
+
+        advanceIdSeq();
+    }
+
+    /**
+     * 把所有 {@code xxx-<n>} 形式标识里最大的 n 抬到 {@code idSeq} 之上，
+     * 保证重启后新建记录不会撞库里已有的同号主键。解析不出来的忽略即可。
+     */
+    private void advanceIdSeq() {
+        int max = idSeq;
+        for (String id : boards.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : posts.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : comments.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : polls.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : reports.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : tickets.keySet()) max = Math.max(max, numericSuffix(id));
+        for (String id : penalties.keySet()) max = Math.max(max, numericSuffix(id));
+        idSeq = max;
+    }
+
+    private int numericSuffix(String id) {
+        if (id == null) return Integer.MIN_VALUE;
+        int dash = id.lastIndexOf('-');
+        if (dash < 0 || dash == id.length() - 1) return Integer.MIN_VALUE;
+        try {
+            return Integer.parseInt(id.substring(dash + 1));
+        } catch (NumberFormatException exception) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    /**
+     * 清空内存态回到初始（仅同包可见，供测试建立干净基线）。
+     *
+     * <p>有了 {@link #hydrate()} 之后，「删库」不再等于「内存也空」——启动时已把库读进内存。
+     * 测试若只用 SQL 删库、不重置内存，就会在幽灵数据上继续跑。生产路径不会调用它。
+     */
+    synchronized void reset() {
+        boards.clear();
+        posts.clear();
+        comments.clear();
+        polls.clear();
+        reports.clear();
+        tickets.clear();
+        penalties.clear();
+        idempotency.clear();
+        postLikes.clear();
+        commentLikes.clear();
+        favorites.clear();
+        pollVotes.clear();
+        postViewFingerprints.clear();
+        audits.clear();
+        idSeq = 1000;
+    }
+
+    /** 测试用：内存快照，断言回读时必须看它，不能走 HTTP（HTTP 会被内存响应模型冒充成持久化）。 */
+    Map<String, BoardRecord> boardsSnapshot() {
+        return boards;
+    }
+
+    Map<String, PostRecord> postsSnapshot() {
+        return posts;
+    }
+
+    Map<String, CommentRecord> commentsSnapshot() {
+        return comments;
+    }
+
+    Map<String, PollRecord> pollsSnapshot() {
+        return polls;
+    }
+
+    Map<String, ReportRecord> reportsSnapshot() {
+        return reports;
+    }
+
+    Map<String, TicketRecord> ticketsSnapshot() {
+        return tickets;
+    }
+
+    Map<String, PenaltyRecord> penaltiesSnapshot() {
+        return penalties;
+    }
+
+    Set<String> postLikesSnapshot() {
+        return postLikes;
+    }
+
+    Set<String> commentLikesSnapshot() {
+        return commentLikes;
+    }
+
+    Set<String> favoritesSnapshot() {
+        return favorites;
+    }
+
+    Set<String> pollVotesSnapshot() {
+        return pollVotes;
+    }
+
+    int currentIdSeq() {
+        return idSeq;
+    }
+
+    // ── 行 → 记录对象 ──────────────────────────────────────────────────────
+
+    private BoardRecord boardFromRow(Map<String, Object> row) {
+        String boardId = text(row, "boardId");
+        if (boardId == null) return null;
+        BoardRecord board = new BoardRecord();
+        board.boardId = boardId;
+        board.slug = text(row, "slug");
+        board.name = text(row, "name");
+        board.description = text(row, "description");
+        board.visibility = text(row, "visibility");
+        board.status = text(row, "status");
+        board.allowedPostTypes = new ArrayList<>(stringList(row.get("allowedPostTypes")));
+        board.tags = new ArrayList<>(stringList(row.get("tags")));
+        board.sortOrder = intValue(row.get("sortOrder"), 0);
+        board.lastPostAt = iso(row.get("lastPostAt"));
+        board.createdAt = iso(row.get("createdAt"));
+        board.updatedAt = iso(row.get("updatedAt"));
+        board.archivedAt = iso(row.get("archivedAt"));
+        return board;
+    }
+
+    private PostRecord postFromRow(Map<String, Object> row) {
+        String postId = text(row, "postId");
+        if (postId == null) return null;
+        PostRecord post = new PostRecord();
+        post.postId = postId;
+        post.boardId = text(row, "boardId");
+        post.type = text(row, "type");
+        post.title = text(row, "title");
+        post.summary = text(row, "summary");
+        post.body = text(row, "body");
+        post.tags = new ArrayList<>(stringList(row.get("tags")));
+        post.status = text(row, "status");
+        post.author = jsonMap(row.get("authorSnapshot"), text(row, "authorUserId"));
+        post.linkedContentSnapshot = jsonMap(row.get("linkedContentSnapshot"), null);
+        post.linkedResourceSnapshot = jsonMap(row.get("linkedResourceSnapshot"), null);
+        post.pollId = text(row, "pollId");
+        post.likeCount = intValue(row.get("likeCount"), 0);
+        post.favoriteCount = intValue(row.get("favoriteCount"), 0);
+        post.viewCount = intValue(row.get("viewCount"), 0);
+        post.acceptedCommentId = text(row, "acceptedCommentId");
+        post.lastCommentAt = iso(row.get("lastCommentAt"));
+        post.submittedAt = iso(row.get("submittedAt"));
+        post.reviewedAt = iso(row.get("reviewedAt"));
+        post.reviewerUserId = text(row, "reviewerUserId");
+        post.reviewComment = text(row, "reviewComment");
+        post.notificationStatus = text(row, "notificationStatus");
+        post.notificationFailure = jsonMap(row.get("notificationFailure"), null);
+        post.createdAt = iso(row.get("createdAt"));
+        post.updatedAt = iso(row.get("updatedAt"));
+        post.offlineAt = iso(row.get("offlineAt"));
+        post.archivedAt = iso(row.get("archivedAt"));
+        post.deletedAt = iso(row.get("deletedAt"));
+        return post;
+    }
+
+    private CommentRecord commentFromRow(Map<String, Object> row) {
+        String commentId = text(row, "commentId");
+        if (commentId == null) return null;
+        CommentRecord comment = new CommentRecord();
+        comment.commentId = commentId;
+        comment.postId = text(row, "postId");
+        comment.parentCommentId = text(row, "parentCommentId");
+        comment.body = text(row, "body");
+        comment.status = text(row, "status");
+        comment.author = jsonMap(row.get("authorSnapshot"), text(row, "authorUserId"));
+        comment.likeCount = intValue(row.get("likeCount"), 0);
+        comment.isAcceptedAnswer = truthy(row.get("isAcceptedAnswer"));
+        comment.submittedAt = iso(row.get("submittedAt"));
+        comment.reviewedAt = iso(row.get("reviewedAt"));
+        comment.reviewComment = text(row, "reviewComment");
+        comment.createdAt = iso(row.get("createdAt"));
+        comment.updatedAt = iso(row.get("updatedAt"));
+        comment.deletedAt = iso(row.get("deletedAt"));
+        return comment;
+    }
+
+    private PollRecord pollFromRow(Map<String, Object> row) {
+        String pollId = text(row, "pollId");
+        if (pollId == null) return null;
+        PollRecord poll = new PollRecord();
+        poll.pollId = pollId;
+        poll.postId = text(row, "postId");
+        poll.title = text(row, "title");
+        poll.description = text(row, "description");
+        poll.status = text(row, "status");
+        for (Map<String, Object> option : jsonMapList(row.get("options"))) {
+            PollOption parsed = new PollOption();
+            parsed.optionId = text(option, "optionId");
+            parsed.label = text(option, "label");
+            parsed.description = text(option, "description");
+            parsed.voteCount = intValue(option.get("voteCount"), 0);
+            poll.options.add(parsed);
+        }
+        poll.multipleChoice = truthy(row.get("multipleChoice"));
+        poll.minChoices = intValue(row.get("minChoices"), 1);
+        poll.maxChoices = intValue(row.get("maxChoices"), 1);
+        poll.eligibleVisibility = text(row, "eligibleVisibility");
+        poll.anonymousResult = truthy(row.get("anonymousResult"));
+        poll.voteCount = intValue(row.get("voteCount"), 0);
+        poll.opensAt = iso(row.get("opensAt"));
+        poll.closesAt = iso(row.get("closesAt"));
+        poll.createdAt = iso(row.get("createdAt"));
+        poll.updatedAt = iso(row.get("updatedAt"));
+        return poll;
+    }
+
+    private ReportRecord reportFromRow(Map<String, Object> row) {
+        String reportId = text(row, "reportId");
+        if (reportId == null) return null;
+        ReportRecord report = new ReportRecord();
+        report.reportId = reportId;
+        report.targetType = text(row, "targetType");
+        report.targetId = text(row, "targetId");
+        report.reasonType = text(row, "reasonType");
+        report.description = text(row, "description");
+        report.evidenceLinks = new ArrayList<>(stringList(row.get("evidenceLinks")));
+        report.status = text(row, "status");
+        report.reporter = jsonMap(row.get("reporterSnapshot"), text(row, "reporterUserId"));
+        report.assigneeUserId = text(row, "assigneeUserId");
+        report.resolution = text(row, "resolution");
+        report.linkedPenaltyId = text(row, "linkedPenaltyId");
+        report.notificationStatus = text(row, "notificationStatus");
+        report.createdAt = iso(row.get("createdAt"));
+        report.updatedAt = iso(row.get("updatedAt"));
+        report.resolvedAt = iso(row.get("resolvedAt"));
+        return report;
+    }
+
+    private TicketRecord ticketFromRow(Map<String, Object> row) {
+        String ticketId = text(row, "ticketId");
+        if (ticketId == null) return null;
+        TicketRecord ticket = new TicketRecord();
+        ticket.ticketId = ticketId;
+        ticket.type = text(row, "type");
+        ticket.title = text(row, "title");
+        ticket.status = text(row, "status");
+        ticket.priority = text(row, "priority");
+        ticket.creator = jsonMap(row.get("creatorSnapshot"), text(row, "creatorUserId"));
+        ticket.assigneeUserId = text(row, "assigneeUserId");
+        ticket.relatedObject = jsonMap(row.get("relatedObject"), null);
+        ticket.lastReplyAt = iso(row.get("lastReplyAt"));
+        ticket.resolvedAt = iso(row.get("resolvedAt"));
+        ticket.closedAt = iso(row.get("closedAt"));
+        ticket.createdAt = iso(row.get("createdAt"));
+        ticket.updatedAt = iso(row.get("updatedAt"));
+        return ticket;
+    }
+
+    private TicketMessageRecord ticketMessageFromRow(Map<String, Object> row) {
+        String messageId = text(row, "messageId");
+        if (messageId == null) return null;
+        TicketMessageRecord message = new TicketMessageRecord();
+        message.messageId = messageId;
+        message.ticketId = text(row, "ticketId");
+        message.messageType = text(row, "messageType");
+        message.body = text(row, "body");
+        message.author = jsonMap(row.get("authorSnapshot"), text(row, "authorUserId"));
+        message.attachments = jsonMapList(row.get("attachments"));
+        message.createdAt = iso(row.get("createdAt"));
+        return message;
+    }
+
+    private PenaltyRecord penaltyFromRow(Map<String, Object> row) {
+        String penaltyId = text(row, "penaltyId");
+        if (penaltyId == null) return null;
+        PenaltyRecord penalty = new PenaltyRecord();
+        penalty.penaltyId = penaltyId;
+        penalty.targetUserId = text(row, "targetUserId");
+        penalty.targetMemberId = text(row, "targetMemberId");
+        penalty.type = text(row, "type");
+        penalty.status = text(row, "status");
+        penalty.reason = text(row, "reason");
+        penalty.publicReason = text(row, "publicReason");
+        penalty.evidenceReportId = text(row, "evidenceReportId");
+        penalty.relatedPostId = text(row, "relatedPostId");
+        penalty.relatedCommentId = text(row, "relatedCommentId");
+        penalty.startsAt = iso(row.get("startsAt"));
+        penalty.expiresAt = iso(row.get("expiresAt"));
+        penalty.createdBy = text(row, "createdBy");
+        penalty.revokedBy = text(row, "revokedBy");
+        penalty.revokedAt = iso(row.get("revokedAt"));
+        penalty.revokeReason = text(row, "revokeReason");
+        penalty.createdAt = iso(row.get("createdAt"));
+        penalty.updatedAt = iso(row.get("updatedAt"));
+        return penalty;
+    }
+
+    private static String text(Map<String, Object> row, String key) {
+        if (row == null) return null;
+        Object value = row.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private static int intValue(Object value, int fallback) {
+        if (value instanceof Number number) return number.intValue();
+        if (value == null) return fallback;
+        try {
+            return Integer.parseInt(value.toString());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
+    }
+
+    private static boolean truthy(Object value) {
+        if (value instanceof Boolean bool) return bool;
+        if (value == null) return false;
+        if (value instanceof Number number) return number.intValue() != 0;
+        return Boolean.parseBoolean(value.toString());
+    }
+
+    /**
+     * 统一把时间列转成与内存记录同构的 ISO-8601 字符串。
+     * 库里是 timestamptz，驱动可能给 OffsetDateTime / Timestamp / String，三种都要接住。
+     */
+    private static String iso(Object value) {
+        if (value == null) return null;
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant().toString();
+        if (value instanceof java.time.Instant instant) return instant.toString();
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant().toString();
+        if (value instanceof java.time.LocalDateTime local) return local.atOffset(java.time.ZoneOffset.UTC).toInstant().toString();
+        String raw = value.toString();
+        return raw.isBlank() || "null".equals(raw) ? null : raw;
+    }
+
+    /** jsonb 字符串数组列（tags / allowedPostTypes / evidenceLinks）读回。 */
+    private static List<String> stringList(Object value) {
+        List<String> result = new ArrayList<>();
+        if (value == null) return result;
+        String raw = value.toString().trim();
+        if (raw.isEmpty() || "null".equals(raw)) return result;
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = JSON.readTree(raw);
+            if (node.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode element : node) {
+                    if (element.isNull()) continue;
+                    if (element.isTextual()) result.add(element.asText());
+                    else result.add(element.asText(""));
+                }
+                return result;
+            }
+            if (node.isTextual()) {
+                result.add(node.asText());
+                return result;
+            }
+        } catch (Exception ignored) {
+            // 不是 JSON 就当作单个值（内存模式可能直接传 List<String>）
+        }
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof String textValue) result.add(textValue);
+            }
+        }
+        return result;
+    }
+
+    /** jsonb 列表列（附件、选项、证据链接）读回。 */
+    private static List<Map<String, Object>> jsonMapList(Object value) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (value == null) return result;
+        String raw = value.toString().trim();
+        if (raw.isEmpty() || "null".equals(raw)) return result;
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = JSON;
+            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(raw);
+            if (node.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode element : node) {
+                    if (element.isObject()) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> map = mapper.convertValue(element, Map.class);
+                        result.add(map);
+                    } else if (element.isTextual()) {
+                        result.add(linkedMap("__value", element.asText()));
+                    }
+                }
+            }
+        } catch (Exception exception) {
+            return result;
+        }
+        return result;
+    }
+
+    /** jsonb 对象列读回；作者类快照缺失时用 fallbackUserId 兜一个最小快照，避免 NPE。 */
+    private static Map<String, Object> jsonMap(Object value, String fallbackUserId) {
+        if (value != null) {
+            String raw = value.toString().trim();
+            if (!raw.isEmpty() && !"null".equals(raw)) {
+                try {
+                    com.fasterxml.jackson.databind.ObjectMapper mapper = JSON;
+                    com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(raw);
+                    if (node.isObject()) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> map = mapper.convertValue(node, Map.class);
+                        return map;
+                    }
+                } catch (Exception ignored) {
+                    // 落到下面的兜底
+                }
+            }
+        }
+        if (fallbackUserId == null) return new LinkedHashMap<>();
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("userId", fallbackUserId);
+        return fallback;
+    }
+
     private List<String> looseStringList(Map<String, Object> body, String field, int min, int max, int maxLength) {
         Object raw = body.get(field);
         if (raw == null) {
@@ -2531,6 +3112,8 @@ class CommunityException extends RuntimeException {
 
 @RestControllerAdvice(basePackageClasses = CommunityController.class)
 class CommunityExceptionHandler {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CommunityExceptionHandler.class);
+
     @ExceptionHandler(CommunityException.class)
     ResponseEntity<Map<String, Object>> handleCommunity(CommunityException ex) {
         return ResponseEntity.status(ex.httpStatus).body(error(ex.code, ex.getMessage()));
@@ -2541,8 +3124,21 @@ class CommunityExceptionHandler {
         return ResponseEntity.status(404).body(error(40400, "not found"));
     }
 
+    /**
+     * 未预期异常必须落日志。
+     *
+     * <p>原先只 {@code return 500} 不打日志，线上 500 是哑巴——容器日志里一条线索都没有，
+     * 只能靠猜。whitelist 那轮三次 52000 全靠补了这条 {@code LOG.error} 才定位到根因
+     * （真实约束冲突在 Flyway 迁移里，内存测试根本碰不到）。同一个错别再犯第二次。
+     *
+     * <p>响应体仍只返回「community internal error」——堆栈可能含 SQL 和内部字段，
+     * 不能出到客户端；但服务端日志要带 requestId 和完整堆栈。
+     */
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex) {
+        String requestId = CommunityController.requestId();
+        LOG.error("community unhandled exception requestId={} type={} message={}",
+                requestId, ex.getClass().getName(), ex.getMessage(), ex);
         return ResponseEntity.status(500).body(error(54000, "community internal error"));
     }
 

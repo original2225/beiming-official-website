@@ -247,6 +247,18 @@ provider 接口包括 `GET /admin/providers`、`GET /admin/providers/{providerId
 
 PostgreSQL 是 `community` 正式持久化验收依据。成功写接口必须经 `SpringBootTest` 的 `RANDOM_PORT` 通过真实 HTTP 请求进入后端，不允许用 MockMvc，不允许使用 `X-Test-Flow-Id`。测试必须覆盖后台创建 board，用户创建和提交 post，后台审核、下架、归档和删除 post，用户评论和评论审核，like、favorite、poll 创建开放关闭投票，report 创建分配处理，ticket 创建回复关闭，penalty 创建撤销，公开读取与后台读取，字段校验，认证失败，权限不足，资源不存在，状态冲突，幂等重放与冲突，失败降级，审计列表和 ops summary。每个成功写接口必须用独立 SQL 查询验证 `community_boards`、`community_posts`、`community_comments`、`community_reactions`、`community_favorites`、`community_polls`、`community_poll_votes`、`community_reports`、`community_tickets`、`community_ticket_messages` 或 `community_penalties` 对应业务表，以及 `app_audit_logs`、`app_request_logs` 和 `app_idempotency_records`。业务表、公共审计、幂等记录和请求日志必须同事务提交，审计、幂等或请求日志失败必须阻断写操作，幂等冲突必须回滚业务变更，并在测试日志输出 `SQL evidence`。
 
+**持久化必须闭环到读（2026-11-29 补）。** 只写不读的模块不算落库：`CommunityPersistence` 除写方法外还必须提供读回方法，模块启动时必须用它们把库里的状态读回内存。当前读回契约固定为 11 个方法：`loadBoards`、`loadPosts`、`loadComments`、`loadReactions`、`loadFavorites`、`loadPolls`、`loadPollVotes`、`loadReports`、`loadTickets`、`loadTicketMessages`、`loadPenalties`；`NoopCommunityPersistence` 一律返回空集合。
+
+回读必须满足以下口径，缺任一条都视为未闭环：
+
+1. **覆盖而非合并。** 库里有行时整体替换内存集合，不合并。库里那份包含「已归档 / 已删除」这类决定，合并会让已删除的记录复活。读回为空（内存模式或空库首次启动）时不做任何替换，保持初始状态（含 `seedBoard()` 的默认板块）。
+2. **重建派生索引。** 点赞、收藏、投票这三类互动在内存里是 `actorUserId:POST:<postId>` / `actorUserId:COMMENT:<commentId>` / `actorUserId:<pollId>` 形式的去重键集合，必须由 `community_reactions`、`community_favorites`、`community_poll_votes` 的 `active=true` 行重建；否则重启后重复点赞会被判成首次、取消点赞找不到记录。工单消息必须按 `ticketId` 归集回各自的 `TicketRecord.messages`。
+3. **推进主键序号。** 所有 `xxx-<n>` 形式的业务标识里最大的 `n` 必须抬到 `idSeq` 之上，否则重启后新建的 `board-1001` 会撞库里已有的同号主键（whitelist、attendance 都踩过）。
+4. **回读断言必须看内存态本身，不能走 HTTP。** 新起实例的 HTTP 读会被内存响应模型冒充成持久化，这正是假持久化能一直绿的原因。验收方式是「写入 → 重建模块实例 → 断言内存快照」，参照 `AttendanceReloadIntegrationTest`。
+5. **一旦模块有了启动回读，测试的隔离必须同时管库和内存两层。** 同一 Testcontainers 库的数据不随 Spring 上下文重建清空，新上下文启动即回读上一用例的行。使用 `@DirtiesContext` 的用例必须在删库后同步重置内存（同包可见的 `reset()`），否则后续用例跑在幽灵数据上。
+
+回读涉及的列缺失必须先补迁移，不允许只在 Java 对象里放字段。新增列一律用 `ADD COLUMN IF NOT EXISTS`。
+
 ## activity 模块接口
 
 `activity` 由 `engagement-core` 承载，路径前缀为 `/api/v1/activity`，负责活动发布、报名、候补、签到、结果、奖励、贡献候选、审计和运维摘要。公开读取接口不要求认证；`/me/**` 要求登录或可信网关身份头；后台读取要求 `HELPER`、`ADMIN` 或 `OWNER`；活动发布、下架、归档、删除、结果发布和贡献候选生成要求 `ADMIN` 或 `OWNER`，其他活动维护、报名审核、签到和奖励处理允许 `HELPER`、`ADMIN` 或 `OWNER`。`activity` 只能通过 profile 快照、content 快照、notification 降级结果、attendance 贡献候选快照和 calendar summary API 或快照适配，不得直接读取 community、attendance、calendar 或其他模块数据库。
