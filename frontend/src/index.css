@@ -618,6 +618,14 @@
    曲线不用激进 cubic-bezier：那条路已经证明会在中段僵住
    （详见 beiming-ui FlipSurface 卡的「先快后慢必须靠分段关键帧」）。 */
 @layer components {
+  /* ── 三种方向，对应 navDepth 的三种关系 ──
+     lateral  同级或无关跳转：轻微上浮，不给纵深暗示
+     deeper   往下一层（列表 → 详情）：从右侧推入
+     shallower 退回上一层（详情 → 列表）：从左侧退回
+
+     三条共用同一条判据：入场起点不从 opacity:0 起。从 0 起顶栏下方会先空一下，
+     比没有动画更刺眼；0.55 是「看得出在换、又不觉得闪」的量级。 */
+
   @keyframes bm-content-in {
     0% {
       opacity: 0.55;
@@ -629,14 +637,48 @@
     }
   }
 
+  @keyframes bm-content-in-deeper {
+    0% {
+      opacity: 0.55;
+      transform: translateX(18px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes bm-content-in-shallower {
+    0% {
+      opacity: 0.55;
+      transform: translateX(-18px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
   .content-swap {
     animation: bm-content-in 240ms cubic-bezier(.22, .61, .36, 1) both;
   }
 
-  /* 系统设了「减少动态效果」就只留淡入，位移去掉；
-     信息一点不少，只是不上浮。 */
+  /* 纵深位移比上浮稍长一点：横向 18px 在 240ms 内比纵向 6px 更容易被看见，
+     时长给到 280ms 才不显得急。 */
+  .content-swap--deeper {
+    animation: bm-content-in-deeper 280ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+
+  .content-swap--shallower {
+    animation: bm-content-in-shallower 280ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+
+  /* 系统设了「减少动态效果」就整段关掉：
+     换页本身仍然发生，只是不再位移。信息一点不少。 */
   @media (prefers-reduced-motion: reduce) {
-    .content-swap {
+    .content-swap,
+    .content-swap--deeper,
+    .content-swap--shallower {
       animation: none;
     }
   }

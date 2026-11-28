@@ -2,10 +2,12 @@
  * 路由配置 — 公开页 / 用户中心 / 后台 / 运维四个分区
  */
 
-import { Routes, Route } from 'react-router-dom'
+import { useState } from 'react'
+import { Routes, Route, useLocation } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
-import { AppShell } from '../components/layout/AppShell'
+import { AppShell, ShellRoute } from '../components/layout/AppShell'
+import { navDirectionOf, type NavDirection } from './navDepth'
 
 // 公开页
 import { HomePage } from '../pages/public/HomePage'
@@ -52,59 +54,103 @@ import { OpsOverviewPage } from '../pages/ops/OpsOverviewPage'
 import { OpsNodesPage } from '../pages/ops/OpsNodesPage'
 import { OpsAssetsPage } from '../pages/ops/OpsAssetsPage'
 
+/**
+ * 跨路由记住「上一次路径」，据此算出本次换场方向。
+ *
+ * 为什么放在这一层（AppRouter）：它是唯一一个**跨页面存活、又随路由重渲染**的组件。
+ * 放到 ShellRoute 里会被整棵重建，ref 每次初始化成当前路径，永远算不出变化（实测四个跳转全 lateral）。
+ *
+ * 用的是 React 官方的「渲染期间派生 state」写法（带条件守卫，只在路径真变了才 set）：
+ * - 不能在渲染期间写 ref（react-hooks/refs 报错，且 StrictMode 下渲染被丢弃时 ref 已被改脏）；
+ * - 不能在 effect 里 setState（react-hooks/set-state-in-effect 报错）。
+ * 官方的派生写法承认「渲染期间 setState」，React 会丢弃本次渲染并立刻用新值重跑，
+ * 首帧就是正确方向，也不会出现中间态闪烁。
+ */
+function useNavDirection(pathname: string): NavDirection {
+  const [state, setState] = useState<{ path: string; direction: NavDirection }>({
+    path: pathname,
+    direction: 'lateral',
+  })
+  if (state.path !== pathname) {
+    setState({ path: pathname, direction: navDirectionOf(state.path, pathname) })
+  }
+  return state.path === pathname ? state.direction : navDirectionOf(state.path, pathname)
+}
+
+/**
+ * 把页面包进应用壳。
+ *
+ * 方向必须由 AppRouter 计算后传进来 —— 不能放在 ShellRoute 里用 ref 记「上一次路径」：
+ * 每条路由自己带 path 后，切页时 ShellRoute 会被整棵重建，ref 每次初始化成当前路径，
+ * 永远算不出「变化」（实测四个跳转全是 lateral）。
+ *
+ * AppRouter 只在路由变化时重渲染一次，它的 useRef 能跨页面存活，才是记 prev 的正确位置。
+ */
+function shell(path: string, element: React.ReactNode, direction: NavDirection) {
+  return (
+    <Route
+      path={path}
+      element={
+        <AppShell pathname={path}>
+          <ShellRoute direction={direction}>{element}</ShellRoute>
+        </AppShell>
+      }
+    />
+  )
+}
+
 export function AppRouter() {
+  const { pathname } = useLocation()
+  const direction = useNavDirection(pathname)
+
   return (
     <Routes>
       {/* 无壳分支：首页自带全屏视差与固定顶栏；登录页是整屏活页册 */}
       <Route path={ROUTES.HOME} element={<HomePage />} />
-      {/* 登录/注册以弹窗承载，/login 作为未登录落地页（ProtectedRoute 回跳目标） */}
       <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
-      {/* 其余全部在应用壳内：壳不随路由重建，切页只换 <main> 里的内容 */}
-      <Route element={<AppShell />}>
-        {/* 公开页 */}
-        <Route path={ROUTES.ANNOUNCEMENTS} element={<AnnouncementListPage />} />
-        <Route path={ROUTES.ANNOUNCEMENT_DETAIL} element={<AnnouncementDetailPage />} />
-        <Route path={ROUTES.GUIDES} element={<GuideListPage />} />
-        <Route path={ROUTES.GUIDE_DETAIL} element={<GuideDetailPage />} />
-        <Route path={ROUTES.RESOURCES} element={<ResourceListPage />} />
-        <Route path={ROUTES.RESOURCE_DETAIL} element={<ResourceDetailPage />} />
-        <Route path={ROUTES.SERVER_STATUS} element={<ServerStatusPage />} />
-        <Route path={ROUTES.MEMBERS} element={<MemberListPage />} />
-        <Route path={ROUTES.MATERIALS} element={<MaterialListPage />} />
-        <Route path={ROUTES.ACTIVITIES} element={<ActivityListPage />} />
-        <Route path={ROUTES.ACTIVITY_DETAIL} element={<ActivityDetailPage />} />
-        <Route path={ROUTES.CALENDAR} element={<CalendarPage />} />
-        <Route path={ROUTES.CHANGELOG} element={<ChangelogPage />} />
+      {/* 公开页 */}
+      {shell(ROUTES.ANNOUNCEMENTS, <AnnouncementListPage />, direction)}
+      {shell(ROUTES.ANNOUNCEMENT_DETAIL, <AnnouncementDetailPage />, direction)}
+      {shell(ROUTES.GUIDES, <GuideListPage />, direction)}
+      {shell(ROUTES.GUIDE_DETAIL, <GuideDetailPage />, direction)}
+      {shell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
+      {shell(ROUTES.RESOURCE_DETAIL, <ResourceDetailPage />, direction)}
+      {shell(ROUTES.SERVER_STATUS, <ServerStatusPage />, direction)}
+      {shell(ROUTES.MEMBERS, <MemberListPage />, direction)}
+      {shell(ROUTES.MATERIALS, <MaterialListPage />, direction)}
+      {shell(ROUTES.ACTIVITIES, <ActivityListPage />, direction)}
+      {shell(ROUTES.ACTIVITY_DETAIL, <ActivityDetailPage />, direction)}
+      {shell(ROUTES.CALENDAR, <CalendarPage />, direction)}
+      {shell(ROUTES.CHANGELOG, <ChangelogPage />, direction)}
 
-        {/* 社区 */}
-        <Route path={ROUTES.BOARDS} element={<BoardListPage />} />
-        <Route path={ROUTES.BOARD} element={<PostListPage />} />
-        <Route path={ROUTES.POST} element={<PostDetailPage />} />
-        <Route path={ROUTES.NEW_POST} element={<ProtectedRoute><NewPostPage /></ProtectedRoute>} />
+      {/* 社区 */}
+      {shell(ROUTES.BOARDS, <BoardListPage />, direction)}
+      {shell(ROUTES.BOARD, <PostListPage />, direction)}
+      {shell(ROUTES.POST, <PostDetailPage />, direction)}
+      {shell(ROUTES.NEW_POST, <ProtectedRoute><NewPostPage /></ProtectedRoute>, direction)}
 
-        {/* 用户中心 */}
-        <Route path={ROUTES.PROFILE} element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-        <Route path={ROUTES.NOTIFICATIONS} element={<ProtectedRoute><NotificationPage /></ProtectedRoute>} />
-        <Route path={ROUTES.SECURITY} element={<ProtectedRoute><SecurityPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ONBOARDING} element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
-        <Route path={ROUTES.MY_EXAMS} element={<ProtectedRoute><ExamPage /></ProtectedRoute>} />
-        <Route path={ROUTES.MY_WHITELIST} element={<ProtectedRoute><WhitelistPage /></ProtectedRoute>} />
-        <Route path={ROUTES.MY_ATTENDANCE} element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
+      {/* 用户中心 */}
+      {shell(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.NOTIFICATIONS, <ProtectedRoute><NotificationPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ONBOARDING, <ProtectedRoute><OnboardingPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}
 
-        {/* 后台 */}
-        <Route path={ROUTES.ADMIN} element={<ProtectedRoute requiredRole="HELPER"><AdminOverviewPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ADMIN_USERS} element={<ProtectedRoute requiredRole="HELPER"><AdminUsersPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ADMIN_CONTENT} element={<ProtectedRoute requiredRole="HELPER"><AdminContentPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ADMIN_APPROVALS} element={<ProtectedRoute requiredRole="HELPER"><AdminApprovalsPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ADMIN_INVITATIONS} element={<ProtectedRoute requiredRole="HELPER"><AdminInvitationsPage /></ProtectedRoute>} />
-        <Route path={ROUTES.ADMIN_WHITELIST_DIRECT} element={<ProtectedRoute requiredRole="ADMIN"><AdminWhitelistDirectPage /></ProtectedRoute>} />
+      {/* 后台 */}
+      {shell(ROUTES.ADMIN, <ProtectedRoute requiredRole="HELPER"><AdminOverviewPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_USERS, <ProtectedRoute requiredRole="HELPER"><AdminUsersPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_CONTENT, <ProtectedRoute requiredRole="HELPER"><AdminContentPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_APPROVALS, <ProtectedRoute requiredRole="HELPER"><AdminApprovalsPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_INVITATIONS, <ProtectedRoute requiredRole="HELPER"><AdminInvitationsPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_WHITELIST_DIRECT, <ProtectedRoute requiredRole="ADMIN"><AdminWhitelistDirectPage /></ProtectedRoute>, direction)}
 
-        {/* 运维 */}
-        <Route path={ROUTES.OPS} element={<ProtectedRoute requiredRole="HELPER"><OpsOverviewPage /></ProtectedRoute>} />
-        <Route path={ROUTES.OPS_NODES} element={<ProtectedRoute requiredRole="HELPER"><OpsNodesPage /></ProtectedRoute>} />
-        <Route path={ROUTES.OPS_ASSETS} element={<ProtectedRoute requiredRole="HELPER"><OpsAssetsPage /></ProtectedRoute>} />
-      </Route>
+      {/* 运维 */}
+      {shell(ROUTES.OPS, <ProtectedRoute requiredRole="HELPER"><OpsOverviewPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.OPS_NODES, <ProtectedRoute requiredRole="HELPER"><OpsNodesPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.OPS_ASSETS, <ProtectedRoute requiredRole="HELPER"><OpsAssetsPage /></ProtectedRoute>, direction)}
     </Routes>
   )
 }

@@ -3,17 +3,29 @@
  *
  * 为什么要上移到路由外：页面各自包壳时，切页 = 旧页整体销毁 + 新页整体挂载，
  * 连顶栏和背景一起重建，观感是「整页闪一下」。壳脱离路由后，切页只换 <main> 里的内容，
- * 顶栏坐标全程恒定。
+ * 顶栏 DOM 节点全程不变（用节点身份 + 探针属性验过，不是靠眼睛）。
  *
- * 判据（不靠眼睛）：切换期间采样 PublicNav 的 getBoundingClientRect().x/width，
- * 只要变过一次，就是壳被重建了 —— 那时该查挂载位置，不是调动画时长。
+ * ── 2026-11-29 实测的坑：壳里的 useLocation 不会随路由更新 ──
+ * 把壳写成 `<Route element={<AppShell />}>`（无 path 的 layout route）后，
+ * 壳内部 `useLocation()` 读到的**永远是首次导航的 pathname**。实测证据：
+ * 在壳里挂个探针记录每次渲染的 pathname，从 /admin 点进 /admin/users 再点回，
+ * 序列一直是 ['/admin'] —— 壳一次都没重渲染。
+ *
+ * 所以壳**不能自己判断「我在哪个分区」**，也不能自己记「上一次在哪」。
+ * 解法：每条路由在 router.tsx 用 `shell(path, element, direction)` 单独包一层，
+ * 分区由 path 直接算出（不经 useLocation），换场方向由 AppRouter 算好传进来。
+ *
+ * ⚠ 别把方向计算搬回 ShellRoute：它在切页时被整棵重建，`useRef` 每次初始化成
+ * 当前路径，永远算不出「变化」，四个跳转会全判成 lateral（实测过）。
  */
 
-import { Outlet, useLocation } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { PublicNav } from './PublicNav'
 import { AdminSidebar } from './AdminSidebar'
 import { InkWashBg } from '../community/InkWashBg'
 import { cn } from '../../utils/cn'
+import type { NavDirection } from '../../app/navDepth'
 
 /** 走后台侧栏布局的路由前缀（admin 与 ops 共用同一套壳） */
 const STAFF_PREFIXES = ['/admin', '/ops']
@@ -23,25 +35,33 @@ function isStaffPath(pathname: string) {
 }
 
 /**
- * 内容区换场。
+ * 内容区换场容器。
+ *
+ * 必须挂在**带 path 的路由**里（见文件头那条坑），这样 pathname 变化时它才会重渲染。
  *
  * key 取 pathname：同路径只有 query 变化时不重挂（筛选/翻页不该当成换页）。
  *
- * 这一版只做入场（新内容立刻在位、从 0.55 透明度上浮），不做出场——出场需要延迟卸载，
- * 要自己写状态机；而「离场短于入场」的价值主要在消除空白帧，纯入场本来就没有空白帧。
- * 入场起点不从 opacity: 0 起（0 起会让顶栏下方先空一下，比没有动画更刺眼）。
+ * 只做入场、不做出场。出场要延迟卸载就得自己写状态机；而「离场短于入场」的价值
+ * 主要在消掉空白帧，纯入场本来就没有空白帧。入场起点不从 opacity:0 起——
+ * 从 0 起顶栏下方会先空一下，比没有动画更刺眼。
  */
-function ShellContent() {
+export function ShellRoute({ direction, children }: { direction: NavDirection; children: ReactNode }) {
+  // direction 由 AppRouter 算好传进来（见 router.tsx 的 shell() 注释）：
+  // 本组件在切页时会被整棵重建，自己用 ref 记 prev 是记不住的。
   const { pathname } = useLocation()
+
   return (
-    <div key={pathname} className="content-swap">
-      <Outlet />
+    <div key={pathname} className={cn('content-swap', `content-swap--${direction}`)}>
+      {children}
     </div>
   )
 }
 
-export function AppShell() {
-  const { pathname } = useLocation()
+/**
+ * 应用壳。路径由**每条带 path 的路由自己传进来**（`<ShellRoute>` 外面），
+ * 壳只负责「长什么样」，不负责「我在哪」。
+ */
+export function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const staff = isStaffPath(pathname)
   const community = pathname.startsWith('/community')
 
@@ -51,9 +71,7 @@ export function AppShell() {
         <PublicNav />
         <div className="flex flex-1 min-h-0">
           <AdminSidebar />
-          <main className="flex-1 p-4 overflow-auto">
-            <ShellContent />
-          </main>
+          <main className="flex-1 p-4 overflow-auto">{children}</main>
         </div>
       </div>
     )
@@ -63,9 +81,7 @@ export function AppShell() {
     <div className={cn('min-h-screen bg-surface-dark flex flex-col', community && 'community-light')}>
       {community && <InkWashBg />}
       <PublicNav />
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 relative z-10">
-        <ShellContent />
-      </main>
+      <main className="flex-1 max-w-7xl mx-auto w-full p-4 relative z-10">{children}</main>
     </div>
   )
 }
