@@ -340,3 +340,78 @@ curl -s http://127.0.0.1:<port>/src/app/router.tsx | grep -n "你新加的标记
 2. 列表 ↔ 详情要有「元素延续」感（卡片扩成详情页那种），得用 `view-transition` 或共享 layout 动画，本轮没碰。
 3. 社区 `PostDetailPage` 已是 220 行实现的页面，公告/指南/资源详情仍是 39 行的薄壳 —— 前端适配（AGENTS.md 顺序里「前端适配」这一步）还没系统做过。
 4. `PublicNav` 12 个导航项在 766px 视口下会竖排换行（桌面正常），既有问题未改。
+
+## 2026-11-29（三）｜修「更新」页空白死锁 + 登录后水滴侧边栏
+
+### 主题
+花蝉反馈两件事：①点「更新」里的条目会进空白页且退不回来；②登录后要有右侧可点区域 + 透明水滴侧边栏（抽屉式收放、底部放大镜展开成搜索框、转场要符合物理规律且稍慢一点）。
+
+### 已完成（commit `0410735`）
+
+**一、空白页 bug —— 根因是路由表缺条目 + 没有 404 兜底**
+
+不是渲染卡住。`ChangelogPage` 的列表项链接到 `/changelog/:id`，而 `router.tsx` 只注册了 `/changelog`。地址不匹配时 `<Routes>` 渲染 `null`，**整页空白、连顶栏和返回按钮一起消失**，观感就是「卡死、退不回去」。
+
+| 改动 | 内容 |
+|---|---|
+| `routes.ts` | 补 `CHANGELOG_DETAIL: '/changelog/:id'` |
+| `ChangelogDetailPage.tsx`（新增） | 版本号/类型/影响级别/变更分组/已知问题/兼容说明；后端接口本来就有 |
+| `NotFoundPage.tsx`（新增） | 404 兜底页 |
+| `router.tsx` | 加 `path="*"` 兜底，**包在 AppShell 里**（顶栏和返回能力都保留） |
+| `MaterialListPage.tsx` | 去掉指向 `/materials/:id` 的链接 —— 后端无素材接口（实测 `46200 gateway route not found`），那个详情页做不了 |
+
+**二、水滴侧边栏 `WaterDropSidebar.tsx`（新增）**
+
+按 2026-11-28 记的方案选 **A 覆盖式**（内容浏览型站点，浮层与现有弹窗/翻页视觉语言一致；推挤式会把公告列表和资源网格挤变形）。
+
+| 项 | 值 |
+|---|---|
+| 出现条件 | 已登录 + 非 `/admin` `/ops`（后台已有 AdminSidebar，不叠第二层） |
+| 顺序 | 头像 → 服务器状态 → 公告 → 指南 → 资源 → 成员 → 设置 → 底部放大镜 |
+| 尺寸 | 栏 64 ⇄ 232px；头像恒 48px；其余 7 个图标一律 18px 且彼此严格同尺寸；标签 0 ⇄ 164px |
+| 放大镜 | 展开时 input 0 → 168px、opacity 0 → 1、pointer-events auto |
+| 时长/缓动 | **420ms + cubic-bezier(.34,.78,.24,1)** —— 花蝉要「更符合物理规律、稍慢一点」，靠缓动做前快后慢，不叠 scale 过冲 |
+| 搜索 | 提交后跳 `/community?keyword=…` |
+| 头像 | 后端 `CurrentUser` **没有头像字段**，用用户名首字做首字母头像 |
+
+### 关键决定
+
+1. **一套 DOM、各部件原位变形**（沿用 beiming-drive 那张卡的结论）。展开区不用条件渲染，靠 `width` / `flex-basis` / `opacity` 一起过渡；任何部件都不写 `display:none`，否则跟不上过渡。
+2. **侧栏状态重置用 `key={pathname}` 重挂**，不在 effect 里 `setState`（`react-hooks/set-state-in-effect` 会拦）。
+3. **正文加 `pl-24` 给收起态侧栏让位**，避免图标压字。
+
+### 踩过的坑
+
+**1. 不要通过内联 `style` 传 CSS 变量（时长/缓动）**
+
+React 每次渲染新建 style 对象 → 变量被重设 → `transition` 反复重启 → **宽度永远到不了目标值**。现象极具欺骗性：`is-open` 挂着、`getAnimations()` 里 `width` transition 也是 `running`，宽度却恒为 64px。时长直接写死在 CSS 里就对了。
+
+**2. `.xxx.is-open` 的属性只能出现在一条规则里**
+
+拆成「`width` 一条 + `animation` 一条」时，后者整条覆盖前者，宽度目标值退回 64px。
+
+**3. `fixed + translate: 0 -50%` 的元素上别叠 `animation: scale()`**
+
+会跳，而且和 `width` 过渡抢帧。物理感交给缓动曲线就够。
+
+**4. ⚠ 验收假信号（知识库已有、本轮又撞一次，白查半小时）**
+
+CDP 驱动下 `document.visibilityState` 常是 `hidden`，此时 `transition` **不推进**，`getBoundingClientRect()` 永远返回起始值。**测尺寸前先 `el.style.transition = 'none'` 读目标值。** 本轮一度怀疑选择器优先级、`!important`、inline style 全部无效，全是假象。
+
+**5. 后台标签页截图会超时**
+
+`Page.captureScreenshot` 在 `visibilityState: hidden` 下会 10s/60s 双双超时。这种环境里只能靠 DOM 读数验收，别指望截图。
+
+### 验收（DOM 读数，关掉过渡读目标值）
+
+- 收起 64px → 展开 232px；标签 0 → 164px；头像恒 48px；7 个图标全 18px
+- 放大镜展开：input 0 → 168px、opacity 0 → 1、pointer-events auto
+- `/changelog/chg-seed-public` 正常渲染标题/版本/变更分组
+- `/this-page-does-not-exist` 显示「此页不存在」且顶栏在（不再是空白）
+- 前端 `tsc` 0 错误、`npm test` 48/48、`eslint` 涉及文件 0 问题
+
+### 待办 / 下一步
+1. **登录前路由收口仍未实施**（花蝉 2026-11-28 原话「登录前只能访问首页这一屏」）。这是产品决策，他没再提，我按「其余照旧公开」处理 —— 要收的话得先确认。
+2. 搜索目前只跳社区搜索页，**没有做成即时下拉结果**；要做得接 `/api/v1/community/search`。
+3. 侧栏只在公开页出现；`/me/*` 用户中心页也属公开壳分支，会出现侧栏 —— 若用户中心要有自己的导航，需要再决定。
+4. 后端 `activity` / `calendar` / `changelog` 三个模块仍是 0 个 load 方法（持久化未闭环），与 `community` 同病。
