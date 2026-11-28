@@ -253,3 +253,90 @@ git-bash 里 curl 把命令行参数按 GBK 传，服务端按 UTF-8 解就废�
 3. `operations`：`OpsControlPersistence` 有 26 处 load，看起来是唯一已闭环的，但没实际验过启动回读。
 4. 前端课题目录里有一个已知的窄屏问题：`PublicNav` 12 个导航项在 766px 视口下会竖排换行（桌面宽度正常）。本轮没改，属既有问题。
 5. `community` 的 `counts()` 里 `auditsTotal` 只统计 `target_type LIKE 'COMMUNITY%'`，回读后仍以库为准，未受影响。
+
+## 2026-11-29（续）｜前端转场按导航层级定方向
+
+### 主题
+上一节抽壳后，内容区换场是「一个动画管所有跳转」——列表进详情、详情退列表、同级切页看起来一模一样，等于没有转场方案。这节把方向补上。
+
+### 已完成（commit `bb509f6`）
+
+| 项 | 内容 |
+|---|---|
+| `app/navDepth.ts`（新增） | 路径 → 深度 → 方向（`deeper` / `shallower` / `lateral`）。用**显式层级表**，不是斜杠段数 |
+| `index.css` | 补两条关键帧：`bm-content-in-deeper`（从右 +18px）、`bm-content-in-shallower`（从左 −18px）；lateral 沿用原来的上浮 6px |
+| `app/router.tsx` | 新增 `useNavDirection(pathname)`：派生 state 算方向，传给 `shell()` |
+| `AppShell.tsx` | `ShellRoute` 改成接收 `direction` 参数，不再自己算 |
+| `app/navDepth.test.ts`（新增） | 7 条，把层级判据钉死 |
+
+### 关键决定
+
+1. **用显式层级表，不用斜杠段数。** 段数是最省事的猜法，但在社区分区上直接错：
+   `/community/boards/:boardId`（板块内**帖子列表**，深度 2）和
+   `/community/posts/:postId`（**帖子详情**，深度 3）段数都是 3。
+   段数判据会把「帖子列表 → 帖子详情」判成平移，丢掉的正是最需要方向感的那一跳。
+   现在层级表按「越具体越靠前」排，加新模块补一行即可。
+2. **方向只能由 AppRouter 算，不能放在 ShellRoute 里。** 见下面两条坑。
+3. **三条入场都不从 `opacity: 0` 起。** 从 0 起顶栏下方会先空一下，比没有动画更刺眼（这条与上一节一致）。
+
+### 踩过的坑（两条都是结构性事实，不是笔误）
+
+**1. 无 path 的 layout route 里 `useLocation()` 不更新 —— 壳一次都不重渲染**
+
+最初这样写：
+
+```tsx
+<Route element={<AppShell />}>   {/* 无 path */}
+  <Route path="/admin" element={<AdminOverviewPage />} />
+```
+
+壳内部的 `useLocation()` 读到的**永远是首次导航的 pathname**。实测证据：在壳里挂探针记录每次渲染的 pathname，从 `/admin` 点进 `/admin/users` 再点回，序列一直是 `['/admin']`。所以壳不能自己判断「我在哪个分区」，也不能自己记「上一次在哪」。
+
+改法：每条路由用 `shell(path, element, direction)` 单独包一层，分区由 `path` **直接算出**（不经 `useLocation`）。
+
+**2. 每条路由带 path 后，`ShellRoute` 会被整棵重建 —— 里面用 ref 记 prev 记不住**
+
+第二次尝试把方向计算放进 `ShellRoute`，用 `useRef` 存「上一次路径」。结果四个跳转全判成 `lateral`：因为切页时 `ShellRoute` 被整棵重建，`useRef` 每次初始化成当前路径，永远相等。
+
+改法：方向计算提到 `AppRouter`（唯一「跨页面存活、又随路由重渲染」的组件）。
+
+**3. `react-hooks` 的两条 lint 规则夹住了这个计算**
+
+- 渲染期间写 ref → `react-hooks/refs` 报错，且 StrictMode 下渲染可能被丢弃、ref 却已被改脏；
+- 在 effect 里 `setState` → `react-hooks/set-state-in-effect` 报错。
+
+正解是 React 官方的「渲染期间派生 state」写法（带条件守卫）：
+
+```tsx
+if (state.path !== pathname) {
+  setState({ path: pathname, direction: navDirectionOf(state.path, pathname) })
+}
+```
+
+React 会丢弃本次渲染并立刻用新值重跑，首帧就是正确方向。
+
+**4. 验证时被两个旧 vite 实例骗了两轮**
+
+同一份代码在 9100/9101 两个开着 HMR 的旧实例上，探针完全不执行、方向永远是 lateral；换到全新实例 9102 + 禁用缓存，一次就对。**验前端改动前先杀掉所有旧 dev server，或者干脆换端口重开。** 判据是看 vite 提供的模块内容里有没有你的新代码：
+
+```bash
+curl -s http://127.0.0.1:<port>/src/app/router.tsx | grep -n "你新加的标记"
+```
+
+### 验收（CDP 实测，读 className + computed animationName，不是截图推断）
+
+| 跳转 | 方向 | 动画 |
+|---|---|---|
+| `/admin` → `/admin/users` | deeper | `bm-content-in-deeper` |
+| `/admin/users` → `/admin` | shallower | `bm-content-in-shallower` |
+| `/admin` → `/admin/invitations` | deeper | `bm-content-in-deeper` |
+| `/admin/invitations` → `/admin` | shallower | `bm-content-in-shallower` |
+| `/admin` → `/announcements` | lateral | `bm-content-in` |
+
+前端 `tsc` 0 错误、`npm test` **48/48**、`eslint` 本轮涉及文件 0 问题。
+
+### 待办 / 下一步
+1. 转场只做了「内容区入场」。**离场没做**（要延迟卸载得引状态机），目前是「新内容直接替换 + 入场动画」，没有空白帧但也没有「旧内容退场」的过程。
+2. 列表 ↔ 详情要有「元素延续」感（卡片扩成详情页那种），得用 `view-transition` 或共享 layout 动画，本轮没碰。
+3. 社区 `PostDetailPage` 已是 220 行实现的页面，公告/指南/资源详情仍是 39 行的薄壳 —— 前端适配（AGENTS.md 顺序里「前端适配」这一步）还没系统做过。
+4. `PublicNav` 12 个导航项在 766px 视口下会竖排换行（桌面正常），既有问题未改。
