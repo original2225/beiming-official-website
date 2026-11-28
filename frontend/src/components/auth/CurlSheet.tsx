@@ -9,6 +9,11 @@
  * 做法是把纸拆成 N 层嵌套，每层相对父层多转一点（bend），累加成弧面 ——
  * 即 "CSS 3D Bending Effect" 的思路：the more pieces you have, the smoother the bend is.
  *
+ * 轴向：绕【卡片中心】转，不是绕上边框。
+ *   绕上边框时，纸转过 90° 会整个跑到卡片上方去，卡片里只剩下面那页 ——
+ *   观感就是"翻到一半直接切换了"。绕中心转，纸全程留在卡片范围内，
+ *   翻过 90° 后由纸背继续盖着，下面那页才是一点点露出来的。
+ *
  * 结构要点（踩过坑）：
  *   · 最外层必须是 absolute inset:0，高度由外层 .bm-page 决定。
  *     写成 position:relative 而内容又是 absolute，整张纸会塌成 0 高，什么也看不到。
@@ -39,6 +44,10 @@ export function CurlSheet({
   ruleColor = 'rgba(46, 90, 107, 0.09)',
   className = '',
 }: CurlSheetProps) {
+  // 弯曲量随翻动进度增长：静止时 bend=0（纸是平的），翻到一半最弯。
+  // 若写成固定 bend，静止状态纸就已经是卷的，看着不对。
+  const progress = Math.min(1, Math.abs(angle) / 180)
+
   let node: ReactNode = null
   for (let i = CURL_SEGMENTS - 1; i >= 0; i--) {
     const isOuter = i === 0
@@ -62,17 +71,42 @@ export function CurlSheet({
           // 关键：绝对定位铺满父级，高度才不是 0
           position: 'absolute',
           inset: 0,
-          transformOrigin: 'top center',
+          transformOrigin: 'center center',
           transformStyle: 'preserve-3d',
-          transform: isOuter ? `rotateX(${angle}deg)` : `rotateX(${-bend}deg)`,
+          transform: isOuter
+            ? `rotateX(${angle}deg)`
+            : `rotateX(${-bend * progress}deg)`,
           zIndex: isOuter ? 1 : CURL_SEGMENTS - depth,
         }}
       >
-        <div style={paper} />
+        {/* 正面：内容。翻过 90° 就藏起来，否则会镜像印在纸背上 */}
+        <div
+          style={{
+            ...paper,
+            backfaceVisibility: isOuter ? 'hidden' : undefined,
+            WebkitBackfaceVisibility: isOuter ? 'hidden' : undefined,
+            // 正面往观察者方向抬 1px，和纸背错开，避免共面 z-fighting
+            transform: isOuter ? 'rotateX(0deg) translateZ(1px)' : undefined,
+          }}
+        >
+          {isOuter && (
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
+              {children}
+            </div>
+          )}
+        </div>
+        {/* 纸背：纯纸色，翻过 90° 后朝上。没有它，翻动中途会透出下面那一页，
+            观感就是"卡片直接切换了"。 */}
         {isOuter && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
-            {children}
-          </div>
+          <div
+            style={{
+              ...paper,
+              transform: 'rotateX(180deg) translateZ(1px)',
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              boxShadow: 'inset 0 -6px 9px -6px rgba(0,0,0,0.22)',
+            }}
+          />
         )}
         {node}
       </div>
@@ -82,7 +116,16 @@ export function CurlSheet({
   return (
     <div
       className={className}
-      style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d' }}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        // 必须钉死尺寸：只写 inset:0 时，preserve-3d 容器会被内容撑大（实测 513px vs 卡片 420px），
+        // 纸就跑到卡片外面去了。
+        width: '100%',
+        height: '100%',
+        transformStyle: 'preserve-3d',
+        overflow: 'visible',
+      }}
     >
       {node}
     </div>

@@ -403,6 +403,8 @@
     grid-template-areas: 'stack';
     transform-style: preserve-3d;
     border-radius: 6px;
+    /* 纸绕卡片中心翻，全程留在卡片范围内，不需要裁切 */
+    overflow: visible;
   }
 
   /* ── 一张纸（两张纸各一个） ──
@@ -410,6 +412,8 @@
   .bm-page {
     grid-area: stack;
     position: relative;
+    /* 翻动时纸的边角会略微超出卡片轮廓（3D 旋转的正常现象），不要裁掉 */
+    overflow: visible;
     border-radius: 6px;
     background-color: #FCFCF8;
     background-image:
@@ -484,55 +488,15 @@
     transform: rotateX(0deg);
   }
 
-  /* 翻走：上面那张绕上边框抬起、翻到卡片上方外侧，最后落到卡片背后。
-     速度单调递减、开头先抬不转（花蝉 2026-11-28「很生硬，先快后慢」） */
-  .bm-page.is-turning-away {
-    z-index: 3;
-    animation: bm-page-away 700ms linear forwards;
-  }
-  /* 翻回：从卡片背后升回来，落回最上面 */
+  /* 翻动：外层【不转】。翻转完全由内部 CurlSheet 负责（分层弯曲 + 位移补偿）。
+     这里如果再挂一套旋转动画，就是双重动画：纸被甩到卡片上方、原位立刻空出来，
+     下面的页整个露出来 —— 观感就是"卡片直接切换了"，花蝉 2026-11-28 指出的正是这个。
+     外层只负责层级：翻动时抬到最上面，保证纸盖住下面的页。 */
+  .bm-page.is-turning-away,
   .bm-page.is-turning-back {
     z-index: 3;
-    animation: bm-page-back 700ms linear forwards;
   }
 
-  @keyframes bm-page-away {
-    0%   { transform: rotateX(0deg)    translateY(0)     scale(1); }
-    8%   { transform: rotateX(0deg)    translateY(0)     scale(1.018); }
-    18%  { transform: rotateX(-34deg)  translateY(-19%)  scale(1.01); }
-    30%  { transform: rotateX(-78deg)  translateY(-43%)  scale(1); }
-    44%  { transform: rotateX(-115deg) translateY(-64%); }
-    58%  { transform: rotateX(-145deg) translateY(-80%); }
-    72%  { transform: rotateX(-165deg) translateY(-91%); }
-    84%  { transform: rotateX(-175deg) translateY(-97%); }
-    93%  { transform: rotateX(-179deg) translateY(-99%); }
-    100% { transform: rotateX(-180deg) translateY(-100%); }
-  }
-  @keyframes bm-page-back {
-    0%   { transform: rotateX(-180deg) translateY(-100%); }
-    7%   { transform: rotateX(-146deg) translateY(-81%); }
-    18%  { transform: rotateX(-106deg) translateY(-59%); }
-    32%  { transform: rotateX(-66deg)  translateY(-36%); }
-    47%  { transform: rotateX(-35deg)  translateY(-19%); }
-    62%  { transform: rotateX(-14deg)  translateY(-8%)  scale(1.01); }
-    78%  { transform: rotateX(-4deg)   translateY(-2%)  scale(1.018); }
-    90%  { transform: rotateX(0deg)    translateY(0)    scale(1.006); }
-    100% { transform: rotateX(0deg)    translateY(0)    scale(1); }
-  }
-
-  /* ── 登录页底部的「温馨提示」 ── */
-  /* 撑满表单以下的剩余空间：虚线紧贴在「注册」链接下方，
-     提示内容贴底排。否则会留出 78px 的空洞，看着像残空。 */
-  .bm-login-tip {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 0.35rem;
-    border-top: 1px dashed rgba(46, 90, 107, 0.30);
-    padding-top: 0.75rem;
-    margin-top: 0.75rem;
-  }
   .bm-login-tip-head {
     display: flex;
     align-items: baseline;
@@ -592,7 +556,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .bm-page.is-turning-away,
-    .bm-page.is-turning-back { animation-duration: 1ms; }
+    .bm-page.is-turning-back { animation-duration: 1ms; }  /* 外层已无动画，保留占位 */
     .bm-note-ticker { animation: none; }
   }
 }
