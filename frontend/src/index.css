@@ -607,3 +607,37 @@
 }
 /* 纸芯颗粒 */
 .bm-tear-grain { fill: #C9BFA6; }
+
+/* ── 内容区换场（AppShell 里的 ShellContent，2026-11-29） ──
+   只做入场、不做出场：出场要延迟卸载（状态机），而「离场短于入场」的价值
+   主要在消掉空白帧——纯入场本来就没有空白帧。
+
+   入场起点不从 opacity:0 起：从 0 起顶栏下方会先空一下，比没有动画更刺眼。
+   .55 + 6px 上浮 + 240ms 温和 ease-out，是「有动但不像重载」的量级。
+
+   曲线不用激进 cubic-bezier：那条路已经证明会在中段僵住
+   （详见 beiming-ui FlipSurface 卡的「先快后慢必须靠分段关键帧」）。 */
+@layer components {
+  @keyframes bm-content-in {
+    0% {
+      opacity: 0.55;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .content-swap {
+    animation: bm-content-in 240ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+
+  /* 系统设了「减少动态效果」就只留淡入，位移去掉；
+     信息一点不少，只是不上浮。 */
+  @media (prefers-reduced-motion: reduce) {
+    .content-swap {
+      animation: none;
+    }
+  }
+}

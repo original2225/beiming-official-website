@@ -1,14 +1,14 @@
 /**
- * 页面布局壳 — 根据 variant 决定结构
+ * 页面内容容器 — 只负责页面内容的语义标记。
+ *
+ * 2026-11-29 起，顶栏 / 后台侧栏 / 社区墨迹背景已上移到 AppShell（挂在路由之外），
+ * 页面不再自己包壳。保留组件是为了 33 个页面不用一并改动：传进来的 children 原样输出，
+ * 不再渲染任何 chrome。
+ *
+ * variant 只作语义标注保留，布局由 AppShell 按路径判定（/admin /ops → 侧栏版）。
  */
 
 import type { ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
-import { PublicNav } from './PublicNav'
-import { AdminSidebar } from './AdminSidebar'
-import { cn } from '../../utils/cn'
-
-import { InkWashBg } from '../community/InkWashBg'
 
 interface PageLayoutProps {
   children: ReactNode
@@ -16,34 +16,6 @@ interface PageLayoutProps {
   variant?: 'public' | 'account' | 'admin' | 'ops'
 }
 
-export function PageLayout({ children, variant = 'public' }: PageLayoutProps) {
-  const location = useLocation()
-  const isCommunity = location.pathname.startsWith('/community')
-
-  if (variant === 'admin' || variant === 'ops') {
-    return (
-      <div className="min-h-screen bg-surface-dark flex flex-col">
-        <PublicNav />
-        <div className="flex flex-1">
-          <AdminSidebar />
-          <main className="flex-1 p-4 overflow-auto">{children}</main>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div
-      className={cn(
-        'min-h-screen bg-surface-dark flex flex-col',
-        isCommunity && 'community-light'
-      )}
-    >
-      {isCommunity && <InkWashBg />}
-      <PublicNav />
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 relative z-10">
-        {children}
-      </main>
-    </div>
-  )
+export function PageLayout({ children }: PageLayoutProps) {
+  return <>{children}</>
 }
