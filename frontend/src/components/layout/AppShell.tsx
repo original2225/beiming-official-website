@@ -25,6 +25,7 @@ import { PublicNav } from './PublicNav'
 import { AdminSidebar } from './AdminSidebar'
 import { InkWashBg } from '../community/InkWashBg'
 import { WaterDropSidebar } from './WaterDropSidebar'
+import { PageErrorBoundary } from './PageErrorBoundary'
 import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
 import type { NavDirection } from '../../app/navDepth'
@@ -54,7 +55,9 @@ export function ShellRoute({ direction, children }: { direction: NavDirection; c
 
   return (
     <div key={pathname} className={cn('content-swap', `content-swap--${direction}`)}>
-      {children}
+      {/* 边界挂在这一层：页面写错只白这一块，顶栏/侧栏还在，用户点得走。
+          挂在 AppShell 外层就没用了 —— 那时整棵壳跟着一起被卸载，又回到「退不回去」。 */}
+      <PageErrorBoundary>{children}</PageErrorBoundary>
     </div>
   )
 }

@@ -95,13 +95,27 @@ export interface CalendarEventSummary {
 }
 
 /** 更新日志列表项，更新日志页和首页版本信息用 */
+/**
+ * 更新日志列表项 —— **字段名必须照抄后端** `GET /api/v1/changelog/releases`。
+ *
+ * ⚠ 这里曾经写成 `version` / `tags`，后端实际是 `versionName` / `groups`。
+ * TypeScript 只认声明、不认接口，于是编译期全绿；运行时 `c.tags.length` 在
+ * undefined 上取 length 抛 TypeError，而当时没有 ErrorBoundary，
+ * 整棵 React 树被卸载 —— 页面从「更新日志列表」直接变成全白，顶栏一起消失。
+ * 改后端字段名前先 curl 一次这个接口核对，别信这张表。
+ */
 export interface ChangelogSummary {
   releaseId: string
-  version: string
-  title: string
   slug: string
-  publishedAt: string
-  tags: string[]
+  versionName: string
+  title: string
+  summary?: string
+  type?: string
+  impactLevel?: string
+  releasedAt?: string
+  publishedAt?: string
+  /** 变更分组；列表页只用它判断「有没有分组」，不当标签用 */
+  groups?: Array<{ groupId?: string; type?: string; title?: string }>
 }
 
 /** 帖子列表项，板块帖子列表和搜索结果用 */

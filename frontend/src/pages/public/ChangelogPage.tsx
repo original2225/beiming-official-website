@@ -28,18 +28,27 @@ export function ChangelogPage() {
       </h1>
       <InkStroke className="mb-6" />
       {loading && <LoadingState />}
-      {!loading && !data?.items.length && <EmptyState text="暂无更新" />}
-      {data?.items.map((c) => (
+      {!loading && !data?.items?.length && <EmptyState text="暂无更新" />}
+      {/* ⚠ 一律写 `?.items?.` 两级：`data?.items.length` 只保护了 data，
+          后端一旦少给 items 就在 undefined 上取 length 抛错，整页白屏。
+          `c.groups?.length` 同理 —— 列表只用来判断「这条有没有分组」，不当标签渲染。 */}
+      {data?.items?.map((c) => (
         <Link key={c.releaseId} to={`/changelog/${c.releaseId}`} className="block panel-ink p-3 mb-2 hover:border-indigo">
           <div className="flex items-center gap-3">
-            <span className="font-display text-sm text-ochre">{c.version}</span>
+            <span className="font-display text-sm text-ochre">{c.versionName}</span>
             <span className="text-sm text-text-primary">{c.title}</span>
-            <span className="text-xs text-text-muted ml-auto"><TimeDisplay iso={c.publishedAt} /></span>
+            <span className="text-xs text-text-muted ml-auto"><TimeDisplay iso={c.releasedAt ?? c.publishedAt ?? ''} /></span>
           </div>
-          {c.tags.length > 0 && <div className="mt-1 flex gap-1">{c.tags.map((t) => <span key={t} className="chip-ink">{t}</span>)}</div>}
+          {!!c.groups?.length && (
+            <div className="mt-1 flex gap-1">
+              {c.groups.map((g, i) => (
+                <span key={g.groupId ?? g.title ?? i} className="chip-ink">{g.title ?? g.type}</span>
+              ))}
+            </div>
+          )}
         </Link>
       ))}
-      {data && data.total > pageSize && <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />}
+      {!!data && data.total > pageSize && <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />}
     </PageLayout>
   )
 }

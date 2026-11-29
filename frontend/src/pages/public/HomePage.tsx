@@ -286,10 +286,10 @@ function ActivityChangelogBlock() {
           </div>
           {cLoading && <LoadingState />}
           {!cLoading && !changelogs?.items?.length && <EmptyState text="暂无更新" />}
-          {changelogs?.items.map((c) => (
+          {changelogs?.items?.map((c) => (
             <Link key={c.releaseId} to={`/changelog/${c.releaseId}`}
               className="flex items-center gap-3 border-l-2 border-ink-600/30 pl-4 py-2 mb-1 hover:border-indigo transition-colors rounded-r-md">
-              <span className="font-display text-sm text-ochre">{c.version}</span>
+              <span className="font-display text-sm text-ochre">{c.versionName}</span>
               <span className="text-sm text-text-secondary">{c.title}</span>
             </Link>
           ))}
