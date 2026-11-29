@@ -728,17 +728,103 @@
     padding: 10px;
     box-sizing: border-box;
     border-radius: 32px;
-    background: color-mix(in srgb, var(--color-surface) 74%, transparent);
-    backdrop-filter: blur(14px) saturate(140%);
-    border: 1px solid var(--color-rim);
+    /* ── 液态玻璃 ──
+       不是「半透明色块 + 模糊」，要同时给出四件事，缺一件就变塑料片：
+       ① 底：低不透明度冷色（40%），让背后内容真的透出来；
+       ② 折：backdrop-filter 大 blur + 饱和/亮度，玻璃才有弯折光线；
+       ③ 反：顶部一道斜向镜面反光（background 的第一层，用 background-size 限制在顶部 46%）；
+       ④ 边：::before 用 mask 抠出的 1px 渐变描边，上亮下暗 = 玻璃切面的厚度。
+       指针坐标由 TSX 写进 --bm-mx / --bm-my，::after 画跟随光斑。 */
+    --bm-mx: 50%;
+    --bm-my: 0%;
+    background:
+      linear-gradient(170deg, rgb(255 255 255 / 0.20) 0%, rgb(255 255 255 / 0.055) 26%, rgb(255 255 255 / 0) 62%) top / 100% 46% no-repeat,
+      linear-gradient(135deg, rgb(255 255 255 / 0.09) 0%, rgb(255 255 255 / 0.02) 40%, rgb(255 255 255 / 0.055) 100%),
+      linear-gradient(160deg, rgb(180 220 236 / 0.10) 0%, rgb(150 190 215 / 0.04) 45%, rgb(120 160 190 / 0.09) 100%),
+      color-mix(in srgb, var(--color-surface) 34%, transparent);
+    /* ⚠ 顺序不能反：前缀在前、标准在后。
+       esbuild 压缩时会按「同属性族」合并，把标准写法排在 -webkit- 之后就只剩
+       -webkit-backdrop-filter 一条；Chrome 不认这个前缀（CSS.supports 返回 false），
+       整条声明作废，computed 变成 none —— 玻璃就成了一张塑料片。 */
+    -webkit-backdrop-filter: blur(34px) saturate(185%) brightness(1.02);
+    backdrop-filter: blur(34px) saturate(185%) brightness(1.02);
+    border: 0;
     box-shadow:
-      0 10px 30px -12px rgb(0 0 0 / 0.55),
-      inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+      0 22px 52px -18px rgb(0 0 0 / 0.75),
+      0 4px 12px -5px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.26),
+      inset 0 -1px 0 0 rgb(255 255 255 / 0.06),
+      inset 0 0 34px 0 rgb(255 255 255 / 0.045);
     transition:
       width 420ms cubic-bezier(.34,.78,.24,1),
       border-radius 420ms cubic-bezier(.34,.78,.24,1),
-      background 420ms cubic-bezier(.34,.78,.24,1);
+      background 420ms cubic-bezier(.34,.78,.24,1),
+      box-shadow 260ms ease;
     overflow: hidden;
+    isolation: isolate;
+  }
+
+  /* 玻璃切面描边：用 mask 把「实心块」挖成只剩 1px 边框，
+     再让这条边框本身是渐变 —— 上缘冷白、下缘微暗，等于给玻璃板一个厚度。
+     普通 border 只能一种颜色，做不出这种方向感。 */
+  .bm-drop::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      155deg,
+      rgb(255 255 255 / 0.55) 0%,
+      rgb(255 255 255 / 0.10) 22%,
+      rgb(255 255 255 / 0.03) 55%,
+      rgb(255 255 255 / 0.22) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.9;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* 跟随指针的乳白折射光斑：玻璃被手指按上去时的那团亮。
+     位置走 CSS 变量，只重绘这层，不触发 backdrop-filter 重算。 */
+  .bm-drop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      140px 140px at var(--bm-mx) var(--bm-my),
+      rgb(215 240 250 / 0.26) 0%,
+      rgb(215 240 250 / 0.09) 42%,
+      rgb(215 240 250 / 0) 70%
+    );
+    opacity: 0;
+    transition: opacity 340ms ease;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .bm-drop.is-glint::after {
+    opacity: 1;
+  }
+
+  /* 指针贴近整块面板时，整片玻璃一起提亮一点 —— 只亮单个菜单项是「按钮」，
+     整片亮才是「一块玻璃被光照到」。 */
+  .bm-drop.is-glint {
+    box-shadow:
+      0 24px 56px -18px rgb(0 0 0 / 0.75),
+      0 4px 14px -5px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.34),
+      inset 0 -1px 0 0 rgb(255 255 255 / 0.08),
+      inset 0 0 40px 0 rgb(255 255 255 / 0.07);
   }
 
   /* 展开态。
@@ -763,8 +849,13 @@
     padding: 0;
     flex: 0 0 auto;
     border-radius: 999px;
-    border: 1px solid var(--color-rim);
-    background: color-mix(in srgb, var(--color-surface-elevated) 82%, transparent);
+    border: 1px solid rgb(255 255 255 / 0.16);
+    background:
+      linear-gradient(150deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.02) 55%, rgb(255 255 255 / 0.08)),
+      color-mix(in srgb, var(--color-surface-elevated) 46%, transparent);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.22),
+      0 2px 8px -4px rgb(0 0 0 / 0.5);
     color: var(--color-text-secondary);
     cursor: pointer;
     overflow: hidden;
@@ -774,7 +865,18 @@
       height 420ms cubic-bezier(.34,.78,.24,1),
       margin 420ms cubic-bezier(.34,.78,.24,1),
       gap 420ms cubic-bezier(.34,.78,.24,1),
-      background 420ms cubic-bezier(.34,.78,.24,1);
+      background 420ms cubic-bezier(.34,.78,.24,1),
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+      z-index: 2;
+  }
+
+  .bm-drop-avatar:hover {
+    border-color: rgb(255 255 255 / 0.28);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.32),
+      0 0 0 3px rgb(210 238 248 / 0.10),
+      0 4px 14px -6px rgb(0 0 0 / 0.55);
   }
 
   /* 头像内的圆形部分：这是「脸」，首字母真正居中的地方。
@@ -786,7 +888,10 @@
     height: 100%;
     flex: 0 0 auto;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--color-indigo) 16%, transparent);
+    background:
+      radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0) 58%),
+      color-mix(in srgb, var(--color-indigo) 30%, transparent);
+    box-shadow: inset 0 -2px 6px -2px rgb(0 0 0 / 0.35);
   }
 
   .bm-drop.is-open .bm-drop-avatar {
@@ -798,7 +903,11 @@
     border-radius: 14px;
     justify-content: flex-start;
     cursor: pointer;
-    background: color-mix(in srgb, var(--color-highlight) 40%, transparent);
+    background:
+      linear-gradient(135deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.03) 60%),
+      color-mix(in srgb, var(--color-indigo) 18%, transparent);
+    border-color: rgb(255 255 255 / 0.18);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.2);
   }
 
   .bm-drop.is-open .bm-drop-avatar-face {
@@ -874,13 +983,18 @@
     margin: 0;
     padding: 0 10px;
     border-radius: 14px;
-    background: color-mix(in srgb, var(--color-surface-elevated) 72%, transparent);
+    background:
+      linear-gradient(150deg, rgb(255 255 255 / 0.10), rgb(255 255 255 / 0.02) 60%),
+      color-mix(in srgb, var(--color-surface-elevated) 40%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(170%);
+    backdrop-filter: blur(16px) saturate(170%);
     border: 1px solid transparent;
     transition:
       max-height 420ms cubic-bezier(.34,.78,.24,1),
       opacity 420ms cubic-bezier(.34,.78,.24,1),
       margin 420ms cubic-bezier(.34,.78,.24,1),
       padding 420ms cubic-bezier(.34,.78,.24,1);
+      z-index: 2;
   }
 
   .bm-drop.is-profile .bm-drop-profile {
@@ -888,7 +1002,8 @@
     opacity: 1;
     margin: 4px 0;
     padding: 10px;
-    border-color: var(--color-rim);
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.18);
   }
 
   .bm-drop-profile-name {
@@ -961,6 +1076,7 @@
       flex-grow 420ms cubic-bezier(.34,.78,.24,1),
       min-height 420ms cubic-bezier(.34,.78,.24,1),
       background 160ms ease;
+      z-index: 2;
   }
 
   .bm-drop.is-open .bm-drop-gap {
@@ -996,12 +1112,16 @@
     gap: 0;
     height: 36px;
     padding: 0;
+    position: relative;
+    z-index: 2;
     border-radius: 12px;
     color: var(--color-text-secondary);
     text-decoration: none;
     transition:
-      background 160ms ease,
-      color 160ms ease,
+      background 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease,
       gap 420ms cubic-bezier(.34,.78,.24,1),
       padding 420ms cubic-bezier(.34,.78,.24,1),
       justify-content 420ms cubic-bezier(.34,.78,.24,1);
@@ -1014,14 +1134,60 @@
     padding: 0 10px;
   }
 
+  /* hover：不是「换个底色」，而是这一小块玻璃被点亮 ——
+     上亮下透的斜向反光 + 内侧顶边高光 + 外侧一圈冷白细晕。
+     原来写成 highlight 的 55%：--color-highlight 本身只有 15% 不透明度，
+     算完约 8%，铺在深面板上肉眼几乎无差，这就是「放上去没反应」的根因。 */
   .bm-drop-item:hover {
-    background: color-mix(in srgb, var(--color-highlight) 55%, transparent);
+    background:
+      linear-gradient(135deg, rgb(255 255 255 / 0.26) 0%, rgb(255 255 255 / 0.09) 52%, rgb(255 255 255 / 0.17) 100%);
     color: var(--color-text-primary);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.42),
+      inset 0 -1px 0 0 rgb(0 0 0 / 0.20),
+      0 0 0 1px rgb(255 255 255 / 0.12),
+      0 6px 16px -7px rgb(0 0 0 / 0.55);
+    transform: translateX(-1px);
   }
 
+  .bm-drop-item:hover .bm-drop-icon {
+    filter: drop-shadow(0 0 6px rgb(210 238 248 / 0.45));
+  }
+
+  .bm-drop-item:active {
+    background:
+      linear-gradient(135deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03) 60%);
+    box-shadow: inset 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  }
+
+  /* 当前页：玻璃里凝着一抹水色，左边一小段亮条做锚点 */
   .bm-drop-item.is-active {
-    background: color-mix(in srgb, var(--color-indigo) 22%, transparent);
-    color: var(--color-indigo);
+    background:
+      linear-gradient(135deg, rgb(212 240 250 / 0.34) 0%, rgb(212 240 250 / 0.10) 55%, rgb(255 255 255 / 0.14) 100%);
+    color: var(--color-text-primary);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.46),
+      inset 0 0 22px 0 rgb(212 240 250 / 0.16),
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      0 6px 16px -8px rgb(0 0 0 / 0.5);
+  }
+
+  .bm-drop-item.is-active .bm-drop-icon {
+    color: var(--color-indigo-light, #3D7488);
+    filter: drop-shadow(0 0 8px rgb(210 238 248 / 0.55));
+  }
+
+  .bm-drop-item.is-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 2px;
+    height: 16px;
+    transform: translateY(-50%);
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgb(210 238 248 / 0.9), rgb(210 238 248 / 0.25));
+    box-shadow: 0 0 8px rgb(210 238 248 / 0.6);
   }
 
   /* 图标：与头像不同尺寸，但彼此严格同大小 */
@@ -1029,6 +1195,7 @@
     width: 18px;
     height: 18px;
     flex: 0 0 18px;
+    transition: filter 180ms ease, color 180ms ease;
   }
 
   /* 文字标签：收起态 0 宽透明，展开时出现 */
@@ -1058,6 +1225,7 @@
     flex: 0 0 auto;
     margin-top: auto;
     transition: gap 420ms cubic-bezier(.34,.78,.24,1);
+      z-index: 2;
   }
 
   .bm-drop.is-searching .bm-drop-search {
@@ -1077,9 +1245,21 @@
     color: var(--color-text-secondary);
     cursor: pointer;
     transition:
-      background 160ms ease,
-      color 160ms ease,
-      border-color 160ms ease;
+      background 180ms ease,
+      color 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .bm-drop-search-btn:hover {
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.04) 60%);
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.24), 0 4px 12px -6px rgb(0 0 0 / 0.5);
+    color: var(--color-text-primary);
+  }
+
+  .bm-drop-search-btn:hover .bm-drop-icon {
+    filter: drop-shadow(0 0 6px rgb(210 238 248 / 0.45));
   }
 
   .bm-drop.is-searching .bm-drop-search-btn {
@@ -1113,8 +1293,11 @@
     padding: 0 10px;
     opacity: 1;
     pointer-events: auto;
-    background: color-mix(in srgb, var(--color-surface-elevated) 70%, transparent);
-    border: 1px solid var(--color-rim);
+    background:
+      linear-gradient(135deg, rgb(255 255 255 / 0.10), rgb(255 255 255 / 0.02) 65%),
+      color-mix(in srgb, var(--color-surface-dark) 40%, transparent);
+    border: 1px solid rgb(255 255 255 / 0.13);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.14);
   }
 
   /* 系统设了「减少动态效果」：只保留 1ms 直接切换，信息一点不少 */
@@ -1128,7 +1311,10 @@
     .bm-drop-label,
     .bm-drop-item,
     .bm-drop-search,
-    .bm-drop-search-input {
+    .bm-drop-search-input,
+    .bm-drop-item:hover,
+    .bm-drop-avatar:hover,
+    .bm-drop-search-btn:hover {
       transition-duration: 1ms;
     }
   }

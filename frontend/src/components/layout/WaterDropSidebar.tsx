@@ -54,6 +54,7 @@ export function WaterDropSidebar() {
   const [open, setOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [glinting, setGlinting] = useState(false)
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -86,6 +87,52 @@ export function WaterDropSidebar() {
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open, profileOpen])
+
+  /**
+   * 液态玻璃的跟随光斑：把指针在面板内的相对坐标写进 --bm-mx / --bm-my，
+   * 由 .bm-drop::after 的 radial-gradient 画出来。
+   *
+   * 两个要点：
+   * 1. 用 rAF 合并连续 pointermove —— 直接在事件里写 style 会让
+   *    backdrop-filter 每秒重算几十次，滚动时掉帧。
+   * 2. 坐标写成百分比（不是 px）：面板宽会在 64 ↔ 240 之间动画，
+   *    px 会在过渡中跑偏，百分比自动跟着走，不需要重算。
+   */
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return undefined
+    let frame = 0
+    let pendingX = 0
+    let pendingY = 0
+
+    const onMove = (event: PointerEvent) => {
+      const rect = panel.getBoundingClientRect()
+      if (!rect.width || !rect.height) return
+      pendingX = ((event.clientX - rect.left) / rect.width) * 100
+      pendingY = ((event.clientY - rect.top) / rect.height) * 100
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        panel.style.setProperty('--bm-mx', `${pendingX.toFixed(2)}%`)
+        panel.style.setProperty('--bm-my', `${pendingY.toFixed(2)}%`)
+      })
+    }
+    // 用 state 而不是 classList.add：React 每次重渲染都会用 className 覆盖，
+    // 直接改 classList 会在下一次 setState（比如 open 变化）时被抹掉。
+    // enter 也要算一次坐标，否则光斑会先出现在 --bm-my 的初始值（顶部）再跳过去。
+    const onEnter = (event: PointerEvent) => { onMove(event); setGlinting(true) }
+    const onLeave = () => setGlinting(false)
+
+    panel.addEventListener('pointermove', onMove)
+    panel.addEventListener('pointerenter', onEnter)
+    panel.addEventListener('pointerleave', onLeave)
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      panel.removeEventListener('pointermove', onMove)
+      panel.removeEventListener('pointerenter', onEnter)
+      panel.removeEventListener('pointerleave', onLeave)
+    }
+  }, [])
 
   const toggleSearch = () => {
     if (searching) setQuery('')
@@ -130,6 +177,7 @@ export function WaterDropSidebar() {
           !expanded && 'is-collapsed',
           searching && 'is-searching',
           profileOpen && 'is-profile',
+          glinting && 'is-glint',
         )}
       >
         {/* 头像：收起态是圆形首字母，展开态变成长条 + 用户名；点它开用户信息浮层 */}
