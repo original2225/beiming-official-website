@@ -2,6 +2,7 @@ package cn.beiming.engagement.persistence;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.List;
 import java.util.Map;
 
 public class NoopActivityPersistence implements ActivityPersistence {
@@ -20,5 +21,41 @@ public class NoopActivityPersistence implements ActivityPersistence {
     @Override
     public Map<String, Object> counts() {
         return Map.of("storageMode", "IN_MEMORY");
+    }
+
+    // 内存模式没有库可读：一律返回空集合（不返回 null，让 hydrate 用「空就不替换」判定）。
+    @Override
+    public List<Map<String, Object>> loadActivities() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadRegistrations() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadResults() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadRewards() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadCandidates() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadAudits() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadIdempotencyRecords() {
+        return List.of();
     }
 }

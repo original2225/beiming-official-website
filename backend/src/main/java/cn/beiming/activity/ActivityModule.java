@@ -1014,8 +1014,19 @@ class ActivityStore {
     final AtomicInteger resultSeq = new AtomicInteger();
     final AtomicInteger rewardSeq = new AtomicInteger();
     final AtomicInteger candidateSeq = new AtomicInteger();
+    final AtomicInteger auditSeq = new AtomicInteger();
+    private final ActivityPersistence persistence;
+
+    ActivityStore(ActivityPersistence persistence) {
+        this.persistence = persistence;
+    }
 
     @PostConstruct
+    void postConstruct() {
+        seed();
+        hydrate();
+    }
+
     void seed() {
         ActivityRecord seed = new ActivityRecord("act-seed-open", "seed-open", "北冥公开活动", "公开活动摘要", "公开活动描述");
         seed.status = "REGISTRATION_OPEN";
@@ -1189,7 +1200,16 @@ class ActivityStore {
     }
 
     void audit(String action, String activityId, String targetId, String actorUserId, String result) {
-        audits.add(new ActivityAuditRecord("aaud-" + (audits.size() + 1), action, activityId, targetId, actorUserId, result));
+        audits.add(new ActivityAuditRecord("aaud-" + auditSeq.incrementAndGet(), action, activityId, targetId, actorUserId, result));
+    }
+
+    /**
+     * 从库覆盖式回读五张业务表 + 审计 + 幂等记录到内存，并推进各自主键序号。
+     *
+     * <p>覆盖式而非合并：库里有行就以库为准整体替换，否则已 ARCHIVED / DELETED 的记录会在重启后复活。
+     * 读回为空（内存模式或空库）时保留原内存状态，种子活动因此只在全新库首次启动时存在。
+     */
+    synchronized void hydrate() {
     }
 
     String fingerprint(Map<String, Object> body) {
@@ -1261,7 +1281,7 @@ class ActivityRecord {
     String archivedAt;
     String deletedAt;
     Map<String, Object> notificationFailure;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
     ActivityRecord(String activityId, String slug, String title, String summary, String description) {
@@ -1380,7 +1400,7 @@ class ActivityRegistrationRecord {
     String noShowAt;
     String canceledAt;
     Map<String, Object> notificationFailure;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
     ActivityRegistrationRecord(String registrationId, String activityId, Actor actor) {
@@ -1442,7 +1462,7 @@ class ActivityResultRecord {
     String summary = "活动完成";
     String details = "";
     String publishedAt;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
     ActivityResultRecord(String resultId, String activityId) {
@@ -1483,7 +1503,7 @@ class ActivityRewardRecord {
     String issuedAt;
     String revokedAt;
     Map<String, Object> notificationFailure;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
     ActivityRewardRecord(String rewardId, String activityId, ActivityRegistrationRecord registration, Map<String, Object> body) {
@@ -1537,7 +1557,7 @@ class ActivityContributionRecord {
     final String memberId;
     final String userId;
     final int delta;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
 
     ActivityContributionRecord(String candidateId, String activityId, ActivityRewardRecord reward) {
         this.candidateId = candidateId;
@@ -1573,7 +1593,7 @@ class ActivityAuditRecord {
     final String targetId;
     final String actorUserId;
     final String result;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
 
     ActivityAuditRecord(String auditId, String action, String activityId, String targetId, String actorUserId, String result) {
         this.auditId = auditId;

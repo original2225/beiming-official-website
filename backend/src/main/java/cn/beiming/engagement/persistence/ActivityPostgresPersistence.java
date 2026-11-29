@@ -79,6 +79,42 @@ public class ActivityPostgresPersistence implements ActivityPersistence {
         return counts;
     }
 
+    // ---- 回读：真实查询实现在 hydrate 那一步补齐，这里先占位以拿到行为红灯 ----
+    @Override
+    public List<Map<String, Object>> loadActivities() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadRegistrations() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadResults() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadRewards() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadCandidates() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadAudits() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadIdempotencyRecords() {
+        return List.of();
+    }
+
     private void persistSnapshot(Map<String, Object> snapshot) {
         String type = text(snapshot, "snapshotType");
         if ("EVENT".equals(type)) {
