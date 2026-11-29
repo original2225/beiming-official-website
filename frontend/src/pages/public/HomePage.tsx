@@ -5,6 +5,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LoadingState } from '../../components/feedback/LoadingState'
+import { PublicNav } from '../../components/layout/PublicNav'
+import { WaterDropSidebar } from '../../components/layout/WaterDropSidebar'
 import { AuthBook } from '../../components/auth/AuthBook'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
@@ -334,30 +336,38 @@ export function HomePage() {
   const [authPage, setAuthPage] = useState<'login' | 'register'>('login')
   const openLogin = () => { setAuthPage('login'); setAuthOpen(true) }
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
-  const currentUser = useAuthStore((s) => s.user)
-  const logout = useAuthStore((s) => s.clearAuth)
 
   return (
     <div className="bg-surface-dark">
-      {/* 固定顶部导航 */}
-      <nav className="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-6 bg-ink-900/70 backdrop-blur border-b border-ink-600/20">
-        <Link to={ROUTES.HOME} className="font-display text-indigo text-lg tracking-wider">北冥</Link>
-        <div className="flex items-center gap-4 text-xs font-body text-text-muted">
-          <a href="#status" className="hover:text-indigo">状态</a>
-          <a href="#announce" className="hover:text-indigo">公告</a>
-          <a href="#guides" className="hover:text-indigo">指南</a>
-          <a href="#resources" className="hover:text-indigo">资源</a>
-          <a href="#members" className="hover:text-indigo">成员</a>
-          {isAuthenticated ? (
-            <>
-              <Link to={ROUTES.PROFILE} className="hover:text-indigo">{currentUser?.username ?? '用户中心'}</Link>
-              <button onClick={logout} className="hover:text-ochre">退出</button>
-            </>
-          ) : (
+      {/*
+        顶栏分两种（花蝉 2026-11-29：登录后只有点名字才能离开首页，太绕）：
+        - 未登录：保留这一版精简锚点。未登录本来就只能待在这一屏（2026-11-28 定的），
+          那 5 个 `#section` 是首页内部的跳转，够用，也不该把别的页面入口亮出来。
+        - 已登录：换成 PublicNav 的完整 11 项真实路由。原来那版全是页内锚点
+          （href="#status"），点「公告」只是在首页里滚动，**根本去不了公告页** ——
+          唯一的出口是点自己的名字。那不是导航，那是个死胡同。
+      */}
+      {isAuthenticated ? (
+        <>
+          <PublicNav variant="overlay" />
+          {/* 侧栏也一起挂上：否则「首页」和「其他页」仍是两种世界，
+              从一个页面滑到另一个，右侧会突然多出一条胶囊。
+              key 用 pathname 保持和 AppShell 里一致的重置语义。 */}
+          <WaterDropSidebar />
+        </>
+      ) : (
+        <nav className="fixed top-0 left-0 right-0 z-50 h-14 flex items-center justify-between px-6 bg-ink-900/70 backdrop-blur border-b border-ink-600/20">
+          <Link to={ROUTES.HOME} className="font-display text-indigo text-lg tracking-wider">北冥</Link>
+          <div className="flex items-center gap-4 text-xs font-body text-text-muted">
+            <a href="#status" className="hover:text-indigo">状态</a>
+            <a href="#announce" className="hover:text-indigo">公告</a>
+            <a href="#guides" className="hover:text-indigo">指南</a>
+            <a href="#resources" className="hover:text-indigo">资源</a>
+            <a href="#members" className="hover:text-indigo">成员</a>
             <button onClick={openLogin} className="hover:text-ochre">登录</button>
-          )}
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
       <AuthBook
         open={authOpen}
         page={authPage}
