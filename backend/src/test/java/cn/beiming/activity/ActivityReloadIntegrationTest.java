@@ -167,6 +167,9 @@ class ActivityReloadIntegrationTest {
         assertThat(rebuilt.audits)
                 .as("创建活动的审计动作要读回")
                 .anySatisfy(audit -> assertThat(audit.action).isEqualTo("ACTIVITY_CREATED"));
+        assertThat(rebuilt.audits)
+                .as("审计的活动归属要读回：app_audit_logs 没有 activity_id 列，只能从 target_id / params_summary 还原，丢了下游按活动筛审计就全空")
+                .anySatisfy(audit -> assertThat(audit.activityId).isEqualTo(scenario.activityId));
 
         assertThat(rebuilt.idempotencyRecords)
                 .as("幂等记录必须回读，否则重启后同一幂等键会重新执行业务")

@@ -1321,6 +1321,13 @@ class ActivityStore {
             if (!loaded.isEmpty()) {
                 audits.clear();
                 audits.addAll(loaded);
+                // 库里没有 activity_id 列，target_id 又是异构的（活动/报名/结果/奖励/候选都有），
+                // 按 targetId 在已回读的四张表里反查归属，找不到才保持 null。
+                for (ActivityAuditRecord audit : audits) {
+                    if (audit.activityId != null || audit.targetId == null) continue;
+                    String owner = activityIdOf(audit.targetId);
+                    if (owner != null) audit.activityId = owner;
+                }
             }
         }
 
@@ -1375,6 +1382,23 @@ class ActivityStore {
         int maxAudit = auditSeq.get();
         for (ActivityAuditRecord audit : audits) maxAudit = Math.max(maxAudit, numericSuffix(audit.auditId));
         auditSeq.set(maxAudit);
+    }
+
+    /**
+     * 审计归属反查：target_id 可能是活动 ID，也可能是报名/结果/奖励/候选 ID（app_audit_logs 只有 target_id）。
+     * 先当活动查，再按四类子对象反查它们归属的活动；都查不到返回 null。
+     */
+    private String activityIdOf(String targetId) {
+        if (activities.containsKey(targetId)) return targetId;
+        ActivityRegistrationRecord registration = registrations.get(targetId);
+        if (registration != null) return registration.activityId;
+        ActivityRewardRecord reward = rewards.get(targetId);
+        if (reward != null) return reward.activityId;
+        ActivityContributionRecord candidate = candidates.get(targetId);
+        if (candidate != null) return candidate.activityId;
+        ActivityResultRecord result = results.get(targetId);
+        if (result != null) return result.activityId;
+        return null;
     }
 
     private int numericSuffix(String id) {
@@ -1501,7 +1525,7 @@ class ActivityStore {
         String action = text(row, "action", null);
         if (action == null) return null;
         return new ActivityAuditRecord(auditId, action,
-                text(row, "activityId", Objects.toString(params.get("activityId"), null)),
+                text(row, "activityId", text(row, "targetId", Objects.toString(params.get("activityId"), null))),
                 text(row, "targetId", null),
                 text(row, "actorUserId", null),
                 text(row, "result", "SUCCESS"),
@@ -1989,7 +2013,8 @@ class ActivityContributionRecord {
 class ActivityAuditRecord {
     final String auditId;
     final String action;
-    final String activityId;
+    /** 回读时按 target_id 反查归属后回填，所以不是 final。 */
+    String activityId;
     final String targetId;
     final String actorUserId;
     final String result;
