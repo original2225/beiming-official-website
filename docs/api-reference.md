@@ -279,6 +279,14 @@ PostgreSQL 是 `community` 正式持久化验收依据。成功写接口必须�
 
 PostgreSQL 是 `activity` 正式持久化验收依据。成功写接口必须经 `SpringBootTest` 的 `RANDOM_PORT` 通过真实 HTTP 请求进入后端，不允许用 MockMvc，不允许使用 `X-Test-Flow-Id`。测试必须覆盖活动创建、更新、提交、审核、发布、报名、取消报名、候补晋升、签到、未到、结果写入、结果发布、奖励创建、奖励发放、奖励撤销、贡献候选生成、公开活动和结果读取、当前用户报名和奖励读取、字段校验、认证失败、权限不足、资源不存在、状态冲突、幂等重放与冲突、失败降级、审计列表和 ops summary。每个成功写接口必须用独立 SQL 查询验证 `activity_events`、`activity_registrations`、`activity_results`、`activity_rewards` 或 `activity_contribution_candidates` 对应业务表，以及 `app_audit_logs`、`app_request_logs` 和 `app_idempotency_records`。业务表、公共审计、幂等记录和请求日志必须同事务提交，审计、幂等或请求日志失败必须阻断写操作，幂等冲突必须回滚业务变更，并在测试日志输出 `SQL evidence`。
 
+**持久化必须闭环到读（2026-11-29 补）。** 只写不读的模块不算落库：`ActivityPersistence` 除写方法外还必须提供读回方法，模块启动时必须用它们把库里的状态读回 `ActivityStore` 的内存集合。当前读回契约固定为七个方法：`loadActivities`、`loadRegistrations`、`loadResults`、`loadRewards`、`loadCandidates`、`loadAudits`、`loadIdempotencyRecords`；`NoopActivityPersistence` 一律返回空集合。与 `attendance`、`community` 不同的是，`activity` 有两类**不在业务表里、但同样被读接口直接读取**的状态，必须一并回读：①`GET /admin/audit-logs` 读的是 `ActivityStore.audits` 内存列表，对应 `app_audit_logs` 中 `target_type LIKE 'ACTIVITY%'` 的行，不回读则重启后后台审计列表为空；②写接口的幂等重放读的是 `ActivityStore.idempotencyRecords`，对应 `app_idempotency_records` 中 `scope LIKE 'activity.%'` 的行，不回读则重启后同一幂等键会被重新执行（`activity_events` 按 `activity_id` 走 `ON CONFLICT`，表现为「响应 201 成功但其实什么都没做」），这条比数据丢失更难发现。
+
+回读三原则：①**覆盖式，不合并**——库里五张业务表只要有行就以库为准整体替换内存状态，避免已 `ARCHIVED` / `DELETED` 的活动在重启后复活；读回为空（内存模式或空库）时保留 `seed()` 的种子活动，所以 `act-seed-open` 在全新库首次启动时存在，一旦库里有任何活动记录即不再补种。②**主键序号必须推进**——回读后把 `activitySeq` / `registrationSeq` / `resultSeq` / `rewardSeq` / `candidateSeq` 抬到库中 `act-<n>` / `areg-<n>` / `res-<n>` / `arwd-<n>` / `acand-<n>` 的最大号之上，否则重启后新建的第一条就撞已有主键。③**审计 ID 必须切到全局单调序号**——`ActivityAuditRecord` 的 `auditId` 改为由独立 `AtomicInteger` 生成、回读时推进到库中最大 `aaud-<n>` 之上，不得再按列表长度计算，否则回读后新审计会与旧审计重号。
+
+`createdAt` / `updatedAt` 现在由记录构造函数用 `Instant.now()` 赋值，回读时必须能从行里恢复真实时间（涉及 `ActivityRecord`、`ActivityRegistrationRecord`、`ActivityResultRecord`、`ActivityRewardRecord`、`ActivityContributionRecord` 五个记录类与 `ActivityAuditRecord`），不允许回读后把创建时间刷成启动时刻。幂等重放的响应状态码取自持久化记录时，重放结果必须与首次写入一致（状态码、`code`、`message`、`data`）。
+
+验收必须包含真库集成测试：通过真实 HTTP 写入活动、报名、结果、奖励与贡献候选后，**用同一份持久化实现重建模块实例并 hydrate**，断言内存快照与写入内容一致，并断言重建后继续新建活动的 ID 不会撞已有主键、同一幂等键重放返回首次响应而不重新执行。断言一律看内存态，不得只读 HTTP 响应——HTTP 会被内存响应模型冒充成持久化。最后必须在真实容器中复现并收口：重启 `beiming-backend` 前后各读一次刚创建的活动，改前读不到、改后读得到。
+
 ## calendar 模块接口
 
 `calendar` 由 `engagement-core` 承载，路径前缀为 `/api/v1/calendar`，负责日程事件、维护窗口、工程节点、投票截止、版本占位、关注提醒、activity 同步、审计和运维摘要。公开读取接口不要求认证；`/me/**` 要求登录或可信网关身份头；后台读取和手工维护要求 `HELPER`、`ADMIN` 或 `OWNER`；发布、下架、归档、删除和 activity 同步要求 `ADMIN` 或 `OWNER`。`calendar` 只能通过 activity 日程摘要快照、changelog 版本占位快照、notification 降级结果和认证上下文适配，不得直接读取 activity、changelog、community 或其他模块数据库。
