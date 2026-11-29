@@ -35,7 +35,9 @@
   --color-surface-elevated: #363636;
   --color-text-primary: #F7F5F0;
   --color-text-secondary: #B8B3A8;
-  --color-text-muted: #7A7A7A;
+  /* 深色下的次要文字：原 #7A7A7A 在面板上只有 3.21:1（要 4.5）。
+     #989898 = 4.77 / 6.03（面板 / 页面底），刚过线又不抢正文。 */
+  --color-text-muted: #989898;
   --color-accent: #2E5A6B;
   --color-danger: #B93A3A;
   --color-warning: #B87333;
@@ -44,6 +46,20 @@
   --color-rim: rgba(247, 245, 240, 0.08);
   --color-rim-active: rgba(46, 90, 107, 0.55);
   --color-highlight: rgba(46, 90, 107, 0.15);
+
+  /* ── 文字专用强调色（深色底）──
+   * 上面那些 indigo / cinnabar / ochre / jade 是**背景与边框**用的：
+   * btn-ink 就是 #2E5A6B 底 + 宣纸白字（6.91:1，正好）。
+   * 但同一批颜色当**文字**铺在深色底上几乎读不出来 —— 实测：
+   *   indigo #2E5A6B 在 #2D2D2D 上 1.83:1、cinnabar 2.45、jade 4.12、ochre 3.63
+   *   （WCAG 正文要 4.5）。
+   * 直接把变量提亮会把按钮底色也冲淡（白字对比掉到 2.2，不可用），
+   * 所以拆成两条轨：原变量管背景/边框，-ink 系列管文字。
+   * 下面 `.text-*` 的覆盖规则把文字指向 -ink；浅色主题里再把这组设回深色值。 */
+  --color-indigo-ink: #6BA8BF;    /* 5.23 / 6.61 / 4.59（面板/页底/浮起卡） */
+  --color-cinnabar-ink: #E87C7C;  /* 4.99 / 6.30 / 4.38 */
+  --color-ochre-ink: #D08A45;     /* 4.86 / 6.14 */
+  --color-jade-ink: #57AE90;      /* 5.16 / 6.52 / 4.52 */
 
   /* 圆角 */
   --radius-sm: 4px;
@@ -194,6 +210,20 @@
 }
 
 /* ── 社区浅色主题 ── */
+/* ── 强调色文字改走 -ink 轨 ──
+ *
+ * Tailwind 的 text-indigo / text-ochre / text-cinnabar / text-jade 都直接映射到
+ * --color-indigo 等变量，而那批变量同时是按钮背景色，不能整体提亮。
+ * 这四条规则写在 @layer 之外（unlayered），优先级高于 @layer utilities 里
+ * Tailwind 生成的同名规则，所以能只把「文字」改道，背景/边框不受影响。
+ *
+ * 已确认全站没有 `text-indigo/70` 这类带透明度后缀的写法，覆盖不会漏。
+ */
+.text-indigo { color: var(--color-indigo-ink); }
+.text-cinnabar { color: var(--color-cinnabar-ink); }
+.text-ochre { color: var(--color-ochre-ink); }
+.text-jade { color: var(--color-jade-ink); }
+
 /* ── 浅色水墨主题（宣纸）──
  *
  * 做法：**只覆盖 CSS 变量**，不碰任何组件类。
@@ -216,9 +246,11 @@
   /* 文字 */
   --color-text-primary: #1A1A1A;
   --color-text-secondary: #4A4A4A;   /* 宣纸上 7.25:1 */
-  /* 次要文字：#8A8A8A 在宣纸上只有 2.83:1（WCAG 要 4.5），实测发虚；
-     #666666 是 4.70:1，刚过 AA 又不会重到抢正文。 */
-  --color-text-muted: #666666;
+  /* 次要文字：#8A8A8A 在宣纸上只有 2.83:1（WCAG 要 4.5）。
+     #666666 是 4.70:1 —— 达标，但次要文字大多只有 12px，
+     0.2 的余量在实际阅读里等于没有余量，所以再压到 #5A5A5A = 5.64:1。
+     判据：小字取 5.5 以上；正文 4.5 即可。 */
+  --color-text-muted: #5A5A5A;
 
   /* 语义色：浅色下压暗一档，保证在米白纸上的对比度 */
   --color-accent: #2E5A6B;
@@ -230,6 +262,13 @@
   /* 强调色：深色主题的 ochre #B87333 在宣纸上只有 3.1:1（当前页/用户名全靠它），
      浅色下压到 #96551F = 4.75:1。indigo 在纸上 6.16:1 本来就够，不动。 */
   --color-ochre: #96551F;
+
+  /* 文字专用色在浅底上要反过来压深（深色主题那组是提亮过的）。
+     对比度：indigo 6.16 / cinnabar 5.39 / ochre 4.75 / jade 4.55，全部过 AA。 */
+  --color-indigo-ink: #2E5A6B;
+  --color-cinnabar-ink: #A32E2E;
+  --color-ochre-ink: #96551F;
+  --color-jade-ink: #3A7D66;
 
   /* 描边与高亮：深色下是「白色 8%」，浅色下必须反过来用黑 */
   --color-rim: rgba(26, 26, 26, 0.10);

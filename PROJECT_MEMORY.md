@@ -556,3 +556,79 @@ bash 命中的是 Maven 目录下**无扩展名的 POSIX sh 脚本**。必须用
 3. 本仓库遇 500 只有 `54600` 这类无信息 body 时，**第一件事是给兜底 handler 加日志**，不是猜。
 4. 顺带发现（本轮未处理）：`ActivityContributionRecord.view()` / `ActivityResultRecord.view()` 里
    `participantTotal` / `winnerTotal` 是写死的字面量，库里那两列回读了却没用于展示。
+
+## 2026-11-30（一）｜前端外观收口三连：更新日志白屏 / 浅色水墨全站化 / 导航与对比度
+
+### 主题
+花蝉连续报三个问题：①点更新日志还是白屏卡住；②登录后全站要和社区一样的浅色水墨；
+③登录后只有点自己名字才能离开首页。三轮做完，期间补了 WCAG 对比度体检。
+
+### 已完成
+
+| 提交 | 内容 |
+|---|---|
+| `80ed548` | 更新日志白屏：类型声明字段名与后端不符 + 新增 `PageErrorBoundary` |
+| `8a3b652` | 登录后全站浅色水墨（`.paper-light`）+ 宣纸纹理 + 侧栏浅色变体 + 顶栏窄屏不换行 |
+| `1d23d48` | 首页登录态改走完整 11 项路由导航（原来只有页内锚点） |
+| 本轮 | 深色/浅色双主题 WCAG 对比度收口 |
+
+### 三个必须记住的坑
+
+**1. 类型声明可以合法地撒谎 —— 编译全绿，运行时白屏**
+
+`ChangelogSummary` 声明 `version` / `tags`，接口实际返回 `versionName` / `groups`。
+TypeScript 只校验声明，于是 `c.tags.length` 在 undefined 上抛 TypeError；
+React 19 未捕获的渲染异常会**卸载整棵树**，页面从「列表」变成全白，连顶栏一起消失。
+
+- 判据：写任何 `interface` 前先 `curl` 一次真实接口，别凭记忆填字段。
+- 兜底：`PageErrorBoundary` 挂在 `ShellRoute` 内、页面外 —— 一个页面写错只坏内容区，
+  顶栏和返回能力还在。挂在 AppShell 外层没用（整棵壳会一起被卸载）。
+- **验证边界本身要用故障注入**：故意写 `(c as any).BOOM.length`，确认页面显示错误卡片
+  且 `hasMain: true`、顶栏在，才算它真的接住了。
+
+**2. `-z-10` 的装饰层被父容器背景挡在后面 —— 写了但从来没显示过**
+
+`InkWashBg` 用 `-z-10`，父容器（`min-h-screen` + 不透明 `bg-surface-dark`）自己画背景，
+负 z-index 会画在**父容器背景之后**。像素实测纯背景区标准差 **0.00**（完全纯色），
+但 DOM 在、CSS 在、没人报错。修法：`z-0` + 父容器 `relative isolate` + 顶栏自己 `z-10`。
+
+**判据：验证「装饰层是否真的可见」要量像素方差，不是查 DOM 有没有这个元素。**
+
+**3. 一个颜色变量同时当背景和文字用时，只能拆轨**
+
+`--color-indigo` 既是 `btn-ink` 的背景（#2E5A6B 底 + 宣纸白字 = 6.91:1，正好），
+又是 78 处 `text-indigo` 的文字色。深色面板上它作文字只有 **1.83:1**。
+直接提亮变量会把按钮底色也冲淡（白字掉到 2.2，不可用）。
+
+解法：新增 `--color-indigo-ink` 等四个「文字专用」变量，再用**不带 @layer** 的
+`.text-indigo { color: var(--color-indigo-ink) }` 覆盖 Tailwind 生成的同名 utility
+（unlayered 优先于 `@layer utilities`）。浅色主题里把这组设回深色值。
+
+### 对比度体检结果（WCAG AA = 4.5:1）
+
+| 变量 | 原值 | 面板/页底 | 改后 | 改后对比 |
+|---|---|---|---|---|
+| 深色 text-muted | #7A7A7A | 3.21 / 4.05 | **#989898** | 4.77 / 6.03 |
+| 深色 indigo 文字 | #2E5A6B | 1.83 / 2.31 | **#6BA8BF** | 5.23 / 6.61 |
+| 深色 cinnabar 文字 | #B93A3A | 2.45 / 3.09 | **#E87C7C** | 4.99 / 6.30 |
+| 深色 ochre 文字 | #B87333 | 3.63 / 4.59 | **#D08A45** | 4.86 / 6.14 |
+| 深色 jade 文字 | #4A9B7F | 4.12 / 5.21 | **#57AE90** | 5.16 / 6.52 |
+| 浅色 text-muted | #8A8A8A | 2.83 | **#5A5A5A** | 5.64 |
+
+**小字取 5.5 以上、正文 4.5 即可** —— 12px 的次要文字卡在 4.70 只留 0.2 余量，
+实际阅读等于没余量，所以浅色 muted 最后从 #666 又压到 #5A5A5A。
+
+### 验收
+- 11 个页面全部无报错（`/` `/announcements` `/resources` `/activities` `/guides` `/members`
+  `/server-status` `/calendar` `/changelog` `/community` `/me/profile`）
+- 深浅两侧实测：浅色 muted `rgb(90,90,90)`、深色 muted `rgb(152,152,152)`、
+  indigo 文字浅色 `rgb(46,90,107)` / 深色 `rgb(107,168,191)`；`btn-ink` 背景仍 `rgb(46,90,107)` 未受影响
+- tsc 0 错误、npm test 48/48
+
+### 待办 / 下一步
+1. **下一模块按开发顺序是 `calendar`**，与 activity 同病（0 个 load），五步流程可直接搬。
+2. `changelog` 同样 0 个 load。
+3. 全仓 eslint 还有 9 个 error，集中在 `api/client.ts`、`auth/AuthBook.tsx`、`auth/TearSheet.tsx`，
+   都是本轮之前的既有问题。
+4. 深色主题的 `--color-cinnabar` / `--color-indigo` 作为**边框**时（border-indigo 38 处、border-cinnabar 8 处）
+   在深色底上仍偏暗，属装饰线、不承载信息，本轮未动。
