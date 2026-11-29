@@ -5,22 +5,40 @@
 
 export function InkWashBg() {
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
-      {/* 宣纸纹理 */}
+    // ⚠ 层级：不能用 -z-10。
+    // 父容器（AppShell 的 min-h-screen）带着不透明的 bg-surface-dark，负 z-index 会被
+    // 画在**父容器背景之后**，整层纹理等于从没显示过 —— 像素实测纯背景区 std=0.00（纯色）。
+    // 改成 z-0 叠在背景色之上，再由 .paper-light nav 与 main 的 z-10 压在它上面。
+    <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none">
+      {/* 宣纸纹理。
+          0.08 的 turbulence 噪声在米白底上几乎看不出来（实测像素差 <2 级），
+          观感就是「一张纯色米黄」而不是纸。提到 0.14 并把 baseFrequency 降到 0.62，
+          颗粒变粗一点才出得来「纤维」感；再叠一层极淡的斜向纤维线，避免只剩均匀噪点。 */}
       <svg
-        className="absolute inset-0 w-full h-full opacity-[0.08]"
+        className="absolute inset-0 w-full h-full opacity-[0.14]"
         xmlns="http://www.w3.org/2000/svg"
       >
         <filter id="paper-noise" x="0" y="0" width="100%" height="100%">
           <feTurbulence
             type="fractalNoise"
-            baseFrequency="0.8"
-            numOctaves="3"
+            baseFrequency="0.62"
+            numOctaves="4"
             stitchTiles="stitch"
           />
+          <feColorMatrix type="saturate" values="0" />
         </filter>
         <rect width="100%" height="100%" filter="url(#paper-noise)" />
       </svg>
+
+      {/* 纤维线：宣纸的「帘纹」，极淡的斜向细线 */}
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: 0.05,
+          backgroundImage:
+            'repeating-linear-gradient(92deg, rgba(120,100,70,0.55) 0 1px, transparent 1px 7px)',
+        }}
+      />
 
       {/* 浓墨晕染 blob */}
       <div

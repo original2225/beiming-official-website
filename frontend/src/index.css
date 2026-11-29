@@ -194,33 +194,225 @@
 }
 
 /* ── 社区浅色主题 ── */
-.community-light {
-  --color-surface: #EDE8DD;
-  --color-surface-light: #F7F5F0;
-  --color-surface-dark: #E0D8C8;
+/* ── 浅色水墨主题（宣纸）──
+ *
+ * 做法：**只覆盖 CSS 变量**，不碰任何组件类。
+ * 全站的 panel-ink / chip-ink / btn-ink / 文字色都走 var(--color-*)，所以换主题
+ * 等于换变量表，几十个页面一行都不用改。
+ *
+ * ⚠ 变量必须**整表覆盖**。第一版（原 community-light）只写了 9 个，
+ * 漏掉 accent / danger / warning / success / info / shadow-paper —— 漏掉的会
+ * 从 :root 继承深色值，表现为「浅色页上突然冒出一块深色」或「阴影发脏」。
+ * 加新变量时这里要同步，否则浅色主题只对得起一部分组件。
+ */
+.paper-light {
+  /* 表面 */
+  --color-surface: #EDE8DD;          /* 宣纸底 */
+  --color-surface-light: #F7F5F0;    /* 米白，卡片悬停 */
+  --color-surface-dark: #E0D8C8;     /* 页面底色（比纸面略深一档） */
   --color-surface-glass: #F7F5F0B8;
-  --color-surface-elevated: #FFFFFF;
+  --color-surface-elevated: #FFFFFF; /* 浮起卡片，纯白 */
+
+  /* 文字 */
   --color-text-primary: #1A1A1A;
-  --color-text-secondary: #4A4A4A;
-  --color-text-muted: #8A8A8A;
-  --color-rim: rgba(26, 26, 26, 0.08);
+  --color-text-secondary: #4A4A4A;   /* 宣纸上 7.25:1 */
+  /* 次要文字：#8A8A8A 在宣纸上只有 2.83:1（WCAG 要 4.5），实测发虚；
+     #666666 是 4.70:1，刚过 AA 又不会重到抢正文。 */
+  --color-text-muted: #666666;
+
+  /* 语义色：浅色下压暗一档，保证在米白纸上的对比度 */
+  --color-accent: #2E5A6B;
+  --color-danger: #A32E2E;
+  --color-warning: #96601F;
+  --color-success: #3A7D66;
+  --color-info: #2E5A6B;
+
+  /* 强调色：深色主题的 ochre #B87333 在宣纸上只有 3.1:1（当前页/用户名全靠它），
+     浅色下压到 #96551F = 4.75:1。indigo 在纸上 6.16:1 本来就够，不动。 */
+  --color-ochre: #96551F;
+
+  /* 描边与高亮：深色下是「白色 8%」，浅色下必须反过来用黑 */
+  --color-rim: rgba(26, 26, 26, 0.10);
   --color-rim-active: rgba(46, 90, 107, 0.45);
   --color-highlight: rgba(46, 90, 107, 0.12);
+
+  /* 阴影：深色主题的 0.2 纯黑在纸上会发脏，改成暖灰、更低、更散 */
+  --shadow-paper: 0 2px 12px rgba(60, 48, 30, 0.10);
 
   background-color: #EDE8DD;
   color: #1A1A1A;
 }
 
-.community-light .chip-ink {
-  background-color: rgba(0, 0, 0, 0.04);
+/* 浅色下按钮/面板的细部：深色主题靠「加白」提亮，浅色主题要「压一层墨」 */
+.paper-light .chip-ink {
+  background-color: rgba(26, 26, 26, 0.05);
 }
 
-.community-light .chip-ink-active {
-  background-color: rgba(46, 90, 107, 0.10);
+.paper-light .chip-ink-active {
+  background-color: rgba(46, 90, 107, 0.12);
 }
 
-.community-light .btn-ink-ghost:hover {
+.paper-light .btn-ink-ghost:hover {
   background-color: rgba(46, 90, 107, 0.08);
+}
+
+/* ── 首页 hero 上的悬浮顶栏（PublicNav variant="overlay"）──
+ * 首页是全屏视差、走无壳分支，顶栏必须浮在画面上而不是占一行高度。
+ * 深色半透明 + 毛玻璃，和 hero 的暗调压在一起；登录后换成完整 11 项路由。 */
+.bm-nav-overlay {
+  background-color: rgba(26, 26, 26, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border-bottom-color: rgba(247, 245, 240, 0.08);
+}
+
+/* 墨迹层是 z-0 的定位元素，会盖住**非定位**的 static 元素（顶栏就是）。
+   所以顶栏必须自己也定位并给 z-index，否则纸纹和水墨会糊在导航文字上面。 */
+.paper-light nav {
+  position: relative;
+  z-index: 10;
+}
+
+/* 顶栏横向滚动：11 项在 768–900px 会被挤成一字一行，这里允许滑动而不是折行。
+   隐藏滚动条本身（不影响滚动），否则浅色纸上一根灰条很难看。 */
+.bm-nav-inner {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bm-nav-inner::-webkit-scrollbar {
+  display: none;
+}
+.bm-nav-links {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 顶栏：深色版是 bg-surface（深灰），浅色下要和纸面拉开一档并留一道墨线 */
+.paper-light .bm-nav {
+  background-color: rgba(247, 245, 240, 0.86);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  border-bottom-color: rgba(26, 26, 26, 0.10);
+}
+
+/* 面板在纸上不要「浮」，要像贴在纸上的画心：极淡的墨边 + 暖阴影 */
+.paper-light .panel-ink {
+  box-shadow: var(--shadow-paper);
+}
+
+/* 水墨晕染在浅色下要淡得多，否则纸就脏了 */
+.paper-light .ink-blob {
+  opacity: 0.5;
+}
+
+/* ── 浅色纸上的水滴侧栏 ──
+ * 深色玻璃那套（黑底 + 白高光）搬到纸上会变成一块深色异物：实测面板内部亮度 92，
+ * 而纸面是 232，落差 140 太抢眼，空页面上它直接成了视觉焦点。
+ * 这里换成「暖白磨砂玻璃」：仍保留 blur 与顶部反光（玻璃的骨），
+ * 但底色改成米白、描边改成暖墨，让它像一张半透明的宣纸覆在纸上而不是一块石头。
+ */
+.paper-light .bm-drop {
+  background:
+    linear-gradient(170deg, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0.12) 26%, rgb(255 255 255 / 0) 62%) top / 100% 46% no-repeat,
+    linear-gradient(135deg, rgb(255 253 248 / 0.30) 0%, rgb(255 253 248 / 0.10) 40%, rgb(255 252 245 / 0.22) 100%),
+    color-mix(in srgb, var(--color-rice-100) 55%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(130%) brightness(0.99);
+  backdrop-filter: blur(30px) saturate(130%) brightness(0.99);
+  /* 阴影收软：纸上不需要那么强的投影，硬阴影会让它像贴在纸上的塑料片 */
+  box-shadow:
+    0 12px 28px -16px rgb(90 74 48 / 0.22),
+    0 2px 8px -5px rgb(90 74 48 / 0.10),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.70),
+    inset 0 -1px 0 0 rgb(26 26 26 / 0.04);
+}
+
+/* 描边换成暖墨渐变：纸上用白描边会看不见 */
+.paper-light .bm-drop::before {
+  background: linear-gradient(
+    155deg,
+    rgb(255 255 255 / 0.95) 0%,
+    rgb(26 26 26 / 0.06) 22%,
+    rgb(26 26 26 / 0.04) 55%,
+    rgb(255 255 255 / 0.70) 100%
+  );
+}
+
+/* 指针光斑在纸上用极淡的暖白，太亮会像油渍 */
+.paper-light .bm-drop::after {
+  background: radial-gradient(
+    140px 140px at var(--bm-mx) var(--bm-my),
+    rgb(255 255 255 / 0.55) 0%,
+    rgb(255 255 255 / 0.18) 42%,
+    rgb(255 255 255 / 0) 70%
+  );
+}
+
+.paper-light .bm-drop-avatar {
+  border-color: rgb(26 26 26 / 0.10);
+  background:
+    linear-gradient(150deg, rgb(255 255 255 / 0.70), rgb(255 255 255 / 0.20) 55%, rgb(255 255 255 / 0.55)),
+    color-mix(in srgb, var(--color-surface-light) 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.85),
+    0 2px 8px -4px rgb(60 48 30 / 0.25);
+}
+
+.paper-light .bm-drop-avatar-face {
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.75) 0%, rgb(255 255 255 / 0) 58%),
+    color-mix(in srgb, var(--color-indigo) 14%, transparent);
+  box-shadow: inset 0 -2px 6px -2px rgb(26 26 26 / 0.10);
+}
+
+/* 菜单项 hover/active 反转：纸上是「压一层淡墨」，不是「加一层白」 */
+.paper-light .bm-drop-item:hover {
+  background: linear-gradient(135deg, rgb(26 26 26 / 0.07) 0%, rgb(26 26 26 / 0.03) 52%, rgb(26 26 26 / 0.06) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.85),
+    inset 0 -1px 0 0 rgb(26 26 26 / 0.05),
+    0 0 0 1px rgb(26 26 26 / 0.06),
+    0 4px 12px -7px rgb(60 48 30 / 0.30);
+}
+
+.paper-light .bm-drop-item.is-active {
+  background: linear-gradient(135deg, rgb(46 90 107 / 0.16) 0%, rgb(46 90 107 / 0.06) 55%, rgb(26 26 26 / 0.05) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.85),
+    inset 0 0 20px 0 rgb(46 90 107 / 0.06),
+    0 0 0 1px rgb(46 90 107 / 0.16);
+}
+
+.paper-light .bm-drop-search-btn:hover {
+  background: linear-gradient(135deg, rgb(26 26 26 / 0.08), rgb(26 26 26 / 0.03) 60%);
+  border-color: rgb(26 26 26 / 0.10);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.80);
+}
+
+.paper-light .bm-drop-search-input {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.20) 65%),
+    color-mix(in srgb, var(--color-surface-light) 55%, transparent);
+  border-color: rgb(26 26 26 / 0.10);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.70);
+}
+
+.paper-light .bm-drop.is-open .bm-drop-avatar {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.60), rgb(255 255 255 / 0.18) 60%),
+    color-mix(in srgb, var(--color-indigo) 10%, transparent);
+  border-color: rgb(26 26 26 / 0.10);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.80);
+}
+
+.paper-light .bm-drop-profile {
+  background:
+    linear-gradient(150deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.18) 60%),
+    color-mix(in srgb, var(--color-surface-light) 55%, transparent);
+}
+
+.paper-light .bm-drop.is-profile .bm-drop-profile {
+  border-color: rgb(26 26 26 / 0.10);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.80);
 }
 
 /* ── 水墨背景晕染动画 ── */

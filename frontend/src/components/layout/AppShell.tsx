@@ -68,10 +68,22 @@ export function ShellRoute({ direction, children }: { direction: NavDirection; c
  */
 export function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const staff = isStaffPath(pathname)
-  const community = pathname.startsWith('/community')
   // 水滴侧栏只在**已登录**的公开页出现；后台已经有 AdminSidebar，不再叠一层。
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const showWaterDrop = isAuthenticated && !staff
+  /**
+   * 浅色水墨主题的适用范围（花蝉 2026-11-29 定的）：
+   * **登录后的公开页全部用宣纸浅色**，不再只限社区。
+   *
+   * 判据用「已登录」而不是一个个路径白名单 —— 白名单每加一页就得记得回来补，
+   * 漏一页就出现「同一次浏览里两种皮肤」。
+   *
+   * 为什么后台（/admin /ops）仍然保持深色：那是运维界面，密排表格和高亮状态色
+   * 在深底上对比更好，且 AdminSidebar 自成一套。要统一时单独一轮改，别顺手。
+   *
+   * 未登录时仍用深色 —— 首页那屏是整页视差视觉，浅色会塌掉。
+   */
+  const paper = isAuthenticated && !staff
 
   if (staff) {
     return (
@@ -86,8 +98,11 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
   }
 
   return (
-    <div className={cn('min-h-screen bg-surface-dark flex flex-col', community && 'community-light')}>
-      {community && <InkWashBg />}
+    /* relative + isolate：给 InkWashBg 的 z-0 建立层叠上下文，
+       否则它会跑到父容器背景之后（见 InkWashBg 顶部的层级说明）。 */
+    <div className={cn('min-h-screen bg-surface-dark flex flex-col relative isolate', paper && 'paper-light')}>
+      {/* 墨迹晕染：社区原本就有，现在登录后的整片公开区都铺上，浅色纸才有层次 */}
+      {paper && <InkWashBg />}
       <PublicNav />
       {/* key=pathname：切页时组件重挂，抽屉状态自然重置（比在 effect 里 setState 干净，也避开 react-hooks/set-state-in-effect） */}
       {showWaterDrop && <WaterDropSidebar key={pathname} />}
