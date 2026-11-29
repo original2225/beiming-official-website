@@ -36,7 +36,9 @@ public class ActivityPostgresPersistence implements ActivityPersistence {
         }
         String storedFingerprint = Objects.toString(rows.getFirst().get("request_fingerprint"), null);
         if (!Objects.equals(storedFingerprint, fingerprint)) {
-            throw new IllegalStateException("idempotency conflict");
+            // 同键不同指纹：必须走业务冲突码 409/49617，而不是被兜底成 500/54600。
+            // 这里的指纹在 Controller 侧已经算好并落库（同一份 canonical 算法），可直接比对。
+            throw new IdempotencyFingerprintConflict();
         }
         try {
             @SuppressWarnings("unchecked")
@@ -56,7 +58,7 @@ public class ActivityPostgresPersistence implements ActivityPersistence {
                              String reason, String idempotencyKey, String fingerprint, Map<String, Object> snapshot,
                              Map<String, Object> responseBody, int responseCode) {
         persistSnapshot(snapshot);
-        insertAudit(request, actorUserId, actorRole, targetType, targetId, action, riskLevel, beforeStatus, afterStatus, reason);
+        insertAudit(request, actorUserId, actorRole, targetType, targetId, action, riskLevel, beforeStatus, afterStatus, reason, snapshot);
         insertIdempotency(actorUserId, scope, idempotencyKey, fingerprint, responseCode, responseBody);
         insertRequestLog(request, actorUserId, responseCode);
     }
@@ -79,40 +81,114 @@ public class ActivityPostgresPersistence implements ActivityPersistence {
         return counts;
     }
 
-    // ---- 回读：真实查询实现在 hydrate 那一步补齐，这里先占位以拿到行为红灯 ----
+    // ---- 回读：只写不读的模块不算落库（2026-11-29 补） ----
+    // 一律 queryForList + 显式 camelCase 别名；jsonb 列统一 ::text 再交给上层反序列化，避开 PGobject。
+
     @Override
     public List<Map<String, Object>> loadActivities() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT activity_id AS "activityId", slug, title, summary, description, type, visibility,
+                       registration_policy AS "registrationPolicy", status,
+                       start_at AS "startAt", end_at AS "endAt",
+                       registration_open_at AS "registrationOpenAt", registration_close_at AS "registrationCloseAt",
+                       capacity, waitlist_capacity AS "waitlistCapacity",
+                       confirmed_count AS "confirmedCount", waitlisted_count AS "waitlistedCount",
+                       checked_in_count AS "checkedInCount", no_show_count AS "noShowCount",
+                       location_text AS "locationText", cover_image_url AS "coverImageUrl",
+                       tags::text AS "tags", created_by AS "createdBy",
+                       notification_failure::text AS "notificationFailure",
+                       created_at AS "createdAt", updated_at AS "updatedAt",
+                       submitted_at AS "submittedAt", reviewed_at AS "reviewedAt", published_at AS "publishedAt",
+                       offline_at AS "offlineAt", archived_at AS "archivedAt", deleted_at AS "deletedAt"
+                FROM activity_events
+                ORDER BY created_at
+                """);
     }
 
     @Override
     public List<Map<String, Object>> loadRegistrations() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT registration_id AS "registrationId", activity_id AS "activityId",
+                       user_id AS "userId", member_id AS "memberId",
+                       participant_snapshot::text AS "participantSnapshot",
+                       status, answers::text AS "answers", guest_count AS "guestCount",
+                       waitlist_rank AS "waitlistRank", notification_failure::text AS "notificationFailure",
+                       created_at AS "createdAt", updated_at AS "updatedAt",
+                       checked_in_at AS "checkedInAt", no_show_at AS "noShowAt", canceled_at AS "canceledAt"
+                FROM activity_registrations
+                ORDER BY created_at
+                """);
     }
 
     @Override
     public List<Map<String, Object>> loadResults() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT result_id AS "resultId", activity_id AS "activityId", status, title, summary, details,
+                       participant_total AS "participantTotal", winner_total AS "winnerTotal",
+                       published_at AS "publishedAt", created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM activity_results
+                ORDER BY created_at
+                """);
     }
 
     @Override
     public List<Map<String, Object>> loadRewards() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT reward_id AS "rewardId", activity_id AS "activityId", registration_id AS "registrationId",
+                       user_id AS "userId", member_id AS "memberId",
+                       recipient_snapshot::text AS "recipientSnapshot",
+                       type, title, description, quantity, score_candidate_delta AS "scoreCandidateDelta",
+                       status, notification_failure::text AS "notificationFailure",
+                       issued_at AS "issuedAt", revoked_at AS "revokedAt",
+                       created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM activity_rewards
+                ORDER BY created_at
+                """);
     }
 
     @Override
     public List<Map<String, Object>> loadCandidates() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT candidate_id AS "candidateId", activity_id AS "activityId", reward_id AS "rewardId",
+                       member_id AS "memberId", user_id AS "userId", title, description,
+                       score_delta AS "scoreDelta", status,
+                       attendance_response_summary::text AS "attendanceResponseSummary",
+                       created_at AS "createdAt", updated_at AS "updatedAt"
+                FROM activity_contribution_candidates
+                ORDER BY created_at
+                """);
     }
 
+    /**
+     * 审计：模块自己写的 target_type 都是 ACTIVITY_*，取同一口径，避免把别的模块审计读进来。
+     * 审计 ID 从 params_summary 里的 auditId 读回，回读时用它推进 auditSeq。
+     */
     @Override
     public List<Map<String, Object>> loadAudits() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT target_type AS "targetType", target_id AS "targetId", action,
+                       actor_user_id AS "actorUserId", result, params_summary::text AS "paramsSummary",
+                       created_at AS "createdAt"
+                FROM app_audit_logs
+                WHERE target_type LIKE 'ACTIVITY%'
+                ORDER BY created_at, id
+                """);
     }
 
+    /**
+     * 幂等记录：只取 activity 作用域。响应体是 {"code","message","data"} 信封，读回交给上层拆。
+     * status 值域现在是 HTTP 状态码（Integer），不是 HttpStatus 枚举——枚举读不回来。
+     */
     @Override
     public List<Map<String, Object>> loadIdempotencyRecords() {
-        return List.of();
+        return jdbc.queryForList("""
+                SELECT actor_user_id AS "actorUserId", scope, idempotency_key AS "idempotencyKey",
+                       request_fingerprint AS "fingerprint", response_code AS "responseCode",
+                       response_body::text AS "responseBody", created_at AS "createdAt"
+                FROM app_idempotency_records
+                WHERE scope LIKE 'activity.%'
+                ORDER BY created_at
+                """);
     }
 
     private void persistSnapshot(Map<String, Object> snapshot) {
@@ -271,12 +347,22 @@ public class ActivityPostgresPersistence implements ActivityPersistence {
                 ts(Objects.toString(candidate.get("createdAt"), null)), ts(Objects.toString(candidate.get("updatedAt"), null)));
     }
 
-    private void insertAudit(HttpServletRequest request, String actorUserId, String actorRole, String targetType, String targetId, String action, String riskLevel, String beforeStatus, String afterStatus, String reason) {
+    private void insertAudit(HttpServletRequest request, String actorUserId, String actorRole, String targetType, String targetId,
+                             String action, String riskLevel, String beforeStatus, String afterStatus, String reason,
+                             Map<String, Object> snapshot) {
+        // params_summary 里额外带上内存审计 ID 与活动归属，回读时靠它还原 aaud-<n> 和 activityId。
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("action", action);
+        if (snapshot != null) {
+            if (snapshot.get("auditId") != null) params.put("auditId", Objects.toString(snapshot.get("auditId")));
+            if (snapshot.get("auditActivityId") != null) params.put("activityId", Objects.toString(snapshot.get("auditActivityId")));
+            if (snapshot.get("auditCreatedAt") != null) params.put("auditCreatedAt", Objects.toString(snapshot.get("auditCreatedAt")));
+        }
         jdbc.update("""
                 INSERT INTO app_audit_logs(id, request_id, actor_user_id, actor_role, actor_permissions, source_ip, target_type, target_id, action, risk_level, reason, params_summary, before_state, after_state, result, failure_reason, created_at)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), 'SUCCESS', NULL, now())
                 """, UUID.randomUUID(), requestId(request), actorUserId, actorRole == null ? "USER" : actorRole, json(List.of()), sourceIp(request),
-                targetType, targetId, action, riskLevel, reason, json(Map.of("action", action)), json(stateRow(beforeStatus)), json(stateRow(afterStatus)));
+                targetType, targetId, action, riskLevel, reason, json(params), json(stateRow(beforeStatus)), json(stateRow(afterStatus)));
     }
 
     private void insertIdempotency(String actorUserId, String scope, String idempotencyKey, String fingerprint, int responseCode, Map<String, Object> responseBody) {

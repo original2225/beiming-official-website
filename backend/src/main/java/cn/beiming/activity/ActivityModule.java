@@ -2,6 +2,8 @@ package cn.beiming.activity;
 
 import cn.beiming.engagement.TrustedGatewayAuth;
 import cn.beiming.engagement.persistence.ActivityPersistence;
+import cn.beiming.engagement.persistence.IdempotencyFingerprintConflict;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.FilterChain;
@@ -12,6 +14,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -48,8 +52,8 @@ import java.util.function.Supplier;
 class ActivityEvidenceConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    ActivityFlowEvidenceRecorder activityFlowEvidenceRecorder(ActivityPersistence persistence) {
-        return new PersistentActivityFlowEvidenceRecorder(persistence);
+    ActivityFlowEvidenceRecorder activityFlowEvidenceRecorder(ActivityPersistence persistence, ActivityStore store) {
+        return new PersistentActivityFlowEvidenceRecorder(persistence, store);
     }
 }
 
@@ -646,9 +650,14 @@ class ActivityController {
             result.status = "PUBLISHED";
             result.publishedAt = now();
             activity.status = "RESULT_PUBLISHED";
+            activity.updatedAt = now();
             store.audit("ACTIVITY_RESULT_PUBLISHED", activity.activityId, result.resultId, actor.userId, "SUCCESS");
             Map<String, Object> payload = result.view();
             evidenceRecorder.recordResultWrite(request, "ACTIVITY_RESULT_PUBLISHED", payload, HttpStatus.OK.value());
+            // 这一步同时改了活动状态（RESULT_PUBLISHED），只落结果行的话重启后活动会退回 COMPLETED。
+            Map<String, Object> activityPayload = activity.adminView();
+            activityPayload.put("snapshotType", "EVENT");
+            evidenceRecorder.recordEventWrite(request, "ACTIVITY_RESULT_PUBLISHED", activityPayload, HttpStatus.OK.value());
             return ok(request, payload);
         });
     }
@@ -886,22 +895,34 @@ class ActivityController {
         if (idempotencyKey == null) {
             return action.get();
         }
-        String semanticKey = request.getMethod() + " " + request.getRequestURI();
-        String storageKey = actor.userId + "|" + semanticKey + "|" + idempotencyKey;
+        String scope = request.getAttribute("activity.scope").toString();
+        String storageKey = IdempotencyScope.memoryKey(actor.userId, scope, idempotencyKey);
         String fingerprint = request.getAttribute("activity.fingerprint").toString();
         synchronized (store) {
             ActivityIdempotencyRecord existing = store.idempotencyRecords.get(storageKey);
+            // 重放/冲突一律先由库裁决：内存命中时两个进程可能已经各写一遍（ON CONFLICT DO NOTHING 会静默吞掉第二份），
+            // 而库是唯一的事实来源。库里有记录就按库返回，指纹不一致则冲突。
+            Map<String, Object> persisted;
+            try {
+                persisted = persistence.replay(actor.userId, scope, idempotencyKey, fingerprint);
+            } catch (IdempotencyFingerprintConflict conflict) {
+                throw new ApiException(HttpStatus.CONFLICT, 49617, "idempotency key conflict");
+            }
+            if (persisted != null) {
+                existing = new ActivityIdempotencyRecord(fingerprint, 200, 0, "success", persisted);
+                store.idempotencyRecords.put(storageKey, existing);
+            }
             if (existing != null) {
-                if (!existing.fingerprint().equals(fingerprint)) {
+                if (!Objects.equals(existing.fingerprint(), fingerprint)) {
                     throw new ApiException(HttpStatus.CONFLICT, 49617, "idempotency key conflict");
                 }
-                return response(request, existing.status(), existing.code(), existing.message(), existing.data());
+                return response(request, HttpStatus.valueOf(existing.status()), existing.code(), existing.message(), existing.data());
             }
             ResponseEntity<Map<String, Object>> result = action.get();
             Map<String, Object> resultBody = Objects.requireNonNull(result.getBody());
             store.idempotencyRecords.put(storageKey, new ActivityIdempotencyRecord(
                     fingerprint,
-                    HttpStatus.valueOf(result.getStatusCode().value()),
+                    result.getStatusCode().value(),
                     ((Number) resultBody.get("code")).intValue(),
                     resultBody.get("message").toString(),
                     resultBody.get("data")
@@ -1200,7 +1221,20 @@ class ActivityStore {
     }
 
     void audit(String action, String activityId, String targetId, String actorUserId, String result) {
-        audits.add(new ActivityAuditRecord("aaud-" + auditSeq.incrementAndGet(), action, activityId, targetId, actorUserId, result));
+        ActivityAuditRecord record = new ActivityAuditRecord("aaud-" + auditSeq.incrementAndGet(), action, activityId,
+                targetId, actorUserId, result);
+        audits.add(record);
+        // 让持久化层拿到这条审计的内存 ID 与活动归属：app_audit_logs 里没有这两列，
+        // 不写进 params_summary 就永远读不回 aaud-<n>，重启后 auditSeq 会从 0 重新数。
+        pendingAudit = record;
+    }
+
+    private ActivityAuditRecord pendingAudit;
+
+    ActivityAuditRecord takePendingAudit() {
+        ActivityAuditRecord record = pendingAudit;
+        pendingAudit = null;
+        return record;
     }
 
     /**
@@ -1210,6 +1244,308 @@ class ActivityStore {
      * 读回为空（内存模式或空库）时保留原内存状态，种子活动因此只在全新库首次启动时存在。
      */
     synchronized void hydrate() {
+        List<Map<String, Object>> storedActivities = persistence.loadActivities();
+        if (storedActivities != null && !storedActivities.isEmpty()) {
+            Map<String, ActivityRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedActivities) {
+                ActivityRecord activity = activityFromRow(row);
+                if (activity != null) loaded.put(activity.activityId, activity);
+            }
+            if (!loaded.isEmpty()) {
+                activities.clear();
+                activities.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedRegistrations = persistence.loadRegistrations();
+        if (storedRegistrations != null && !storedRegistrations.isEmpty()) {
+            Map<String, ActivityRegistrationRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedRegistrations) {
+                ActivityRegistrationRecord registration = registrationFromRow(row);
+                if (registration != null) loaded.put(registration.registrationId, registration);
+            }
+            if (!loaded.isEmpty()) {
+                registrations.clear();
+                registrations.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedResults = persistence.loadResults();
+        if (storedResults != null && !storedResults.isEmpty()) {
+            Map<String, ActivityResultRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedResults) {
+                ActivityResultRecord result = resultFromRow(row);
+                if (result != null) loaded.put(result.activityId, result);
+            }
+            if (!loaded.isEmpty()) {
+                results.clear();
+                results.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedRewards = persistence.loadRewards();
+        if (storedRewards != null && !storedRewards.isEmpty()) {
+            Map<String, ActivityRewardRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedRewards) {
+                ActivityRewardRecord reward = rewardFromRow(row);
+                if (reward != null) loaded.put(reward.rewardId, reward);
+            }
+            if (!loaded.isEmpty()) {
+                rewards.clear();
+                rewards.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedCandidates = persistence.loadCandidates();
+        if (storedCandidates != null && !storedCandidates.isEmpty()) {
+            Map<String, ActivityContributionRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedCandidates) {
+                ActivityContributionRecord candidate = candidateFromRow(row);
+                if (candidate != null) loaded.put(candidate.candidateId, candidate);
+            }
+            if (!loaded.isEmpty()) {
+                candidates.clear();
+                candidates.putAll(loaded);
+            }
+        }
+
+        // 审计：GET /admin/audit-logs 与 ops summary 直接读这个内存列表，不回读重启后就是空的。
+        List<Map<String, Object>> storedAudits = persistence.loadAudits();
+        if (storedAudits != null && !storedAudits.isEmpty()) {
+            List<ActivityAuditRecord> loaded = new ArrayList<>();
+            for (Map<String, Object> row : storedAudits) {
+                ActivityAuditRecord audit = auditFromRow(row);
+                if (audit != null) loaded.add(audit);
+            }
+            if (!loaded.isEmpty()) {
+                audits.clear();
+                audits.addAll(loaded);
+            }
+        }
+
+        // 幂等：写接口的重放判定直接读这个内存 map，不回读重启后同键重放会重新执行业务。
+        List<Map<String, Object>> storedIdempotency = persistence.loadIdempotencyRecords();
+        if (storedIdempotency != null && !storedIdempotency.isEmpty()) {
+            Map<String, ActivityIdempotencyRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedIdempotency) {
+                String actorUserId = text(row, "actorUserId", null);
+                String scope = text(row, "scope", null);
+                String key = text(row, "idempotencyKey", null);
+                if (actorUserId == null || scope == null || key == null) continue;
+                ActivityIdempotencyRecord record = idempotencyFromRow(row);
+                if (record != null) loaded.put(IdempotencyScope.memoryKey(actorUserId, scope, key), record);
+            }
+            if (!loaded.isEmpty()) {
+                idempotencyRecords.clear();
+                idempotencyRecords.putAll(loaded);
+            }
+        }
+
+        advanceSeqs();
+    }
+
+    /**
+     * 把五个业务序号与审计序号抬到已读回记录的最大号之上。
+     *
+     * <p>不推进的话重启后新建的 {@code act-1} 会撞库里已有的同号主键
+     * （whitelist、attendance、community 都踩过这个坑）。
+     */
+    private void advanceSeqs() {
+        int maxActivity = activitySeq.get();
+        for (String id : activities.keySet()) maxActivity = Math.max(maxActivity, numericSuffix(id));
+        activitySeq.set(maxActivity);
+
+        int maxRegistration = registrationSeq.get();
+        for (String id : registrations.keySet()) maxRegistration = Math.max(maxRegistration, numericSuffix(id));
+        registrationSeq.set(maxRegistration);
+
+        int maxResult = resultSeq.get();
+        for (String id : results.keySet()) maxResult = Math.max(maxResult, numericSuffix(id));
+        resultSeq.set(maxResult);
+
+        int maxReward = rewardSeq.get();
+        for (String id : rewards.keySet()) maxReward = Math.max(maxReward, numericSuffix(id));
+        rewardSeq.set(maxReward);
+
+        int maxCandidate = candidateSeq.get();
+        for (String id : candidates.keySet()) maxCandidate = Math.max(maxCandidate, numericSuffix(id));
+        candidateSeq.set(maxCandidate);
+
+        int maxAudit = auditSeq.get();
+        for (ActivityAuditRecord audit : audits) maxAudit = Math.max(maxAudit, numericSuffix(audit.auditId));
+        auditSeq.set(maxAudit);
+    }
+
+    private int numericSuffix(String id) {
+        if (id == null) return Integer.MIN_VALUE;
+        int dash = id.lastIndexOf('-');
+        if (dash < 0 || dash == id.length() - 1) return Integer.MIN_VALUE;
+        try {
+            return Integer.parseInt(id.substring(dash + 1));
+        } catch (NumberFormatException exception) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    // ---- 行 → 记录 ----
+
+    private ActivityRecord activityFromRow(Map<String, Object> row) {
+        String activityId = text(row, "activityId", null);
+        if (activityId == null) return null;
+        ActivityRecord activity = new ActivityRecord(activityId, text(row, "slug", ""), text(row, "title", ""),
+                text(row, "summary", ""), text(row, "description", ""));
+        activity.type = text(row, "type", activity.type);
+        activity.visibility = text(row, "visibility", activity.visibility);
+        activity.registrationPolicy = text(row, "registrationPolicy", activity.registrationPolicy);
+        activity.status = text(row, "status", activity.status);
+        activity.startAt = text(row, "startAt", activity.startAt);
+        activity.endAt = text(row, "endAt", activity.endAt);
+        activity.registrationOpenAt = text(row, "registrationOpenAt", null);
+        activity.registrationCloseAt = text(row, "registrationCloseAt", null);
+        activity.capacity = intValue(row.get("capacity"), activity.capacity);
+        activity.waitlistCapacity = intValue(row.get("waitlistCapacity"), activity.waitlistCapacity);
+        activity.confirmedCount = intValue(row.get("confirmedCount"), 0);
+        activity.waitlistedCount = intValue(row.get("waitlistedCount"), 0);
+        activity.checkedInCount = intValue(row.get("checkedInCount"), 0);
+        activity.noShowCount = intValue(row.get("noShowCount"), 0);
+        activity.locationText = text(row, "locationText", null);
+        activity.coverImageUrl = text(row, "coverImageUrl", null);
+        activity.createdBy = text(row, "createdBy", activity.createdBy);
+        activity.submittedAt = text(row, "submittedAt", null);
+        activity.reviewedAt = text(row, "reviewedAt", null);
+        activity.publishedAt = text(row, "publishedAt", null);
+        activity.offlineAt = text(row, "offlineAt", null);
+        activity.archivedAt = text(row, "archivedAt", null);
+        activity.deletedAt = text(row, "deletedAt", null);
+        activity.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
+        activity.createdAt = text(row, "createdAt", activity.createdAt);
+        activity.updatedAt = text(row, "updatedAt", activity.updatedAt);
+        return activity;
+    }
+
+    private ActivityRegistrationRecord registrationFromRow(Map<String, Object> row) {
+        String registrationId = text(row, "registrationId", null);
+        String activityId = text(row, "activityId", null);
+        if (registrationId == null || activityId == null) return null;
+        Map<String, Object> participant = jsonMap(row.get("participantSnapshot"), "participantSnapshot");
+        String userId = text(row, "userId", Objects.toString(participant.get("userId"), ""));
+        String memberId = text(row, "memberId", Objects.toString(participant.get("memberId"), null));
+        String displayName = Objects.toString(participant.get("displayNameSnapshot"), userId);
+        Actor actor = new Actor(userId, "USER", displayName, memberId, "RELOADED");
+        ActivityRegistrationRecord registration = new ActivityRegistrationRecord(registrationId, activityId, actor);
+        registration.displayName = displayName;
+        registration.status = text(row, "status", registration.status);
+        registration.waitlistRank = intNullableValue(row.get("waitlistRank"));
+        registration.checkedInAt = text(row, "checkedInAt", null);
+        registration.noShowAt = text(row, "noShowAt", null);
+        registration.canceledAt = text(row, "canceledAt", null);
+        registration.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
+        registration.createdAt = text(row, "createdAt", registration.createdAt);
+        registration.updatedAt = text(row, "updatedAt", registration.updatedAt);
+        return registration;
+    }
+
+    private ActivityResultRecord resultFromRow(Map<String, Object> row) {
+        String resultId = text(row, "resultId", null);
+        String activityId = text(row, "activityId", null);
+        if (resultId == null || activityId == null) return null;
+        ActivityResultRecord result = new ActivityResultRecord(resultId, activityId);
+        result.status = text(row, "status", result.status);
+        result.title = text(row, "title", result.title);
+        result.summary = text(row, "summary", result.summary);
+        result.details = text(row, "details", result.details);
+        result.publishedAt = text(row, "publishedAt", null);
+        result.createdAt = text(row, "createdAt", result.createdAt);
+        result.updatedAt = text(row, "updatedAt", result.updatedAt);
+        return result;
+    }
+
+    private ActivityRewardRecord rewardFromRow(Map<String, Object> row) {
+        String rewardId = text(row, "rewardId", null);
+        String activityId = text(row, "activityId", null);
+        String registrationId = text(row, "registrationId", null);
+        if (rewardId == null || activityId == null || registrationId == null) return null;
+        Map<String, Object> recipient = jsonMap(row.get("recipientSnapshot"), "recipientSnapshot");
+        ActivityRewardRecord reward = new ActivityRewardRecord(rewardId, activityId, registrationId, recipient,
+                text(row, "userId", null), text(row, "memberId", null));
+        reward.type = text(row, "type", reward.type);
+        reward.title = text(row, "title", reward.title);
+        reward.description = text(row, "description", reward.description);
+        reward.quantity = intValue(row.get("quantity"), reward.quantity);
+        reward.candidateDelta = intValue(row.get("scoreCandidateDelta"), reward.candidateDelta);
+        reward.status = text(row, "status", reward.status);
+        reward.issuedAt = text(row, "issuedAt", null);
+        reward.revokedAt = text(row, "revokedAt", null);
+        reward.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
+        reward.createdAt = text(row, "createdAt", reward.createdAt);
+        reward.updatedAt = text(row, "updatedAt", reward.updatedAt);
+        return reward;
+    }
+
+    private ActivityContributionRecord candidateFromRow(Map<String, Object> row) {
+        String candidateId = text(row, "candidateId", null);
+        String activityId = text(row, "activityId", null);
+        String rewardId = text(row, "rewardId", null);
+        if (candidateId == null || activityId == null || rewardId == null) return null;
+        return new ActivityContributionRecord(candidateId, activityId, rewardId,
+                text(row, "memberId", null), text(row, "userId", null),
+                intValue(row.get("scoreDelta"), 0),
+                text(row, "createdAt", Instant.now().toString()));
+    }
+
+    private ActivityAuditRecord auditFromRow(Map<String, Object> row) {
+        Map<String, Object> params = jsonMap(row.get("paramsSummary"), "paramsSummary");
+        String auditId = Objects.toString(params.get("auditId"),
+                "aaud-" + (auditSeq.incrementAndGet()));
+        String action = text(row, "action", null);
+        if (action == null) return null;
+        return new ActivityAuditRecord(auditId, action,
+                text(row, "activityId", Objects.toString(params.get("activityId"), null)),
+                text(row, "targetId", null),
+                text(row, "actorUserId", null),
+                text(row, "result", "SUCCESS"),
+                text(row, "createdAt", Instant.now().toString()));
+    }
+
+    private ActivityIdempotencyRecord idempotencyFromRow(Map<String, Object> row) {
+        String responseBody = text(row, "responseBody", null);
+        if (responseBody == null) return null;
+        try {
+            Map<String, Object> envelope = objectMapper.readValue(responseBody, new TypeReference<Map<String, Object>>() { });
+            int code = ((Number) envelope.getOrDefault("code", 0)).intValue();
+            String message = Objects.toString(envelope.get("message"), "success");
+            Object data = envelope.get("data");
+            return new ActivityIdempotencyRecord(
+                    text(row, "fingerprint", null),
+                    ((Number) row.getOrDefault("responseCode", 200)).intValue(),
+                    code,
+                    message,
+                    data);
+        } catch (Exception exception) {
+            return null;
+        }
+    }
+
+    private Map<String, Object> jsonMap(Object value, String field) {
+        String raw = Objects.toString(value, null);
+        if (raw == null || raw.isBlank() || "null".equals(raw)) return null;
+        try {
+            return objectMapper.readValue(raw, new TypeReference<Map<String, Object>>() { });
+        } catch (Exception exception) {
+            return null;
+        }
+    }
+
+    private Integer intNullableValue(Object value) {
+        if (value instanceof Number number) return number.intValue();
+        if (value == null) return null;
+        return Integer.parseInt(value.toString());
+    }
+
+    private int intValue(Object value, int fallback) {
+        if (value instanceof Number number) return number.intValue();
+        if (value == null) return fallback;
+        return Integer.parseInt(value.toString());
     }
 
     String fingerprint(Map<String, Object> body) {
@@ -1248,7 +1584,25 @@ class ActivityStore {
     }
 }
 
-record ActivityIdempotencyRecord(String fingerprint, HttpStatus status, int code, String message, Object data) {
+/**
+ * 内存幂等键的构造口径。<b>必须只依赖库里存的三个字段</b>
+ * （actor_user_id / scope / idempotency_key），否则重启后 hydrate 重建的键和写路径算出来的键对不上，
+ * 回读等于白做。早期版本用「METHOD + URI」做键，库里没有路径列，跨重启就永远匹配不上。
+ */
+final class IdempotencyScope {
+    private IdempotencyScope() {
+    }
+
+    static String memoryKey(String actorUserId, String scope, String idempotencyKey) {
+        return actorUserId + "|" + scope + "|" + idempotencyKey;
+    }
+}
+
+/**
+ * 存进内存的幂等结果。status 是 HTTP 状态码整数而不是 {@link HttpStatus} 枚举——
+ * 枚举没法从库里读回来，而跨重启重放必须原样返回首次的状态码。
+ */
+record ActivityIdempotencyRecord(String fingerprint, int status, int code, String message, Object data) {
 }
 
 class ActivityRecord {
@@ -1393,7 +1747,7 @@ class ActivityRegistrationRecord {
     final String activityId;
     final String userId;
     final String memberId;
-    final String displayName;
+    String displayName;
     String status = "SUBMITTED";
     Integer waitlistRank;
     String checkedInAt;
@@ -1506,6 +1860,22 @@ class ActivityRewardRecord {
     String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
+    /** 回读用：库里已有的奖励，参与者快照直接来自 recipient_snapshot。 */
+    ActivityRewardRecord(String rewardId, String activityId, String registrationId, Map<String, Object> recipient,
+                         String userId, String memberId) {
+        this.rewardId = rewardId;
+        this.activityId = activityId;
+        this.registrationId = registrationId;
+        this.recipient = recipient == null ? new LinkedHashMap<>() : recipient;
+        this.userId = userId;
+        this.memberId = memberId;
+        this.type = "POINTS_CANDIDATE";
+        this.title = "活动贡献奖励";
+        this.description = "";
+        this.quantity = 1;
+        this.candidateDelta = 0;
+    }
+
     ActivityRewardRecord(String rewardId, String activityId, ActivityRegistrationRecord registration, Map<String, Object> body) {
         this.rewardId = rewardId;
         this.activityId = activityId;
@@ -1559,6 +1929,18 @@ class ActivityContributionRecord {
     final int delta;
     String createdAt = Instant.now().toString();
 
+    /** 回读用：库里已有的候选。 */
+    ActivityContributionRecord(String candidateId, String activityId, String rewardId,
+                               String memberId, String userId, int delta, String createdAt) {
+        this.candidateId = candidateId;
+        this.activityId = activityId;
+        this.rewardId = rewardId;
+        this.memberId = memberId;
+        this.userId = userId;
+        this.delta = delta;
+        this.createdAt = createdAt;
+    }
+
     ActivityContributionRecord(String candidateId, String activityId, ActivityRewardRecord reward) {
         this.candidateId = candidateId;
         this.activityId = activityId;
@@ -1594,6 +1976,18 @@ class ActivityAuditRecord {
     final String actorUserId;
     final String result;
     String createdAt = Instant.now().toString();
+
+    /** 回读用：保留库里真实的审计时间。 */
+    ActivityAuditRecord(String auditId, String action, String activityId, String targetId, String actorUserId,
+                        String result, String createdAt) {
+        this.auditId = auditId;
+        this.action = action;
+        this.activityId = activityId;
+        this.targetId = targetId;
+        this.actorUserId = actorUserId;
+        this.result = result;
+        this.createdAt = createdAt;
+    }
 
     ActivityAuditRecord(String auditId, String action, String activityId, String targetId, String actorUserId, String result) {
         this.auditId = auditId;
@@ -1723,9 +2117,11 @@ class NoopActivityFlowEvidenceRecorder implements ActivityFlowEvidenceRecorder {
 
 class PersistentActivityFlowEvidenceRecorder implements ActivityFlowEvidenceRecorder {
     private final ActivityPersistence persistence;
+    private final ActivityStore store;
 
-    PersistentActivityFlowEvidenceRecorder(ActivityPersistence persistence) {
+    PersistentActivityFlowEvidenceRecorder(ActivityPersistence persistence, ActivityStore store) {
         this.persistence = persistence;
+        this.store = store;
     }
 
     @Override
@@ -1761,13 +2157,23 @@ class PersistentActivityFlowEvidenceRecorder implements ActivityFlowEvidenceReco
         String fingerprint = Objects.toString(request.getAttribute("activity.fingerprint"), null);
         String reason = Objects.toString(request.getAttribute("activity.reason"), null);
         Map<String, Object> snapshot = snapshotFor(action, payload);
+        // 把内存审计的 ID 与活动归属随 snapshot 一起落库：app_audit_logs 没有这两列，
+        // 不带上就永远读不回 aaud-<n>，重启后 auditSeq 会从 0 重新数。
+        ActivityAuditRecord audit = store == null ? null : store.takePendingAudit();
+        if (audit != null) {
+            snapshot.put("auditId", audit.auditId);
+            snapshot.put("auditCreatedAt", audit.createdAt);
+            snapshot.put("auditActivityId", audit.activityId);
+        }
         persistence.persistWrite(request, actorUserId, actorRole, scope, action, targetType, targetId(action, payload), "LOW",
                 beforeStatus(payload), afterStatus(payload), reason, idempotencyKey, fingerprint, snapshot, payload, responseCode);
     }
 
     private Map<String, Object> snapshotFor(String action, Map<String, Object> payload) {
         Map<String, Object> snapshot = new LinkedHashMap<>(payload);
-        snapshot.put("snapshotType", switch (action) {
+        // 同一动作可能同时落两类快照（ACTIVITY_RESULT_PUBLISHED 既改结果也改活动状态），
+        // 调用方在 payload 里给了 snapshotType 就尊重它。
+        snapshot.putIfAbsent("snapshotType", switch (action) {
             case "ACTIVITY_CREATED", "ACTIVITY_UPDATED", "ACTIVITY_SUBMITTED", "ACTIVITY_APPROVED", "ACTIVITY_REJECTED",
                  "ACTIVITY_CHANGES_REQUESTED", "ACTIVITY_PUBLISHED", "ACTIVITY_REGISTRATION_OPENED", "ACTIVITY_REGISTRATION_CLOSED",
                  "ACTIVITY_STARTED", "ACTIVITY_COMPLETED", "ACTIVITY_OFFLINED", "ACTIVITY_ARCHIVED", "ACTIVITY_DELETED" -> "EVENT";
@@ -1851,6 +2257,7 @@ class ActivityRequestIdFilter extends OncePerRequestFilter {
 
 @RestControllerAdvice(basePackageClasses = ActivityController.class)
 class ActivityExceptionHandler {
+    private static final Logger LOG = LoggerFactory.getLogger(ActivityExceptionHandler.class);
     private final ObjectMapper objectMapper;
 
     ActivityExceptionHandler(ObjectMapper objectMapper) {
@@ -1869,6 +2276,9 @@ class ActivityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> fallback(Exception exception, HttpServletRequest request) {
+        // 兜底 500 必须打日志：只 return 500 的话线上一条线索都没有，只能靠猜。
+        LOG.error("activity internal error requestId={} {} {}",
+                request.getAttribute("requestId"), request.getMethod(), request.getRequestURI(), exception);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", 54600);
         body.put("message", "activity internal error");
