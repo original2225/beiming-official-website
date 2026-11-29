@@ -477,3 +477,82 @@ CDP 驱动下 `document.visibilityState` 常是 `hidden`，此时 `transition` *
 1. 侧栏只在公开页出现；`/me/*` 用户中心也属公开壳，会一起出现侧栏。若用户中心要有独立导航需另定。
 2. 搜索仍只跳社区搜索页，没做即时下拉。
 3. 后端 `activity` / `calendar` / `changelog` 三个模块仍是 0 个 load 方法（持久化未闭环）。
+
+## 2026-11-29（五）｜activity 持久化回读闭环（假持久化第六例收口）
+
+### 主题
+`activity` 与 auth / exam / whitelist / attendance / community 同病：`ActivityPersistence` 只有
+`replay` / `persistWrite` / `counts`，**0 个 load**；`ActivityPostgresPersistence` 只有写路径。
+接口 200、库里有行、审计也写，后端一重启 `ActivityStore` 的内存集合全空，活动/报名/结果/奖励/
+审计/幂等记录静默消失，无异常无告警。
+
+### 已完成（commit `b9a2917` / `59bf10c` / `cc7cafd` / `271273f` / `926edbc` / `fbd0ca2`）
+
+| 项 | 内容 |
+|---|---|
+| API 文档 | `docs/api-reference.md` activity 章节补「持久化必须闭环到读」：七个 load 方法名、覆盖式回读、派生索引与序号推进、断言看内存态 |
+| `ActivityPersistence` | 增 7 个 load：`loadActivities/loadRegistrations/loadResults/loadRewards/loadCandidates/loadAudits/loadIdempotencyRecords` |
+| `ActivityPostgresPersistence` | `queryForList` + 显式 camelCase 别名；jsonb 列统一 `::text`；审计只取 `target_type LIKE 'ACTIVITY%'`，幂等只取 `scope LIKE 'activity.%'` |
+| `ActivityStore.hydrate()` | 覆盖式回读五张业务表 + 审计 + 幂等；`advanceSeqs()` 推进五个业务序号与 `auditSeq`；读回为空时保留 `seed()` 的种子活动 |
+| 幂等 | 内存键抽成 `IdempotencyScope.memoryKey(actor, scope, key)`（**只依赖库里那三列**）；`idempotent()` 改**库优先**，先 `replay()`，指纹不符抛 `IdempotencyFingerprintConflict` → `409/49617` |
+| result/publish | 同时落活动行（原先只落结果行，重启后活动从 `RESULT_PUBLISHED` 退回 `COMPLETED`） |
+| 快照类型 | `snapshotFor()` 改 `putIfAbsent`，调用方给的 `snapshotType` 优先（否则 `ACTIVITY_RESULT_PUBLISHED` 被推断成 `RESULT`，活动 payload 灌进结果表） |
+| 兜底 500 | `ActivityExceptionHandler.fallback` 补 `LOG.error`（requestId + 方法 + 路径 + 堆栈） |
+| 测试 | 新增 `ActivityReloadIntegrationTest`（Testcontainers 真库，3 条）：写入→重建 `ActivityStore`→断言内存快照；覆盖式回读；幂等重放 |
+
+### 关键决定
+
+1. **内存 Map 的 key 必须能只用「库里那几列」拼出来。** 原幂等键含 `METHOD + URI`，而
+   `app_idempotency_records` 只有 `UNIQUE(actor_user_id, scope, idempotency_key)`，hydrate 重建的键
+   与写路径算的键永远不相等，回读等于白做。同理 `ActivityAuditRecord.auditId` 原为
+   `"aaud-" + (audits.size()+1)`，回读后 size 与库里不一致就重号 → 换独立 `AtomicInteger auditSeq`，
+   并把 auditId 塞进 `params_summary` 才读得回来。
+2. **`replay()` 一直存在却从没被调用。** 有落库方法 ≠ 有读回路径。判据：
+   `grep -rn "\.replay(" src/main/java/` 看每个 persistence 的 replay 有没有调用点。
+3. **时间列回读必须统一转 ISO-8601。** 库里 `timestamp with time zone` 经 JDBC 取回是
+   `java.sql.Timestamp`，`toString()` 得到 `2026-06-01 20:00:00.0`；`Instant.parse` 直接在下标 10 抛
+   `DateTimeParseException`，表现为「活动读回成功，PATCH 一下 500/54600」。新增 `isoTime()`，
+   26 处 fromRow 时间字段统一走它。**内存里只能有一种时间格式。**
+4. **审计的 activityId 不是从列里读的。** `app_audit_logs` 没有 `activity_id` 列，活动归属只写在
+   `params_summary.auditActivityId`；回读后再按 `target_id` 在活动/报名/结果/奖励/候选里反查兜底
+   （`activityIdOf`）。不改就表现为审计条数对、`activityId` 全是 null。
+
+### 踩过的坑
+
+**1. `mvn` 在 git-bash 里裸敲必挂** —— `ClassNotFoundException: org.codehaus.plexus.classworlds.launcher.Launcher`。
+bash 命中的是 Maven 目录下**无扩展名的 POSIX sh 脚本**。必须用全路径 `mvn.cmd`：
+`/c/Users/15780/dev/apache-maven-3.9.16/bin/mvn.cmd -B -f C:/Users/15780/dev/beiming-official-website/backend/pom.xml test`
+
+**2. `-Dtest=A+B` 不认** —— surefire 用**逗号**：`-Dtest='A,B'`。写成 `+` 会报
+`No tests matching pattern were executed`，看着像测试类不存在。
+
+**3. 前台跑 `docker compose up -d` 会被 Hermes 判成长驻服务直接拒执行** —— 必须
+`background=true`，再用 `docker ps` / 日志单独验就绪。
+
+**4. 打包期间 Docker Desktop 整个退了** —— 后台 `compose build && up` 串在一条命令里，前半段成功、
+后半段撞 `npipe:////./pipe/dockerDesktopLinuxEngine` 不存在，**失败点藏在长命令中段**，只看 tail 的
+「Started」会误判为部署成功。恢复顺序：`cmd /c start "" "C:\Program Files\Docker\Docker\Docker Desktop.exe"`
+→ 轮询 `docker ps` 就绪（别 sleep 定值）→ 三容器此时是 `Exited (255)`，必须 `docker compose up -d`
+重新起（光等不自愈）→ 再等 healthy。
+
+### 测试基线
+- 后端全量 **719/719** BUILD SUCCESS（716 基线 + 新增 `ActivityReloadIntegrationTest` 3 条，无掉项）
+- `Activity*` 22/22 全绿
+- 红灯两次都是真红：时间格式改前报 `but was "2026-06-01 20:00:00.0"`；审计归属那条要先把
+  `auditFromRow` 回退到 HEAD 才红得起来（说明那条断言确实盯着新行为）
+
+### 真实容器验收
+1. **改前（旧 jar）**：`POST /admin/events` 建 `act-2` → 库里 1 行 → `restart backend` →
+   `GET /admin/events/act-2` → **`404 / 49600 activity not found`**。假持久化复现。
+2. **改后（新 jar `Nov 29 08:22`）**：`act-2` 立刻读回，`startAt` 为 `2026-12-25T12:00:00Z`（ISO），
+   `PATCH` 改标题 **200**（改前同一动作 500/54600）。
+3. 二次重启：标题保留上一轮 PATCH 的值；`GET /admin/audit-logs` 每条都带 `activityId=act-2`。
+4. 端到端：新建 `act-4` → `restart backend` → **读回**；同 `idempotencyKey` 重放回首次响应、
+   活动总数仍是 2；同 key 不同指纹 → `409`。
+
+### 待办 / 下一步
+1. **下一模块按顺序是 `calendar`**，同样 0 个 load，可直接搬这套流程（文档→红测试→实现→全量→容器）。
+2. `changelog` 也仍是 0 个 load。
+3. 本仓库遇 500 只有 `54600` 这类无信息 body 时，**第一件事是给兜底 handler 加日志**，不是猜。
+4. 顺带发现（本轮未处理）：`ActivityContributionRecord.view()` / `ActivityResultRecord.view()` 里
+   `participantTotal` / `winnerTotal` 是写死的字面量，库里那两列回读了却没用于展示。
