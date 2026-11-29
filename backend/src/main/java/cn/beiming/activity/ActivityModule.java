@@ -35,6 +35,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -1398,10 +1399,10 @@ class ActivityStore {
         activity.visibility = text(row, "visibility", activity.visibility);
         activity.registrationPolicy = text(row, "registrationPolicy", activity.registrationPolicy);
         activity.status = text(row, "status", activity.status);
-        activity.startAt = text(row, "startAt", activity.startAt);
-        activity.endAt = text(row, "endAt", activity.endAt);
-        activity.registrationOpenAt = text(row, "registrationOpenAt", null);
-        activity.registrationCloseAt = text(row, "registrationCloseAt", null);
+        activity.startAt = isoTime(row.get("startAt"), activity.startAt);
+        activity.endAt = isoTime(row.get("endAt"), activity.endAt);
+        activity.registrationOpenAt = isoTime(row.get("registrationOpenAt"), null);
+        activity.registrationCloseAt = isoTime(row.get("registrationCloseAt"), null);
         activity.capacity = intValue(row.get("capacity"), activity.capacity);
         activity.waitlistCapacity = intValue(row.get("waitlistCapacity"), activity.waitlistCapacity);
         activity.confirmedCount = intValue(row.get("confirmedCount"), 0);
@@ -1411,15 +1412,15 @@ class ActivityStore {
         activity.locationText = text(row, "locationText", null);
         activity.coverImageUrl = text(row, "coverImageUrl", null);
         activity.createdBy = text(row, "createdBy", activity.createdBy);
-        activity.submittedAt = text(row, "submittedAt", null);
-        activity.reviewedAt = text(row, "reviewedAt", null);
-        activity.publishedAt = text(row, "publishedAt", null);
-        activity.offlineAt = text(row, "offlineAt", null);
-        activity.archivedAt = text(row, "archivedAt", null);
-        activity.deletedAt = text(row, "deletedAt", null);
+        activity.submittedAt = isoTime(row.get("submittedAt"), null);
+        activity.reviewedAt = isoTime(row.get("reviewedAt"), null);
+        activity.publishedAt = isoTime(row.get("publishedAt"), null);
+        activity.offlineAt = isoTime(row.get("offlineAt"), null);
+        activity.archivedAt = isoTime(row.get("archivedAt"), null);
+        activity.deletedAt = isoTime(row.get("deletedAt"), null);
         activity.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
-        activity.createdAt = text(row, "createdAt", activity.createdAt);
-        activity.updatedAt = text(row, "updatedAt", activity.updatedAt);
+        activity.createdAt = isoTime(row.get("createdAt"), activity.createdAt);
+        activity.updatedAt = isoTime(row.get("updatedAt"), activity.updatedAt);
         return activity;
     }
 
@@ -1436,12 +1437,12 @@ class ActivityStore {
         registration.displayName = displayName;
         registration.status = text(row, "status", registration.status);
         registration.waitlistRank = intNullableValue(row.get("waitlistRank"));
-        registration.checkedInAt = text(row, "checkedInAt", null);
-        registration.noShowAt = text(row, "noShowAt", null);
-        registration.canceledAt = text(row, "canceledAt", null);
+        registration.checkedInAt = isoTime(row.get("checkedInAt"), null);
+        registration.noShowAt = isoTime(row.get("noShowAt"), null);
+        registration.canceledAt = isoTime(row.get("canceledAt"), null);
         registration.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
-        registration.createdAt = text(row, "createdAt", registration.createdAt);
-        registration.updatedAt = text(row, "updatedAt", registration.updatedAt);
+        registration.createdAt = isoTime(row.get("createdAt"), registration.createdAt);
+        registration.updatedAt = isoTime(row.get("updatedAt"), registration.updatedAt);
         return registration;
     }
 
@@ -1454,9 +1455,9 @@ class ActivityStore {
         result.title = text(row, "title", result.title);
         result.summary = text(row, "summary", result.summary);
         result.details = text(row, "details", result.details);
-        result.publishedAt = text(row, "publishedAt", null);
-        result.createdAt = text(row, "createdAt", result.createdAt);
-        result.updatedAt = text(row, "updatedAt", result.updatedAt);
+        result.publishedAt = isoTime(row.get("publishedAt"), null);
+        result.createdAt = isoTime(row.get("createdAt"), result.createdAt);
+        result.updatedAt = isoTime(row.get("updatedAt"), result.updatedAt);
         return result;
     }
 
@@ -1474,11 +1475,11 @@ class ActivityStore {
         reward.quantity = intValue(row.get("quantity"), reward.quantity);
         reward.candidateDelta = intValue(row.get("scoreCandidateDelta"), reward.candidateDelta);
         reward.status = text(row, "status", reward.status);
-        reward.issuedAt = text(row, "issuedAt", null);
-        reward.revokedAt = text(row, "revokedAt", null);
+        reward.issuedAt = isoTime(row.get("issuedAt"), null);
+        reward.revokedAt = isoTime(row.get("revokedAt"), null);
         reward.notificationFailure = jsonMap(row.get("notificationFailure"), "notificationFailure");
-        reward.createdAt = text(row, "createdAt", reward.createdAt);
-        reward.updatedAt = text(row, "updatedAt", reward.updatedAt);
+        reward.createdAt = isoTime(row.get("createdAt"), reward.createdAt);
+        reward.updatedAt = isoTime(row.get("updatedAt"), reward.updatedAt);
         return reward;
     }
 
@@ -1490,7 +1491,7 @@ class ActivityStore {
         return new ActivityContributionRecord(candidateId, activityId, rewardId,
                 text(row, "memberId", null), text(row, "userId", null),
                 intValue(row.get("scoreDelta"), 0),
-                text(row, "createdAt", Instant.now().toString()));
+                isoTime(row.get("createdAt"), Instant.now().toString()));
     }
 
     private ActivityAuditRecord auditFromRow(Map<String, Object> row) {
@@ -1504,7 +1505,7 @@ class ActivityStore {
                 text(row, "targetId", null),
                 text(row, "actorUserId", null),
                 text(row, "result", "SUCCESS"),
-                text(row, "createdAt", Instant.now().toString()));
+                isoTime(row.get("createdAt"), Instant.now().toString()));
     }
 
     private ActivityIdempotencyRecord idempotencyFromRow(Map<String, Object> row) {
@@ -1546,6 +1547,23 @@ class ActivityStore {
         if (value instanceof Number number) return number.intValue();
         if (value == null) return fallback;
         return Integer.parseInt(value.toString());
+    }
+
+    /**
+     * 时间列回读口径：一律转成 {@link Instant#toString()} 的 ISO-8601。
+     *
+     * <p>库里是 {@code timestamp with time zone}，JDBC 取回是 {@link java.sql.Timestamp}，
+     * 直接 {@code toString()} 得到 {@code "2026-06-01 20:00:00.0"}——带空格、带时区偏移差异，
+     * 后续 {@code Instant.parse} 会在下标 10 处直接抛 {@code DateTimeParseException}，
+     * 表现是「活动读回后 PATCH 一下就是 500」。写路径存的本来就是 ISO-8601，
+     * 回读也必须还原成同一种表示，内存里只能有一种时间格式。
+     */
+    private String isoTime(Object value, String fallback) {
+        if (value == null) return fallback;
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant().toString();
+        if (value instanceof OffsetDateTime offsetDateTime) return offsetDateTime.toInstant().toString();
+        if (value instanceof java.time.ZonedDateTime zonedDateTime) return zonedDateTime.toInstant().toString();
+        return value.toString();
     }
 
     String fingerprint(Map<String, Object> body) {

@@ -133,6 +133,9 @@ class ActivityReloadIntegrationTest {
         assertThat(activity.type).isEqualTo("BUILD");
         assertThat(activity.confirmedCount).as("报名计数要跟着活动读回").isEqualTo(1);
         assertThat(activity.publishedAt).as("发布时间要读回，不能刷成启动时刻").isNotNull();
+        assertThat(activity.startAt).as("开始时间必须读成 ISO-8601，否则回读后 PATCH 直接 500")
+                .isEqualTo("2026-06-01T12:00:00Z");
+        assertThat(activity.endAt).isEqualTo("2026-06-01T14:00:00Z");
 
         ActivityRegistrationRecord registration = rebuilt.registrations.get(scenario.registrationId);
         assertThat(registration).as("重启后报名必须读得回来，否则报名名单全空").isNotNull();
@@ -191,6 +194,16 @@ class ActivityReloadIntegrationTest {
         assertThat(rebuiltForWrite.activities).as("重建后新建的活动不能覆盖旧活动").hasSize(2);
         assertThat(fresh.activityId).as("新活动 ID 必须避开库里已有的 act-<n>").isNotEqualTo(scenario.activityId);
         assertThat(numericSuffix(fresh.activityId)).isGreaterThan(numericSuffix(scenario.activityId));
+        assertThat(fresh.startAt).as("新建活动的时间也必须能被 Instant.parse 吃掉").isEqualTo("2026-06-01T12:00:00Z");
+
+        // ---- 回读后的报名时间必须是 ISO-8601：库里回来若是「2026-06-01 12:00:00.0」这种带空格格式，
+        //      updateRegistrationState 这类比较/写库路径会直接 DateTimeParseException ----
+        ActivityRegistrationRecord rebuiltRegistration = rebuilt.registrations.get(scenario.registrationId);
+        assertThat(rebuiltRegistration.checkedInAt).as("签到时间要读回").isNotNull();
+        assertThat(java.time.Instant.parse(rebuiltRegistration.checkedInAt))
+                .as("回读后的签到时间必须能被 Instant.parse 吃掉").isNotNull();
+        assertThat(rebuiltRegistration.createdAt).as("报名创建时间同样必须是 ISO-8601").isNotNull();
+        assertThat(java.time.Instant.parse(rebuiltRegistration.createdAt)).isNotNull();
 
         System.out.println("SQL evidence: PostgreSQL activity reload reconstructed activity/registration/result/reward/candidate/audit/idempotency from activity_* and app_* tables.");
     }
