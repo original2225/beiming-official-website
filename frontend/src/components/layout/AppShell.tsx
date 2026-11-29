@@ -88,8 +88,9 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       <PublicNav />
       {/* key=pathname：切页时组件重挂，抽屉状态自然重置（比在 effect 里 setState 干净，也避开 react-hooks/set-state-in-effect） */}
       {showWaterDrop && <WaterDropSidebar key={pathname} />}
-      {/* 侧栏是覆盖式，不推挤内容；给正文留一点左内边距避免图标压字（收起态 64px + 12px 偏移） */}
-      <main className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pl-24')}>
+      {/* 侧栏在右侧且是覆盖式；正文右侧留出收起态宽度（64 + 16 偏移 + 8 余量），
+          避免最右侧内容被压住。左侧不留 —— 侧栏已经不在左边了。 */}
+      <main className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pr-24')}>
         {children}
       </main>
     </div>

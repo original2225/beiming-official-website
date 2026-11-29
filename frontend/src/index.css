@@ -686,25 +686,49 @@
 
 /* ══════════════════════════════════════════════════════════════════
    水滴侧边栏（WaterDropSidebar）
-   ── 一套 DOM，各部件原位变形。所有过渡共用 --bm-drop-dur / --bm-drop-ease，
-      同时开始、同时结束，中途不会露出缝隙。 ── */
+   ── 一套 DOM，各部件原位变形；所有过渡共同时长/缓动，中途不露缝。
+      2026-11-29 第二轮：移到右侧、高度略短于视口、图标精确居中。 ── */
 
 @layer components {
+  /* ── 面板外的收回遮罩 ──
+     只在展开态出现，z-index 低于面板。用真实背景层而不是透明层：
+     透明层靠 pointer-events 挡不住点击穿透，也点不出「空白」的语义。 */
+  .bm-drop-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgb(0 0 0 / 0);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      background 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop-scrim.is-visible {
+    background: rgb(0 0 0 / 0.18);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* ── 面板 ──
+     右侧定位；高度用 top/bottom 各留 44px 表达「略短于整页」，随视口自适应。
+     padding 左右对称 10px，是图标能精确居中的前提。 */
   .bm-drop {
     position: fixed;
-    left: 12px;
-    top: 50%;
-    translate: 0 -50%;
+    right: 16px;
+    top: 44px;
+    bottom: 44px;
     z-index: 40;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: 4px;
     width: 64px;
-    padding: 10px 8px;
-    /* 水滴感靠非对称圆角 + 半透明玻璃 + 内高光 */
-    border-radius: 34px;
-    background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+    padding: 10px;
+    box-sizing: border-box;
+    border-radius: 32px;
+    background: color-mix(in srgb, var(--color-surface) 74%, transparent);
     backdrop-filter: blur(14px) saturate(140%);
     border: 1px solid var(--color-rim);
     box-shadow:
@@ -718,28 +742,29 @@
   }
 
   /* 展开态。
-     注意：这里的属性只能出现在**一条**规则里 —— 拆成多条时后者会整条覆盖前者，
-     宽度目标值会退回 64px，过渡照跑但宽度纹丝不动，极难看出原因。
-     「物理感」完全交给 420ms 的缓动曲线（前段快、后段慢收），
-     不再叠 animation 做 scale 过冲：fixed + translate 元素上做 scale 会跳，
-     而且和 width 过渡同时跑会抢帧。 */
+     ⚠ 这里的属性只能出现在**一条**规则里 —— 拆成多条时后者整条覆盖前者，
+     宽度目标值会退回 64px，过渡照跑但宽度纹丝不动。 */
   .bm-drop.is-open {
-    width: 232px;
-    border-radius: 26px;
+    width: 240px;
+    border-radius: 24px;
   }
 
-  /* ── 头像：始终最大，44 → 48 ── */
+  /* ── 头像 ──
+     收起态 44×44 圆形，精确居中：容器内宽 = 64 - 2×padding(10) - 2×border(1) = 42，
+     44 会溢出，所以收起态头像用 42；展开态变整行长条。
+     中心线必须和下面的图标一致，否则整列看起来是歪的。 */
   .bm-drop-avatar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    width: 48px;
-    height: 48px;
+    gap: 0;
+    width: 42px;
+    height: 42px;
+    margin: 0 auto;
     padding: 0;
     flex: 0 0 auto;
     border-radius: 999px;
     border: 1px solid var(--color-rim);
-    background: color-mix(in srgb, var(--color-surface-elevated) 80%, transparent);
+    background: color-mix(in srgb, var(--color-surface-elevated) 82%, transparent);
     color: var(--color-text-secondary);
     cursor: pointer;
     overflow: hidden;
@@ -747,31 +772,64 @@
     transition:
       width 420ms cubic-bezier(.34,.78,.24,1),
       height 420ms cubic-bezier(.34,.78,.24,1),
+      margin 420ms cubic-bezier(.34,.78,.24,1),
+      gap 420ms cubic-bezier(.34,.78,.24,1),
       background 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  /* 头像内的圆形部分：这是「脸」，首字母真正居中的地方。
+     用独立的方形盒子 + grid place-items，不依赖父级 flex 分配。 */
+  .bm-drop-avatar-face {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-indigo) 16%, transparent);
   }
 
   .bm-drop.is-open .bm-drop-avatar {
     width: 100%;
-    height: 52px;
+    height: 46px;
+    margin: 0;
     padding: 0 6px;
-    border-radius: 16px;
+    gap: 8px;
+    border-radius: 14px;
     justify-content: flex-start;
-    cursor: default;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--color-highlight) 40%, transparent);
   }
 
-  /* 头像首字：后端没有头像 URL，用用户名首字，展开后不变形 */
+  .bm-drop.is-open .bm-drop-avatar-face {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+  }
+
+  .bm-drop.is-profile .bm-drop-avatar {
+    background: color-mix(in srgb, var(--color-indigo) 22%, transparent);
+  }
+
+  /* 首字母：绝对铺满 + grid 居中。
+     之前写 width:100% 在带 gap 的 flex 里被挤成 -4px 溢出，这就是 H 偏左的原因。 */
   .bm-drop-initial {
     display: grid;
     place-items: center;
     width: 100%;
     height: 100%;
     font-family: var(--font-display, inherit);
-    font-size: 1.05rem;
+    font-size: 17px;
+    line-height: 1;
     color: var(--color-indigo);
-    flex: 0 0 auto;
+    /* 大写字形上沿有留白，靠 place-items 只做到「盒子居中」，字形仍偏下。
+       像素实测：盒子中心 77.5，字形中心 79.0 —— 偏下 1.5px。
+       抬 1.5px 后上下边距才真正相等（11/8 → 9.5/9.5）。
+       这类偏差只能靠像素采样定，眼睛和 vision 都看不准。 */
+    transform: translateY(-1.5px);
   }
 
-  /* 用户名：收起时占 0 宽、透明，保留在 DOM 里才跟得上宽度 */
+  /* 用户名：收起态 0 宽透明，保留在 DOM 里才跟得上宽度 */
   .bm-drop-name {
     flex: 0 0 0;
     min-width: 0;
@@ -786,44 +844,174 @@
   }
 
   .bm-drop.is-open .bm-drop-name {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     opacity: 1;
   }
 
-  /* ── 弹性空白热区：点它拉抽屉 ──
-     flex:1 挂在直接子元素上，不能套进 nav（会缩成一条点不中）。 */
+  .bm-drop-chevron {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 0;
+    opacity: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    transition:
+      flex-basis 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-open .bm-drop-chevron {
+    flex: 0 0 14px;
+    opacity: 1;
+  }
+
+  /* ── 用户信息浮层 ──
+     展开态点头像出现；用 max-height + opacity，不用条件渲染（同一条铁律）。 */
+  .bm-drop-profile {
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--color-surface-elevated) 72%, transparent);
+    border: 1px solid transparent;
+    transition:
+      max-height 420ms cubic-bezier(.34,.78,.24,1),
+      opacity 420ms cubic-bezier(.34,.78,.24,1),
+      margin 420ms cubic-bezier(.34,.78,.24,1),
+      padding 420ms cubic-bezier(.34,.78,.24,1);
+  }
+
+  .bm-drop.is-profile .bm-drop-profile {
+    max-height: 190px;
+    opacity: 1;
+    margin: 4px 0;
+    padding: 10px;
+    border-color: var(--color-rim);
+  }
+
+  .bm-drop-profile-name {
+    font-size: 0.82rem;
+    color: var(--color-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bm-drop-profile-role {
+    margin-top: 2px;
+    font-size: 0.7rem;
+    color: var(--color-ochre);
+  }
+
+  .bm-drop-profile-links {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 8px;
+  }
+
+  .bm-drop-profile-link {
+    font-size: 0.75rem;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    padding: 3px 6px;
+    border-radius: 8px;
+    transition: background 150ms ease, color 150ms ease;
+  }
+
+  .bm-drop-profile-link:hover {
+    background: color-mix(in srgb, var(--color-highlight) 55%, transparent);
+    color: var(--color-text-primary);
+  }
+
+  .bm-drop-profile-signout {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: 8px;
+    padding: 3px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 0.75rem;
+    color: var(--color-cinnabar, #b4503c);
+    cursor: pointer;
+    transition: background 150ms ease;
+  }
+
+  .bm-drop-profile-signout:hover {
+    background: color-mix(in srgb, var(--color-cinnabar, #b4503c) 14%, transparent);
+  }
+
+  /* ── 弹性热区：点它拉抽屉。
+     flex:1 挂在直接子元素上，不能套进 nav（会缩成一条点不中）。
+
+     2026-11-29：展开态必须收掉。原来它一直 flex:1，展开后头像和菜单之间
+     空了 164px（占面板高 23%），看着像排漏了一行。收起态才需要它撑开 ——
+     那是点击区域，且是唯一能点的空白。 */
   .bm-drop-gap {
     flex: 1 1 auto;
-    min-height: 22px;
+    min-height: 12px;
     border-radius: 12px;
-    cursor: grab;
-    transition: background 160ms ease;
+    cursor: pointer;
+    transition:
+      flex-grow 420ms cubic-bezier(.34,.78,.24,1),
+      min-height 420ms cubic-bezier(.34,.78,.24,1),
+      background 160ms ease;
+  }
+
+  .bm-drop.is-open .bm-drop-gap {
+    flex: 0 0 auto;
+    min-height: 10px;
+  }
+
+  /* 展开态：菜单吃掉剩余高度并**均匀分布**。
+     不加这条时，11 项菜单列完后底部会堆 150+px 空白，看着像少了一段；
+     space-evenly 让空白摊到各项之间，视觉上自然撑满整栏。 */
+  .bm-drop.is-open .bm-drop-menu {
+    flex: 1 1 auto;
+    justify-content: space-evenly;
   }
 
   .bm-drop-gap:hover {
-    background: color-mix(in srgb, var(--color-highlight) 40%, transparent);
+    background: color-mix(in srgb, var(--color-highlight) 32%, transparent);
   }
 
   /* ── 菜单 ── */
   .bm-drop-menu {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
   }
 
+  /* 收起态：图标**精确居中**。左 10 / 右 18 的偏差就是这里来的 ——
+     原来 padding 让图标靠左、右侧被透明的 label 占着。现在 padding:0 + center。 */
   .bm-drop-item {
     display: flex;
     align-items: center;
-    gap: 12px;
-    height: 38px;
-    padding: 0 10px;
-    border-radius: 13px;
+    justify-content: center;
+    gap: 0;
+    height: 36px;
+    padding: 0;
+    border-radius: 12px;
     color: var(--color-text-secondary);
     text-decoration: none;
     transition:
       background 160ms ease,
-      color 160ms ease;
+      color 160ms ease,
+      gap 420ms cubic-bezier(.34,.78,.24,1),
+      padding 420ms cubic-bezier(.34,.78,.24,1),
+      justify-content 420ms cubic-bezier(.34,.78,.24,1);
     white-space: nowrap;
+  }
+
+  .bm-drop.is-open .bm-drop-item {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 10px;
   }
 
   .bm-drop-item:hover {
@@ -843,13 +1031,13 @@
     flex: 0 0 18px;
   }
 
-  /* 文字标签：收起时 0 宽透明，展开时出现 */
+  /* 文字标签：收起态 0 宽透明，展开时出现 */
   .bm-drop-label {
     flex: 0 0 0;
     min-width: 0;
     overflow: hidden;
     opacity: 0;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     transition:
       flex-basis 420ms cubic-bezier(.34,.78,.24,1),
       opacity 420ms cubic-bezier(.34,.78,.24,1);
@@ -860,23 +1048,29 @@
     opacity: 1;
   }
 
-  /* ── 底部放大镜 → 搜索框 ──
-     收起是 38×38 圆形按钮；展开后按钮保持圆形，输入框长出来占满剩余宽度。
-     不用 display:none，靠 width / opacity / pointer-events 过渡。 */
+  /* ── 底部放大镜 → 搜索框 ── */
   .bm-drop-search {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 38px;
+    justify-content: center;
+    gap: 0;
+    height: 36px;
     flex: 0 0 auto;
+    margin-top: auto;
+    transition: gap 420ms cubic-bezier(.34,.78,.24,1);
   }
 
+  .bm-drop.is-searching .bm-drop-search {
+    gap: 6px;
+  }
+
+  /* 收起态搜索按钮同样精确居中（原来左 9 / 右 17） */
   .bm-drop-search-btn {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 38px;
-    flex: 0 0 38px;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
     border-radius: 999px;
     border: 1px solid transparent;
     background: transparent;
@@ -888,11 +1082,6 @@
       border-color 160ms ease;
   }
 
-  .bm-drop-search-btn:hover {
-    background: color-mix(in srgb, var(--color-highlight) 55%, transparent);
-    color: var(--color-text-primary);
-  }
-
   .bm-drop.is-searching .bm-drop-search-btn {
     color: var(--color-indigo);
     border-color: color-mix(in srgb, var(--color-indigo) 40%, transparent);
@@ -902,14 +1091,14 @@
     width: 0;
     flex: 0 0 0;
     min-width: 0;
-    height: 34px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: 999px;
     outline: none;
     background: transparent;
     color: var(--color-text-primary);
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     opacity: 0;
     pointer-events: none;
     transition:
@@ -921,7 +1110,7 @@
 
   .bm-drop.is-searching .bm-drop-search-input {
     flex: 1 1 auto;
-    padding: 0 12px;
+    padding: 0 10px;
     opacity: 1;
     pointer-events: auto;
     background: color-mix(in srgb, var(--color-surface-elevated) 70%, transparent);
@@ -931,14 +1120,16 @@
   /* 系统设了「减少动态效果」：只保留 1ms 直接切换，信息一点不少 */
   @media (prefers-reduced-motion: reduce) {
     .bm-drop,
+    .bm-drop-scrim,
     .bm-drop-avatar,
     .bm-drop-name,
+    .bm-drop-chevron,
+    .bm-drop-profile,
     .bm-drop-label,
+    .bm-drop-item,
+    .bm-drop-search,
     .bm-drop-search-input {
       transition-duration: 1ms;
-    }
-    .bm-drop.is-open {
-      animation: none;
     }
   }
 }
