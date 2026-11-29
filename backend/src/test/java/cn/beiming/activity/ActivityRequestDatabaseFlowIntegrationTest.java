@@ -622,12 +622,28 @@ class ActivityRequestDatabaseFlowIntegrationTest {
         }
 
         private static void insertAuditAndRequest(Connection connection, String flowId, String requestId, String action, String targetId, String path, int responseCode) throws Exception {
-            insert(connection,
-                    "INSERT INTO activity_flow_audits(flow_id, request_id, action, target_id, result, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    flowId, requestId, action, targetId, "SUCCESS", Timestamp.from(Instant.now()));
-            insert(connection,
-                    "INSERT INTO activity_flow_request_log(flow_id, request_id, path, response_code, created_at) VALUES (?, ?, ?, ?, ?)",
-                    flowId, requestId, path, responseCode, Timestamp.from(Instant.now()));
+            // 一个请求现在可能落两条证据（如 result/publish 既改结果也改活动状态），
+            // 请求日志按「同一 request_id + path」只记一行，别把同一次 HTTP 写日志写两遍。
+            if (!existsRequestLog(connection, flowId, requestId, path)) {
+                insert(connection,
+                        "INSERT INTO activity_flow_audits(flow_id, request_id, action, target_id, result, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        flowId, requestId, action, targetId, "SUCCESS", Timestamp.from(Instant.now()));
+                insert(connection,
+                        "INSERT INTO activity_flow_request_log(flow_id, request_id, path, response_code, created_at) VALUES (?, ?, ?, ?, ?)",
+                        flowId, requestId, path, responseCode, Timestamp.from(Instant.now()));
+            }
+        }
+
+        private static boolean existsRequestLog(Connection connection, String flowId, String requestId, String path) throws Exception {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT COUNT(*) FROM activity_flow_request_log WHERE flow_id = ? AND request_id = ? AND path = ?")) {
+                statement.setObject(1, flowId);
+                statement.setObject(2, requestId);
+                statement.setObject(3, path);
+                try (ResultSet result = statement.executeQuery()) {
+                    return result.next() && result.getInt(1) > 0;
+                }
+            }
         }
 
         private static void insert(Connection connection, String sql, Object... values) throws Exception {

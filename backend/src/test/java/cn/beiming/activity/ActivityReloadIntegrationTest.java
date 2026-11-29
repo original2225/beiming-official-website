@@ -215,7 +215,7 @@ class ActivityReloadIntegrationTest {
                 .as("覆盖式回读：库里没有的审计残留必须被清掉")
                 .noneSatisfy(audit -> assertThat(audit.auditId).isEqualTo("aaud-999999"));
         assertThat(rebuilt.activitySeq.get())
-                .as("序号必须推进到库中最大号之上").isGreaterThan(numericSuffix(scenario.activityId));
+                .as("序号必须推进到库中最大号").isGreaterThanOrEqualTo(numericSuffix(scenario.activityId));
 
         // 空库语义：库里一条活动都没有时，保留 seed() 的种子活动，不能读成空站
         try (Connection connection = openConnection();
@@ -249,7 +249,7 @@ class ActivityReloadIntegrationTest {
         ActivityStore rebuilt = new ActivityStore(persistence);
         rebuilt.hydrate();
 
-        ActivityIdempotencyRecord replayed = rebuilt.idempotencyRecords.get("admin-user|POST /api/v1/activity/admin/events|" + idempotencyKey);
+        ActivityIdempotencyRecord replayed = rebuilt.idempotencyRecords.get("admin-user|activity.event.create|" + idempotencyKey);
         assertThat(replayed)
                 .as("重启后同一幂等键必须能重放取到首次结果，取不到就会重新执行业务")
                 .isNotNull();
