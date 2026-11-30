@@ -632,3 +632,89 @@ React 19 未捕获的渲染异常会**卸载整棵树**，页面从「列表」�
    都是本轮之前的既有问题。
 4. 深色主题的 `--color-cinnabar` / `--color-indigo` 作为**边框**时（border-indigo 38 处、border-cinnabar 8 处）
    在深色底上仍偏暗，属装饰线、不承载信息，本轮未动。
+
+---
+
+## 2026-11-30 calendar 持久化回读闭环
+
+### 做到哪
+
+`calendar` 是第七例「假持久化」——只有写路径（`persistWrite` / `replay` / `counts`），
+**0 个 load**。接口 200、库里有行、审计也写，但重启后 `CalendarStore` 的
+`events` / `watches` / `idempotency` / `audits` 全空，静默消失。
+
+本轮补齐了读的闭环，commit 链：`4ac0280`（docs）→ `64b94a4`（code），已 push。
+
+- `CalendarPersistence` 新增 5 个读方法：`loadEvents` / `loadWatches` /
+  `loadSyncRuns` / `loadAudits` / `loadIdempotencyRecords`
+- `CalendarStore` 构造注入 persistence，`@PostConstruct` 改为 `seed()` + `hydrate()`
+- `hydrate()` 覆盖式替换（不合并）、回读后推进三个序号
+- `auditId` 改用独立 `AtomicInteger auditSeq`
+- 内存幂等键收敛为 `memoryKey(actor, scope, key)`
+- 新增 `CalendarReloadIntegrationTest`（Testcontainers 真库）3 条
+
+全量 **722 tests / 0 failures**（基线 719 + 新增 3）。
+
+### 关键决定
+
+**1. 同步流水不建内存集合，只还原时间点**
+
+`calendar_activity_sync_runs` 是审计性流水，内存侧只有 `lastActivitySyncAt`
+（ops summary 用）。`loadSyncRuns` 只取最大 `created_at`；同步产生的 `ACTIVITY`
+日程本身走 `calendar_events` 回读，不重复建集合。
+
+**2. 审计归属只能从 `params_summary` 反查**
+
+`app_audit_logs` 没有 calendar 事件归属列。原来 `insertAudit` 的 `params_summary`
+只有 `{"action":action}`，`auditId` / `eventId` **都没落库**。改成
+`{action, auditId, eventId}` 后才读得回。`WATCHED`/`UNWATCHED` 两条的 `targetId`
+是 watchId，回读要 `eventIdOf(targetId)` 反查回事件归属。
+
+**3. `auditId` 必须换独立序号，不能按 `size()+1`**
+
+原 `"caud-" + (audits.size() + 1)` 按下标算。回读后 `audits` 的 size 与库里不一致
+就重号，且重启后新建审计会撞已有 ID。换 `AtomicInteger auditSeq`，回读时推进到
+库里最大序号。
+
+**4. 幂等键必须只用库里存着的列拼**
+
+原键含 `actor + ":" + METHOD + ":" + URI + ":" + key`。库表唯一约束是
+`(actor_user_id, scope, idempotency_key)` 三列，METHOD/URI 推不回来，回读必然失配。
+收敛成 `memoryKey(actor, scope, key)`，写路径与回读共用同一个函数。
+
+**5. `pendingAudit` 用 `ThreadLocal`**
+
+证据记录器需要从 `audit()` 拿到刚生成的 auditId/eventId。用普通字段会在并发请求间
+串记录，改 `ThreadLocal` + `takePendingAudit()` 的 `get()`/`remove()`。
+
+### 踩过的坑
+
+- **时间列不统一转 ISO-8601 会在 PATCH 时炸**：JDBC 取回的 `java.sql.Timestamp`
+  `toString()` 是 `2026-06-01 20:00:00.0`，`Instant.parse` 在下标 10 抛异常。
+  表现为「读回成功了，PATCH 一下 500/54600」。26 处时间列全走 `isoTime()`。
+- **审计 `eventId` 回读后可能为 null**：`audit.eventId.equals(...)` 会 NPE，
+  新增 `eventsFilterMatch` 做 null 安全，`recentAudits` 与 `/admin/audit-logs` 两处替换。
+- **红灯必须是断言失败，不能是编译错**：先把 5 个 load 方法落成 `List.of()` 空壳、
+  `hydrate()` 落空实现，确保跑起来是「读不到」的断言失败。留证在
+  `.local-docs/calendar-reload-red.txt`（gitignored）。
+- **测试断言自己写错了**：第一版断言幂等键后聘用 `eventId`，实际应该用请求里的
+  `idempotencyKey`。实现是对的，错的在测试。
+- **容器端口是 8135，不是 8080**：8080 上还有本机另一个进程，打过去会得到假结果。
+- **curl 发中文 JSON 会 54800 `Invalid UTF-8 middle byte`**：git-bash 下编码不对。
+  先用 python 写 UTF-8 文件，再 `--data-binary @file`。
+- **`mvn package` 要 10 分钟左右**，全量测试 43 分钟。别以为卡死了。
+
+### 改前复现（真实容器，旧 jar）
+
+```
+POST /api/v1/calendar/admin/events  → 200, eventId=cal-1   # 接口成功
+SELECT ... FROM calendar_events     → cal-1 | ... | DRAFT   # 库里有行
+docker restart beiming-backend      → healthy
+GET  .../events/cal-1               → 404 / 49900           # 读不回来
+GET  .../events                     → 只剩 cal-seed-public  # 集合被重置成种子
+```
+
+### 下一步
+
+1. **容器验收改后行为**：部署新 jar → 建日程 → 重启 → 断言能读回（本轮未做完）。
+2. **下一模块 `changelog`**，同样 0 个 load。
