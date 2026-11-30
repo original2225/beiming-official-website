@@ -307,6 +307,23 @@ PostgreSQL 是 `activity` 正式持久化验收依据。成功写接口必须经
 
 PostgreSQL 是 `calendar` 正式持久化验收依据。成功写接口必须经 `SpringBootTest` 的 `RANDOM_PORT` 通过真实 HTTP 请求进入后端，不允许用 MockMvc，不允许使用 `X-Test-Flow-Id`。测试必须覆盖日程创建、更新、提交、审核、发布、下架、归档、删除、关注、取消关注、月视图、upcoming、activity 同步 dry-run 与 upsert、时间范围和跨月查询、字段校验、认证失败、权限不足、资源不存在、状态冲突、幂等重放与冲突、失败降级、审计列表和 ops summary。每个成功写接口必须用独立 SQL 查询验证 `calendar_events`、`calendar_watches`、`calendar_activity_sync_runs` 或等价同步表，以及 `app_audit_logs`、`app_request_logs` 和 `app_idempotency_records`。业务表、公共审计、幂等记录和请求日志必须同事务提交，审计、幂等或请求日志失败必须阻断写操作，幂等冲突必须回滚业务变更，并在测试日志输出 `SQL evidence`。
 
+**持久化必须闭环到读（2026-11-30 补）。** 只写不读的模块不算落库：`CalendarPersistence` 除 `replay` / `persistWrite` / `counts` 外还必须提供读回方法，模块启动时必须用它们把库里的状态读回 `CalendarStore` 的内存集合。当前读回契约固定为五个方法：`loadEvents`、`loadWatches`、`loadSyncRuns`、`loadAudits`、`loadIdempotencyRecords`；`NoopCalendarPersistence` 一律返回空集合。
+
+与 `activity` 一致，`calendar` 同样有两类**不在日程业务表里、但被读接口直接读取**的状态必须一并回读：①`GET /admin/audit-logs` 与 ops summary 读的是 `CalendarStore.audits` 内存列表，对应 `app_audit_logs` 中 `target_type LIKE 'CALENDAR%'` 的行；②写接口的幂等重放读的是 `CalendarStore.idempotency`，对应 `app_idempotency_records` 中 `scope LIKE 'calendar.%'` 的行。不回读的表现是重启后后台审计列表为空、同一幂等键被重新执行。
+
+`calendar_activity_sync_runs` 是**审计性流水**而非可枚举业务集合：内存侧只暴露 `lastActivitySyncAt` 一个时间点（ops summary 用它），因此 `loadSyncRuns` 只用于把最近的同步时间还原回来，不在内存里建立同步记录集合。同步产生的 `sourceType=ACTIVITY` 日程本身走 `calendar_events` 回读，两者不重复。
+
+回读必须满足以下口径，缺任一条都视为未闭环：
+
+1. **覆盖而非合并。** `calendar_events` / `calendar_watches` 有行时整体替换内存集合，不合并——库里那份包含 `ARCHIVED` / `DELETED` 这类决定，合并会让已下架、已删除的日程在重启后复活。读回为空（内存模式或空库首次启动）时不做替换，保留 `seed()` 的 `cal-seed-public` 种子日程。
+2. **推进主键序号。** `eventSeq` / `watchSeq` 必须抬到库中 `cal-<n>` / `cwatch-<n>` 的最大 `n` 之上，否则重启后新建的第一条日程就撞已有主键。审计另需独立的 `auditSeq`（见第 3 条）。
+3. **审计 ID 切到全局单调序号，归属靠反查。** `CalendarAuditRecord.auditId` 不得再按 `audits.size() + 1` 计算——回读后列表长度与库里行数不一致就会重号。改为独立 `AtomicInteger auditSeq` 生成 `caud-<n>`，并在落库时把 `auditId` 与 `eventId` 一并写进 `app_audit_logs.params_summary`（`app_audit_logs` 没有日程归属列，`target_id` 在 WATCHED / UNWATCHED 这类动作上存的是 `watchId`，不回填就还原不出归属）。回读时取值顺序为 `params_summary.eventId → target_id`，再对仍为空的审计按 `target_id` 在已回读的 `calendar_events` / `calendar_watches` 里反查归属。
+4. **时间列一律还原成 ISO-8601。** `calendar_events` / `calendar_watches` 的时间列是 `timestamp with time zone`，JDBC 取回是 `java.sql.Timestamp`，`toString()` 得到 `2026-06-01 20:00:00.0`。内存里只能有一种时间表示，否则 `PATCH` 走到的 `Instant.parse` 会直接抛 `DateTimeParseException`，表现为「读回成功，改一下就 500/54800」。所有事件时间字段（`startAt` / `endAt` / `submittedAt` / `reviewedAt` / `publishedAt` / `offlineAt` / `archivedAt` / `deletedAt` / `lastSyncedAt` / `createdAt` / `updatedAt`）、关注时间字段（`createdAt` / `updatedAt` / `canceledAt`）、审计 `createdAt` 全部走统一的 `isoTime` 转换，`OffsetDateTime` / `Timestamp` / `ZonedDateTime` 统一取 `toInstant().toString()`。
+5. **内存幂等键只能由库里存着的列拼出来。** `app_idempotency_records` 的唯一约束是 `(actor_user_id, scope, idempotency_key)`，内存键必须由这三列构造（`actor:scope:key`），不得包含 `METHOD`、`URI` 或任何按下标计算的序号——含了就在回读后永远失配，内存命中判定等于白做。写路径与 hydrate 必须共用同一个键构造函数。
+6. **回读断言必须看内存态本身，不能走 HTTP。** 新起实例的 HTTP 读会被内存响应模型冒充成持久化，这正是假持久化能一直绿的原因。验收方式是「真实 HTTP 写入 → 用同一份持久化实现重建 `CalendarStore` → 断言内存快照」，参照 `ActivityReloadIntegrationTest`。
+
+验收必须包含真库集成测试，覆盖三类用例：①发布日程、关注日程、activity 同步后重建 `CalendarStore` 并 hydrate，断言日程状态、`watchCount`、关注状态、审计归属与幂等记录都读得回来，且时间字段能被 `Instant.parse` 吃掉；②覆盖式回读——库里没有的内存残留必须被清掉，空库时保留种子日程，序号推进到库中最大号之上；③跨重启幂等——同一幂等键重放返回首次响应而不重新执行业务。
+
 ## changelog 模块接口
 
 `changelog` 由 `engagement-core` 承载，路径前缀为 `/api/v1/changelog`，负责版本更新、插件变更、规则调整、资源包更新、地图更新、维护记录、收藏、日历同步、审计和运维摘要。公开读取接口不要求认证；`/me/**` 要求登录或可信网关身份头；后台读取要求 `HELPER`、`ADMIN` 或 `OWNER`；发布、下架、归档、删除和日历同步要求 `ADMIN` 或 `OWNER`，草稿创建和修改允许 `HELPER`、`ADMIN` 或 `OWNER`，其中 `HELPER` 只能修改自己创建且未公开的版本。`changelog` 只能通过 resource、server-status、content 快照、calendar 同步接口语义、notification 降级结果和认证上下文适配，不得直接读取这些模块数据库。
