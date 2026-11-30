@@ -49,18 +49,69 @@ const MENU = [
 
 /** 展开/收起时长（ms）。所有部件共用同一时长，否则中途露缝。 */
 const DUR = 420
+/** peek 态悬停离开后多久自动缩回（花蝉定的 3 秒）。 */
+const HIDE_DELAY = 3000
+
+/** 三态：hidden 只有小三角 → peek 悬停预览（64px）→ open 详细拉出（240px）。 */
+type DropMode = 'hidden' | 'peek' | 'open'
 
 export function WaterDropSidebar() {
-  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<DropMode>('hidden')
   const [searching, setSearching] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [glinting, setGlinting] = useState(false)
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const handleRef = useRef<HTMLButtonElement>(null)
+  const hideTimer = useRef<number | null>(null)
+  const searchingRef = useRef(false)
   const location = useLocation()
   const navigate = useNavigate()
   const { user, clearAuth } = useAuthStore()
+
+  const open = mode === 'open'
+
+  const modeRef = useRef<DropMode>('hidden')
+  useEffect(() => { modeRef.current = mode }, [mode])
+
+  useEffect(() => { searchingRef.current = searching }, [searching])
+
+  /** 取消待执行的自动缩回。指针一回到面板/小三角就调它。 */
+  const clearHide = () => {
+    if (hideTimer.current !== null) {
+      window.clearTimeout(hideTimer.current)
+      hideTimer.current = null
+    }
+  }
+
+  /**
+   * 安排 3 秒后缩回。只在 peek 态生效 —— open 是用户主动拉出来的，
+   * 必须由他点空白关掉，不能用计时器偷偷收走；搜索框展开时也不收。
+   */
+  const scheduleHide = () => {
+    clearHide()
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = null
+      if (searchingRef.current) return
+      setMode((current) => (current === 'open' ? current : 'hidden'))
+    }, HIDE_DELAY)
+  }
+
+  /** 指针/鼠标进入把手：hidden → peek。 */
+  const reveal = () => {
+    clearHide()
+    setMode((current) => (current === 'hidden' ? 'peek' : current))
+  }
+
+  /** 离开把手或面板：open 态不收（要用户自己点空白关），其余 3 秒后缩回。 */
+  const leaveToIdle = () => {
+    if (modeRef.current !== 'open') scheduleHide()
+  }
+
+  useEffect(() => () => {
+    if (hideTimer.current !== null) window.clearTimeout(hideTimer.current)
+  }, [])
 
   // 展开搜索时：等宽度长到位再 focus，否则浏览器在窄圆里滚动，看起来像跳一下。
   useEffect(() => {
@@ -69,24 +120,49 @@ export function WaterDropSidebar() {
     return () => window.clearTimeout(timer)
   }, [searching])
 
+  // 换页就收起：跳转后还挂着半屏抽屉很碍事。
+  // 用「渲染期调整 state」而不是 useEffect —— effect 里直接 setState 会被
+  // react-hooks/set-state-in-effect 判错，而且要多渲染一轮才收起来（会闪一下）。
+  const [lastPath, setLastPath] = useState(location.pathname)
+  if (lastPath !== location.pathname) {
+    setLastPath(location.pathname)
+    setMode('hidden')
+    setProfileOpen(false)
+    setSearching(false)
+  }
+
   /**
-   * 点面板外的空白收回。
+   * 点面板以外的任何地方 → 直接回 hidden（peek 和 open 一视同仁）。
    *
    * 用 pointerdown 而不是 click：click 要求「按下和抬起在同一元素」，
    * 拖选文字或轻微移动就会漏掉，抽屉会显得「点不动」。
-   * 只在展开态挂监听，收起态不挂 —— 否则页面任何点击都要多走一次判断。
+   * 小三角自己不算「外面」，否则鼠标刚碰到它就被判成外部点击。
    */
   useEffect(() => {
-    if (!open && !profileOpen) return undefined
+    if (mode === 'hidden') return undefined
     const onPointerDown = (event: PointerEvent) => {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
-        setOpen(false)
-        setProfileOpen(false)
-      }
+      // 用 closest 查 DOM 结构，不用 panelRef/handleRef.contains：
+      // 实测点面板会被判成「外部点击」而收回，说明 ref 在这条链路上不可靠。
+      const target = event.target as Element | null
+      if (target?.closest?.('.bm-drop, .bm-drop-handle')) return
+      clearHide()
+      setMode('hidden')
+      setProfileOpen(false)
+      setSearching(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open, profileOpen])
+  }, [mode])
+
+  /*
+   * hover 这里**不要**再挂原生监听（document 委托或元素 addEventListener）。
+   * 试过一版：pointerover 委托到 document，handler 确实被调用、setMode 的 updater
+   * 也返回了 peek，但 DOM 不动 —— 那个闭包里的 setter 指向的是已经失效的实例
+   * （本组件在路由切换时被 key 重建过）。React 自己的事件处理器永远指向活着的
+   * 那次渲染，所以老老实实写在 JSX 上。
+   *
+   * 两套都挂：pointer* 给触屏/笔，mouse* 给鼠标，真实设备两套都会发，副作用幂等。
+   */
 
   /**
    * 液态玻璃的跟随光斑：把指针在面板内的相对坐标写进 --bm-mx / --bm-my，
@@ -137,6 +213,8 @@ export function WaterDropSidebar() {
   const toggleSearch = () => {
     if (searching) setQuery('')
     setSearching(!searching)
+    // peek 态点放大镜直接进 open：240px 的搜索框不该悬在一个 64px 的预览态上
+    if (!searching) setMode('open')
   }
 
   const submitSearch = (event: React.FormEvent) => {
@@ -147,6 +225,17 @@ export function WaterDropSidebar() {
   }
 
   const expanded = open || searching
+  /**
+   * peek 态点面板空白 = 拉出详细版。
+   * 点到链接/按钮/输入框就不管 —— peek 态点菜单是要跳转，不是要展开。
+   */
+  const onPanelClick = (event: React.MouseEvent) => {
+    if (mode !== 'peek') return
+    const target = event.target as HTMLElement
+    if (target.closest('a, button, input, form')) return
+    setMode('open')
+  }
+
   const activeTo = MENU.find((item) => item.to === location.pathname)?.to
   const roleLabel = user?.role === 'OWNER' ? '服主'
     : user?.role === 'ADMIN' ? '管理员'
@@ -160,32 +249,53 @@ export function WaterDropSidebar() {
 
   return (
     <>
+      {/* 小三角把手：常驻右缘中点。面板藏起来时它是唯一的入口，
+          平时很淡（白 22%），指针靠近才亮起来 —— 不该抢页面内容。 */}
+      <button
+        ref={handleRef}
+        type="button"
+        className={cn('bm-drop-handle', mode !== 'hidden' && 'is-away')}
+        aria-label="拉出侧边栏"
+        aria-expanded={mode !== 'hidden'}
+        onClick={reveal}
+        onPointerEnter={reveal}
+        onPointerLeave={leaveToIdle}
+        onMouseEnter={reveal}
+        onMouseLeave={leaveToIdle}
+      />
+
       {/* 面板外的半透明遮罩：点它就收回。
-          只在展开态出现，且**不挡住面板自身**（z-index 低于面板）。
+          只在 open 态出现（peek 只是悬停预览，压暗整页太重），
+          且**不挡住面板自身**（z-index 低于面板）。
           用背景色而非透明层：透明层点不动（pointer-events 已经被 body 吃掉）。 */}
       <div
-        className={cn('bm-drop-scrim', expanded && 'is-visible')}
+        className={cn('bm-drop-scrim', open && 'is-visible')}
         aria-hidden="true"
-        onClick={() => { setOpen(false); setProfileOpen(false) }}
+        onClick={() => { setMode('hidden'); setProfileOpen(false) }}
       />
 
       <div
         ref={panelRef}
         className={cn(
           'bm-drop',
+          mode === 'peek' && 'is-peek',
           expanded && 'is-open',
-          !expanded && 'is-collapsed',
           searching && 'is-searching',
           profileOpen && 'is-profile',
           glinting && 'is-glint',
         )}
+        onClick={onPanelClick}
+        onPointerEnter={clearHide}
+        onPointerLeave={leaveToIdle}
+        onMouseEnter={clearHide}
+        onMouseLeave={leaveToIdle}
       >
         {/* 头像：收起态是圆形首字母，展开态变成长条 + 用户名；点它开用户信息浮层 */}
         <button
           type="button"
           className="bm-drop-avatar"
           onClick={() => {
-            if (!expanded) { setOpen(true); return }
+            if (!open) { setMode('open'); setProfileOpen(false); return }
             setProfileOpen((value) => !value)
           }}
           aria-label={expanded ? '用户信息' : '展开侧边栏'}
@@ -223,7 +333,10 @@ export function WaterDropSidebar() {
           role="button"
           tabIndex={-1}
           aria-label={expanded ? '收起侧边栏' : '展开侧边栏'}
-          onClick={() => { setOpen((value) => !value); setProfileOpen(false) }}
+          onClick={() => {
+            setMode(open ? 'hidden' : 'open')
+            setProfileOpen(false)
+          }}
         />
 
         <nav className="bm-drop-menu">

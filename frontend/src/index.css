@@ -942,15 +942,70 @@
     pointer-events: auto;
   }
 
+  /* ── 小三角把手 ──
+     面板藏起来时它是唯一入口：贴右缘、垂直居中、很淡。
+     热区 22×96 比可见三角大一圈，否则鼠标点不中那几个像素。
+     z-index 39 低于面板（40），面板滑出后自然盖住它。 */
+  .bm-drop-handle {
+    position: fixed;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 39;
+    width: 22px;
+    height: 96px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 260ms ease;
+  }
+
+  /* 三角本体：border 画（尖朝左、底贴右缘），比 clip-path 少一层合成 */
+  .bm-drop-handle::after {
+    content: '';
+    position: absolute;
+    right: 5px;
+    top: 50%;
+    width: 0;
+    height: 0;
+    border-left: 7px solid rgb(255 255 255 / 0.22);
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+    transform: translateY(-50%);
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.45));
+    transition: border-left-color 200ms ease, transform 260ms ease;
+  }
+
+  .bm-drop-handle:hover::after,
+  .bm-drop-handle:focus-visible::after {
+    border-left-color: rgb(255 255 255 / 0.55);
+    transform: translateY(-50%) translateX(-2px);
+  }
+
+  /* 面板已经在场时把手让位：半透明面板下透出一个三角会很脏 */
+  .bm-drop-handle.is-away {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   /* ── 面板 ──
      右侧定位；高度用 top/bottom 各留 44px 表达「略短于整页」，随视口自适应。
      padding 左右对称 10px，是图标能精确居中的前提。 */
   .bm-drop {
     position: fixed;
     right: 16px;
-    top: 44px;
-    bottom: 44px;
+    /* 高度取视口 61.8%（花蝉定的「页面的 0.618」），靠 top + height 表达，
+       不用 top:50% + translate —— 后者和宽度过渡叠在一起会跳。
+       顶栏是 fixed z-50 的 56px，19.1vh 在最小桌面视口也大于它，两层不交叉。 */
+    top: 19.1vh;
+    height: 61.8vh;
     z-index: 40;
+    /* 三态里的 hidden：整个面板滑到右缘外，只留右缘那个小三角 */
+    opacity: 0;
+    transform: translateX(130%);
+    pointer-events: none;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1058,12 +1113,33 @@
       inset 0 0 40px 0 rgb(255 255 255 / 0.07);
   }
 
+  /* 可见态：peek（悬停预览，仍是 64px）和 open（详细版）共用这一条「滑进来」。
+     hidden 时面板在右缘外 + pointer-events:none，页面等于没有它。 */
+  .bm-drop.is-peek,
+  .bm-drop.is-open {
+    opacity: 1;
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+
   /* 展开态。
      ⚠ 这里的属性只能出现在**一条**规则里 —— 拆成多条时后者整条覆盖前者，
      宽度目标值会退回 64px，过渡照跑但宽度纹丝不动。 */
   .bm-drop.is-open {
     width: 240px;
     border-radius: 24px;
+  }
+
+  /* 矮视口兜底：面板内容的最小高度是
+     头像 42 + 11 项菜单 426 + 搜索 36 + 内边距/间隙 ≈ 532px，
+     61.8vh 在 880px 以下就装不下了（overflow:hidden 会直接裁掉底部菜单）。
+     这类视口退回贴边布局：顶栏 56 留 16 间隙、底部留 24。 */
+  @media (max-height: 880px) {
+    .bm-drop {
+      top: 72px;
+      height: auto;
+      bottom: 24px;
+    }
   }
 
   /* ── 头像 ──
