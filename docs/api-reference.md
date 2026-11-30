@@ -171,6 +171,102 @@ PostgreSQL 是 `auth` 正式持久化验收依据。成功写接口必须经 `Sp
 
 PostgreSQL 是 `profile` 正式持久化验收依据。成功写接口必须经 `SpringBootTest` 的 `RANDOM_PORT` 通过真实 HTTP 请求进入后端，覆盖请求接收、认证上下文解析、业务校验、内存响应模型更新、PostgreSQL 写入和响应返回。每个成功写接口必须用独立 SQL 查询验证 `profile_members`、`profile_member_groups`、`profile_member_milestones` 或 `profile_member_work_snapshots` 对应业务表，以及 `app_audit_logs` 和 `app_request_logs`；带 `idempotencyKey` 的接口还必须验证 `app_idempotency_records`。业务表写入、审计、幂等记录和请求日志必须在同一事务内提交，并在测试日志输出 `SQL evidence`。
 
+## 用户信息模块接口（头像上传与联系方式）
+
+本节定义个人中心「用户信息」这一块的三组能力：**头像真上传**、**QQ 号与 QQ 邮箱绑定**、**Minecraft 绑定入口**。三者共同服务于同一个目标——让用户在个人档案页自助完善资料，而不是只能填一个外部图片地址。
+
+### 边界与既有事实（不得自行改动）
+
+`PUT /api/v1/auth/me/minecraft-binding` 与 `DELETE /api/v1/auth/me/minecraft-binding` **已实现并跑通全链路**，本轮不重写其业务逻辑，只在 `ProfilePage` 补 UI 入口。其真实契约以本节下方「Minecraft 绑定」为准，覆盖 `auth` 章节里较早的写法：
+
+- 主路径请求字段为 `minecraftName` 和 `minecraftPlatform`（`LITTLESKIN`、`MOJANG`、`OFFLINE`），UUID 由服务端按平台解析，客户端**不得**自行提交 UUID。
+- 兼容路径：同时传 `minecraftId`（`[A-Za-z0-9_]{3,16}`）和 `minecraftUuid`（32 位小写 hex）时走 `MANUAL_VERIFICATION`，仅供管理员手工写入，普通前端不调用。
+- 解析不到身份返回 **`400/43102`**（不是 `409`）。已绑定返回 `409/43116`，身份被他人占用返回 `409/43115`。
+- **这是「认领」，不是「验证」**。三个平台的公开接口只能证明「这个名字存在、对应某个 UUID」，不能证明「操作者拥有它」。归属核验挂在「考核通过后申请邀请码」那个人工审核环节，由管理员比对 QQ 群昵称完成。个人中心这条自助链路不得对外宣称具有所有权证明能力。
+
+### 一、头像上传
+
+`profile_members` 已有 `avatar_url` 列，`PATCH /api/v1/profile/me` 已能接收 `avatarUrl` 字符串。本节新增一个**上传端点**，让用户不必自己找图床：
+
+**`POST /api/v1/profile/me/avatar`**
+
+- 请求：`multipart/form-data`，字段名 `file`，可选 `reason`（默认「用户更换头像」）。
+- 要求已登录；对 `REMOVED` / `ARCHIVED` 成员返回 `409/43212`。
+- 校验：单文件最大 **2 MB**；格式按**魔术字节**判定，只放行 PNG、JPEG、WebP、GIF 四种，**不信声明的 `Content-Type`**。放 svg/html 进来等于给站内多开一个可执行脚本的 XSS 面。
+- 校验不通过返回 `400/40001`，`errors` 中给出 `field=file` 与 `reason`。
+- 成功返回 `200`，响应体为更新后的当前用户档案（与 `PATCH /me` 同构），其中 `avatarUrl` 为**可直接访问的站内地址**。
+- 存储：写入服务端配置的头像目录，文件名形如 `av-<userId>-<epochMillis>.<ext>`。**文件名必须带时间戳**——浏览器会缓存图片 URL，固定文件名换图后前端仍显示旧图，用户会以为没换成功。
+- 落库：`profile_members.avatar_url` 写入站内相对路径 `/api/v1/profile/avatars/<文件名>`；同时记录 `PROFILE_AVATAR_UPLOADED` 审计。
+- **读取必须免鉴权**：`GET /api/v1/profile/avatars/{fileName}` 返回图片字节，`Content-Type` 按扩展名给出，`Cache-Control: public, max-age=31536000, immutable`（文件名带时间戳，内容不可变）。理由是 `<img src>` 不经过 fetch/XHR，**带不上 `Authorization` 头**——本仓现有鉴权不支持 `access_token` 查询参数，若给头像读取加鉴权，页面上所有头像都会图裂。
+- 文件名必须做**白名单校验**（只允许 `[A-Za-z0-9._-]`，且必须以 `av-` 开头），防止路径穿越。
+
+**`DELETE /api/v1/profile/me/avatar`**
+
+- 请求字段 `reason`。把 `avatar_url` 置空，成功返回更新后的档案，记录 `PROFILE_AVATAR_REMOVED`。未设置头像返回 `404/43216`。
+- 磁盘旧文件不删（与北冥云盘一致：小文件留给将来统一 GC，避免误删被引用的对象）。
+
+### 二、QQ 号与 QQ 邮箱绑定
+
+新增两张联系方式的列，落在 `auth_users` 上（联系方式属于账号，不属于成员档案；成员档案可能不存在或已归档）：
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `qq_number` | `text`，可空 | QQ 号，5–12 位纯数字 |
+| `qq_verified` | `boolean not null default false` | **恒为 `false`**，见下方说明 |
+| `email` | `text`，可空 | QQ 邮箱地址，必须匹配 `<qq号>@qq.com` 的形态 |
+| `email_verified` | `boolean not null default false` | 本阶段不提供验证流程，恒为 `false` |
+
+唯一约束：`email` 在非空时全局唯一（`CREATE UNIQUE INDEX ... WHERE email IS NOT NULL`）；`qq_number` 同理。
+
+**`PATCH /api/v1/auth/me/contacts`**
+
+- 要求已登录。请求字段：`qqNumber`、`email`、`reason`，**三个都可选但至少要给一个**，未出现的字段不修改。
+- 校验：
+  - `qqNumber` 必须匹配 `^[0-9]{5,12}$`，不通过返回 `400/40001`。
+  - `email` 必须匹配 `^[1-9][0-9]{4,11}@qq\.com$`（本阶段只接受 QQ 邮箱），不通过返回 `400/40001`。
+  - 同时传 `qqNumber` 与 `email` 时，两者的 QQ 号部分**必须一致**，否则返回 `409/43117`（`qq and email mismatch`）。
+  - `email` 被其他账号占用返回 `409/43118`；`qqNumber` 被其他账号占用返回 `409/43119`。
+- 成功返回 `200`，响应为当前用户快照，新增字段：
+  - `qqNumber`：字符串或 `null`
+  - `qqVerified`：布尔，**本阶段恒为 `false`**
+  - `email`：字符串或 `null`
+  - `emailVerified`：布尔，**本阶段恒为 `false`**
+- 记录审计 `AUTH_CONTACTS_UPDATED`。
+
+**`DELETE /api/v1/auth/me/contacts`**
+
+- 请求字段 `reason` 与 `resetting`：
+  - `resetting=qq` 清空 `qq_number` 与 `qq_verified`
+  - `resetting=email` 清空 `email` 与 `email_verified`
+- 指定的那一项没有设置时返回 `404/43120`（`contact not set`）。`resetting` 缺失或取值非法返回 `400/40001`。成功记录 `AUTH_CONTACTS_CLEARED`。
+
+**为什么 `qqVerified` 恒为 `false`**：腾讯没有开放「验证某个 QQ 号属于谁」的接口。不伪造验证状态是本模块的硬约束——界面上必须如实显示「未验证」，**不得**用绿色对勾或「已绑定」话术掩盖。这一条与 Minecraft 绑定的定位同源：宁可显示「已记录，未验证」，也不要把认领包装成证明。
+
+**为什么 `emailVerified` 恒为 `false`**：本阶段没有发信通道（仓库零 SMTP 依赖、`compose.local.env` 无邮件配置）。没有实际发出并回收验证码就置 `true`，是纯造假。等 SMTP 接入后再补验证流程，届时本列才开始有意义。
+
+### 三、持久化必须闭环到读
+
+本节三个能力都新增了库表列或磁盘文件，**必须遵守与 activity / calendar 相同的要求**：
+
+- `auth_users` 新增的四列必须在 `AuthPostgresPersistence.loadUsers()` 的 `SELECT` 里读回并填进 `UserAccount`，否则重启后联系方式静默消失（这是本项目已复发六次的「假持久化」）。
+- `NoopAuthPostgresPersistence.loadUsers()` 返回空列表表示内存模式，不受影响。
+- 头像没有新表，走既有 `profile_members.avatar_url`，其读回已由 `ProfilePersistence.loadMembers()` 覆盖；但**磁盘文件与数据库必须同源**——读回的是 URL，文件丢了就是图裂，因此上传失败必须整体回滚、不得只写库不落盘或只落盘不写库。
+- 断言看**内存态**，不要走 HTTP：HTTP 会被内存响应模型冒充成持久化。
+
+### 错误码汇总（本节新增）
+
+| 码 | HTTP | 语义 |
+|---|---|---|
+| `43216` | 404 | 未设置头像，无法删除 |
+| `43117` | 409 | QQ 号与邮箱前缀不一致 |
+| `43118` | 409 | 邮箱已被其他账号占用 |
+| `43119` | 409 | QQ 号已被其他账号占用 |
+| `43120` | 409 | 联系方式未设置，无法清除 |
+
+现有错误码保持不变：字段校验失败 `400/40001`，未登录 `401/41000`，终态成员状态冲突 `409/43212`，Minecraft 身份解析失败 `400/43102`。
+
+**`43102` 的文案陷阱**：这个码已被三个场景复用——「MC 绑定接口里解析不到昵称」「`DELETE /me/minecraft-binding` 时用户本来就没绑定」「本节 `DELETE /me/contacts` 清空一个本来就没设置的项（实际用的是 `43120`，勿混）」。前端若按 code 查一张通用翻译表，会出现「尚未绑定 Minecraft 账号」出现在注册页这种串味。**任何展示 `43102` 的地方，文案必须结合当前所在场景写中性表述**，不要复用同一句话。
+
 ## notification 模块接口
 
 `notification` 由 `business-core` 承载，路径前缀为 `/api/v1/notifications`，负责站内通知、未读数、已读状态、归档、通知模板、通知审计和运维摘要。当前用户接口要求 `Authorization: Bearer <token>` 或可信网关身份头；后台读取接口要求 `HELPER`、`ADMIN` 或 `OWNER`；后台写接口要求 `ADMIN` 或 `OWNER`；审计读取和运维摘要要求 `ADMIN` 或 `OWNER`。`notification` 只能使用认证上下文、可信网关头和 auth 目标用户快照，不得直接读取 auth、profile 或其他模块数据库。
