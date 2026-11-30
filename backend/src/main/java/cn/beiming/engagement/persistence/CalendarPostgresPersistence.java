@@ -56,7 +56,7 @@ public class CalendarPostgresPersistence implements CalendarPersistence {
                              String reason, String idempotencyKey, String fingerprint, Map<String, Object> snapshot,
                              Map<String, Object> responseBody, int responseCode) {
         persistSnapshot(request, actorUserId, snapshot);
-        insertAudit(request, actorUserId, actorRole, targetType, targetId, action, riskLevel, beforeStatus, afterStatus, reason);
+        insertAudit(request, actorUserId, actorRole, targetType, targetId, action, riskLevel, beforeStatus, afterStatus, reason, snapshot);
         insertIdempotency(actorUserId, scope, idempotencyKey, fingerprint, responseCode, responseBody);
         insertRequestLog(request, actorUserId, responseCode);
     }
@@ -75,6 +75,80 @@ public class CalendarPostgresPersistence implements CalendarPersistence {
         counts.put("requestLogsTotal", countWhere("app_request_logs", "path LIKE '/api/v1/calendar%'"));
         counts.put("lastActivitySyncAt", jdbc.queryForObject("SELECT MAX(created_at) FROM calendar_activity_sync_runs", OffsetDateTime.class));
         return counts;
+    }
+
+    // ---- 回读（2026-11-30 补）----
+    // 一律 queryForList + 显式 camelCase 别名；jsonb 列统一 ::text 再交给上层反序列化，避开 PGobject。
+
+    @Override
+    public List<Map<String, Object>> loadEvents() {
+        return jdbc.queryForList("""
+                SELECT event_id AS "eventId", source_type AS "sourceType", source_id AS "sourceId",
+                       source_version AS "sourceVersion", title, summary, description, type, status, visibility,
+                       timezone, all_day AS "allDay", location_text AS "location",
+                       related_url AS "relatedUrl", labels::text AS "labels", priority, watch_count AS "watchCount",
+                       created_by AS "createdBy", updated_by AS "updatedBy", reviewed_by AS "reviewedBy",
+                       reminder_failure::text AS "reminderFailure",
+                       source_snapshot_stale AS "sourceSnapshotStale",
+                       start_at AS "startAt", end_at AS "endAt", created_at AS "createdAt", updated_at AS "updatedAt",
+                       submitted_at AS "submittedAt", reviewed_at AS "reviewedAt", published_at AS "publishedAt",
+                       offline_at AS "offlineAt", archived_at AS "archivedAt", deleted_at AS "deletedAt",
+                       last_synced_at AS "lastSyncedAt"
+                FROM calendar_events
+                ORDER BY created_at
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadWatches() {
+        return jdbc.queryForList("""
+                SELECT watch_id AS "watchId", event_id AS "eventId", user_id AS "userId",
+                       display_name_snapshot AS "displayNameSnapshot",
+                       reminder_enabled AS "reminderEnabled", reminder_offsets::text AS "reminderOffsets",
+                       status, created_at AS "createdAt", updated_at AS "updatedAt", canceled_at AS "canceledAt"
+                FROM calendar_watches
+                ORDER BY created_at
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadSyncRuns() {
+        return jdbc.queryForList("""
+                SELECT request_id AS "requestId", sync_status AS "syncStatus", mode,
+                       range_from AS "rangeFrom", range_to AS "rangeTo",
+                       created_total AS "createdTotal", updated_total AS "updatedTotal",
+                       skipped_total AS "skippedTotal", failed_total AS "failedTotal",
+                       actor_user_id AS "actorUserId", activity_mode AS "activityMode",
+                       items::text AS "items", synced_events::text AS "syncedEvents",
+                       created_at AS "createdAt"
+                FROM calendar_activity_sync_runs
+                ORDER BY created_at
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadAudits() {
+        // app_audit_logs 没有日程归属列，归属只在 params_summary / target_id 里，故 params_summary 一并读回。
+        return jdbc.queryForList("""
+                SELECT action, actor_user_id AS "actorUserId", target_type AS "targetType",
+                       target_id AS "targetId", params_summary::text AS "paramsSummary",
+                       result, created_at AS "createdAt"
+                FROM app_audit_logs
+                WHERE target_type LIKE 'CALENDAR%'
+                ORDER BY created_at
+                """);
+    }
+
+    @Override
+    public List<Map<String, Object>> loadIdempotencyRecords() {
+        return jdbc.queryForList("""
+                SELECT actor_user_id AS "actorUserId", scope, idempotency_key AS "idempotencyKey",
+                       request_fingerprint AS "fingerprint", response_code AS "responseCode",
+                       response_body::text AS "responseBody", created_at AS "createdAt"
+                FROM app_idempotency_records
+                WHERE scope LIKE 'calendar.%'
+                ORDER BY created_at
+                """);
     }
 
     private void persistSnapshot(HttpServletRequest request, String actorUserId, Map<String, Object> snapshot) {
@@ -192,12 +266,24 @@ public class CalendarPostgresPersistence implements CalendarPersistence {
         }
     }
 
-    private void insertAudit(HttpServletRequest request, String actorUserId, String actorRole, String targetType, String targetId, String action, String riskLevel, String beforeStatus, String afterStatus, String reason) {
+    private void insertAudit(HttpServletRequest request, String actorUserId, String actorRole, String targetType, String targetId, String action, String riskLevel, String beforeStatus, String afterStatus, String reason, Map<String, Object> snapshot) {
+        // params_summary 必须带上 auditId 与 eventId：app_audit_logs 没有事件归属列，
+        // 不回写这两个值，重启后审计 ID 会从 1 重数、审计归属事件永久丢失。
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("action", action);
+        Object auditId = snapshot.get("auditId");
+        if (auditId != null) {
+            params.put("auditId", auditId);
+        }
+        Object eventId = snapshot.get("eventId");
+        if (eventId != null) {
+            params.put("eventId", eventId);
+        }
         jdbc.update("""
                 INSERT INTO app_audit_logs(id, request_id, actor_user_id, actor_role, actor_permissions, source_ip, target_type, target_id, action, risk_level, reason, params_summary, before_state, after_state, result, failure_reason, created_at)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), 'SUCCESS', NULL, now())
                 """, UUID.randomUUID(), requestId(request), actorUserId, actorRole == null ? "USER" : actorRole, json(List.of()), sourceIp(request),
-                targetType, targetId, action, riskLevel, reason, json(Map.of("action", action)), json(stateRow(beforeStatus)), json(stateRow(afterStatus)));
+                targetType, targetId, action, riskLevel, reason, json(params), json(stateRow(beforeStatus)), json(stateRow(afterStatus)));
     }
 
     private void insertIdempotency(String actorUserId, String scope, String idempotencyKey, String fingerprint, int responseCode, Map<String, Object> responseBody) {

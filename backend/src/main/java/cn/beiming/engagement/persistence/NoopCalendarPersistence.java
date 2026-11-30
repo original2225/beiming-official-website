@@ -2,6 +2,7 @@ package cn.beiming.engagement.persistence;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.List;
 import java.util.Map;
 
 public class NoopCalendarPersistence implements CalendarPersistence {
@@ -20,5 +21,30 @@ public class NoopCalendarPersistence implements CalendarPersistence {
     @Override
     public Map<String, Object> counts() {
         return Map.of("storageMode", "IN_MEMORY");
+    }
+
+    @Override
+    public List<Map<String, Object>> loadEvents() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadWatches() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadSyncRuns() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadAudits() {
+        return List.of();
+    }
+
+    @Override
+    public List<Map<String, Object>> loadIdempotencyRecords() {
+        return List.of();
     }
 }

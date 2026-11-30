@@ -50,8 +50,8 @@ import java.util.function.Supplier;
 class CalendarEvidenceConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    CalendarFlowEvidenceRecorder calendarFlowEvidenceRecorder(CalendarPersistence persistence) {
-        return new PersistentCalendarFlowEvidenceRecorder(persistence);
+    CalendarFlowEvidenceRecorder calendarFlowEvidenceRecorder(CalendarPersistence persistence, CalendarStore store) {
+        return new PersistentCalendarFlowEvidenceRecorder(persistence, store);
     }
 }
 
@@ -299,7 +299,7 @@ class CalendarController {
         data.put("event", event.adminView());
         data.put("watchesTotal", event.watchCount);
         data.put("dependencySummary", Map.of("activity", "TEST_STUB", "notification", "SKIPPED", "changelog", "NOT_CONNECTED"));
-        data.put("recentAudits", store.audits.stream().filter(audit -> audit.eventId.equals(event.eventId)).map(audit -> audit.view(event.sourceType)).toList());
+        data.put("recentAudits", store.audits.stream().filter(audit -> eventsFilterMatch(audit, event.eventId)).map(audit -> audit.view(event.sourceType)).toList());
         return ok(request, data);
     }
 
@@ -545,7 +545,7 @@ class CalendarController {
                 .filter(audit -> action == null || audit.action.equals(action))
                 .filter(audit -> targetType == null || audit.targetType().equals(targetType))
                 .filter(audit -> targetId == null || audit.targetId.equals(targetId))
-                .filter(audit -> eventId == null || audit.eventId.equals(eventId))
+                .filter(audit -> eventId == null || eventsFilterMatch(audit, eventId))
                 .filter(audit -> sourceType == null || store.sourceTypeFor(audit.eventId).equals(sourceType))
                 .filter(audit -> result == null || audit.result.equals(result))
                 .filter(audit -> inAuditRange(audit, fromInstant, toInstant))
@@ -608,9 +608,9 @@ class CalendarController {
             if (key.length() < 8 || key.length() > 80) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, 40001, "invalid idempotencyKey");
             }
-            String storageKey = actor.userId + ":" + request.getMethod() + ":" + request.getRequestURI() + ":" + key;
             String scope = Objects.toString(request.getAttribute("calendar.scope"), null);
             String fingerprint = request.getAttribute("calendar.fingerprint").toString();
+            String storageKey = CalendarStore.memoryKey(actor.userId, scope, key);
             Map<String, Object> replay;
             try {
                 replay = persistence.replay(actor.userId, scope, key, fingerprint);
@@ -634,6 +634,10 @@ class CalendarController {
             return response;
         }
         return operation.get();
+    }
+
+    private static boolean eventsFilterMatch(CalendarAuditRecord audit, String eventId) {
+        return audit.eventId != null && audit.eventId.equals(eventId);
     }
 
     private String scopeFor(HttpServletRequest request) {
@@ -916,9 +920,24 @@ class CalendarStore {
     final ObjectMapper objectMapper = new ObjectMapper();
     final AtomicInteger eventSeq = new AtomicInteger();
     final AtomicInteger watchSeq = new AtomicInteger();
+    /**
+     * 审计 ID 独立序号：原来是 {@code "caud-" + (audits.size() + 1)}，按下标算。
+     * 回读后列表长度与库里行数不一致就必然重号，必须换成全局单调序号。
+     */
+    final AtomicInteger auditSeq = new AtomicInteger();
     String lastActivitySyncAt;
+    private final CalendarPersistence persistence;
+
+    CalendarStore(CalendarPersistence persistence) {
+        this.persistence = persistence;
+    }
 
     @PostConstruct
+    void postConstruct() {
+        seed();
+        hydrate();
+    }
+
     void seed() {
         CalendarEventRecord seed = new CalendarEventRecord("cal-seed-public", "MANUAL", null, "北冥公开日程", "公开日程摘要", "MAINTENANCE");
         seed.status = "PUBLISHED";
@@ -928,6 +947,296 @@ class CalendarStore {
         seed.startAt = "2026-06-01T12:00:00Z";
         seed.endAt = "2026-06-01T14:00:00Z";
         events.put(seed.eventId, seed);
+    }
+
+    /**
+     * 从库覆盖式回读日程、关注、审计与幂等记录到内存，并推进各自主键序号。
+     *
+     * <p>覆盖式而非合并：库里有行就以库为准整体替换，否则已 ARCHIVED / DELETED 的日程会在重启后复活。
+     * 读回为空（内存模式或空库）时保留原内存状态，种子日程因此只在全新库首次启动时存在。
+     */
+    synchronized void hydrate() {
+        List<Map<String, Object>> storedEvents = persistence.loadEvents();
+        if (storedEvents != null && !storedEvents.isEmpty()) {
+            Map<String, CalendarEventRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedEvents) {
+                CalendarEventRecord event = eventFromRow(row);
+                if (event != null) loaded.put(event.eventId, event);
+            }
+            if (!loaded.isEmpty()) {
+                events.clear();
+                events.putAll(loaded);
+            }
+        }
+
+        List<Map<String, Object>> storedWatches = persistence.loadWatches();
+        if (storedWatches != null && !storedWatches.isEmpty()) {
+            Map<String, CalendarWatchRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedWatches) {
+                CalendarWatchRecord watch = watchFromRow(row);
+                if (watch != null) loaded.put(watch.watchId, watch);
+            }
+            if (!loaded.isEmpty()) {
+                watches.clear();
+                watches.putAll(loaded);
+            }
+        }
+
+        // 同步流水是审计性的，不在内存里建集合；只把最近的同步时间还原回来。
+        List<Map<String, Object>> storedSyncRuns = persistence.loadSyncRuns();
+        if (storedSyncRuns != null && !storedSyncRuns.isEmpty()) {
+            String latest = null;
+            for (Map<String, Object> row : storedSyncRuns) {
+                String at = isoTime(row.get("createdAt"), null);
+                if (at != null && (latest == null || at.compareTo(latest) > 0)) {
+                    latest = at;
+                }
+            }
+            if (latest != null) {
+                lastActivitySyncAt = latest;
+            }
+        }
+
+        // 审计：GET /admin/audit-logs 与 ops summary 直接读这个内存列表，不回读重启后就是空的。
+        List<Map<String, Object>> storedAudits = persistence.loadAudits();
+        if (storedAudits != null && !storedAudits.isEmpty()) {
+            List<CalendarAuditRecord> loaded = new ArrayList<>();
+            for (Map<String, Object> row : storedAudits) {
+                CalendarAuditRecord audit = auditFromRow(row);
+                if (audit != null) loaded.add(audit);
+            }
+            if (!loaded.isEmpty()) {
+                audits.clear();
+                audits.addAll(loaded);
+                // app_audit_logs 没有事件归属列，归属只写在 params_summary 或 target_id 里；
+                // WATCHED / UNWATCHED 的 target_id 存的是 watchId，必须反查回事件。
+                for (CalendarAuditRecord audit : audits) {
+                    if (audit.eventId != null || audit.targetId == null) continue;
+                    String owner = eventIdOf(audit.targetId);
+                    if (owner != null) audit.eventId = owner;
+                }
+            }
+        }
+
+        List<Map<String, Object>> storedIdempotency = persistence.loadIdempotencyRecords();
+        if (storedIdempotency != null && !storedIdempotency.isEmpty()) {
+            Map<String, CalendarIdempotencyRecord> loaded = new LinkedHashMap<>();
+            for (Map<String, Object> row : storedIdempotency) {
+                String actorUserId = text(row, "actorUserId", null);
+                String scope = text(row, "scope", null);
+                String key = text(row, "idempotencyKey", null);
+                if (actorUserId == null || scope == null || key == null) continue;
+                CalendarIdempotencyRecord record = idempotencyFromRow(row);
+                if (record != null) loaded.put(memoryKey(actorUserId, scope, key), record);
+            }
+            if (!loaded.isEmpty()) {
+                idempotency.clear();
+                idempotency.putAll(loaded);
+            }
+        }
+
+        advanceSeqs();
+    }
+
+    /**
+     * 内存幂等键口径：只用库里的三列 {@code (actor_user_id, scope, idempotency_key)}。
+     *
+     * <p>含 METHOD / URI / 按下标序号拼出来的键，在回读后永远与写路径算出的键不相等。
+     */
+    static String memoryKey(String actorUserId, String scope, String idempotencyKey) {
+        return actorUserId + ":" + scope + ":" + idempotencyKey;
+    }
+
+    /**
+     * 把业务序号与审计序号抬到已读回记录的最大号之上。
+     *
+     * <p>不推进的话重启后新建的 {@code cal-1} 会撞库里已有的同号主键。
+     */
+    private void advanceSeqs() {
+        int maxEvent = eventSeq.get();
+        for (String id : events.keySet()) maxEvent = Math.max(maxEvent, numericSuffix(id));
+        eventSeq.set(maxEvent);
+
+        int maxWatch = watchSeq.get();
+        for (String id : watches.keySet()) maxWatch = Math.max(maxWatch, numericSuffix(id));
+        watchSeq.set(maxWatch);
+
+        int maxAudit = auditSeq.get();
+        for (CalendarAuditRecord audit : audits) maxAudit = Math.max(maxAudit, numericSuffix(audit.auditId));
+        auditSeq.set(maxAudit);
+    }
+
+    /** 审计归属反查：target_id 可能是事件 ID，也可能是 watchId（关注/取消关注）。 */
+    private String eventIdOf(String targetId) {
+        if (events.containsKey(targetId)) return targetId;
+        CalendarWatchRecord watch = watches.get(targetId);
+        if (watch != null) return watch.eventId;
+        return null;
+    }
+
+    private int numericSuffix(String id) {
+        if (id == null) return Integer.MIN_VALUE;
+        int dash = id.lastIndexOf('-');
+        if (dash < 0 || dash == id.length() - 1) return Integer.MIN_VALUE;
+        try {
+            return Integer.parseInt(id.substring(dash + 1));
+        } catch (NumberFormatException exception) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    // ---- 行 → 记录 ----
+
+    private CalendarEventRecord eventFromRow(Map<String, Object> row) {
+        String eventId = text(row, "eventId", null);
+        if (eventId == null) return null;
+        String sourceType = text(row, "sourceType", "MANUAL");
+        CalendarEventRecord event = new CalendarEventRecord(eventId, sourceType,
+                text(row, "sourceId", null), text(row, "title", ""), text(row, "summary", ""),
+                text(row, "type", "MAINTENANCE"));
+        event.sourceVersion = text(row, "sourceVersion", null);
+        event.description = text(row, "description", event.description);
+        event.status = text(row, "status", event.status);
+        event.visibility = text(row, "visibility", event.visibility);
+        event.timezone = text(row, "timezone", event.timezone);
+        event.allDay = boolValue(row.get("allDay"), event.allDay);
+        event.location = text(row, "location", null);
+        event.relatedUrl = text(row, "relatedUrl", null);
+        event.priority = intValue(row.get("priority"), event.priority);
+        event.watchCount = intValue(row.get("watchCount"), 0);
+        event.createdBy = text(row, "createdBy", event.createdBy);
+        event.updatedBy = text(row, "updatedBy", event.updatedBy);
+        event.reviewedBy = text(row, "reviewedBy", null);
+        event.sourceSnapshotStale = boolValue(row.get("sourceSnapshotStale"), false);
+        event.reminderFailure = jsonMap(row.get("reminderFailure"));
+        event.startAt = isoTime(row.get("startAt"), event.startAt);
+        event.endAt = isoTime(row.get("endAt"), event.endAt);
+        event.submittedAt = isoTime(row.get("submittedAt"), null);
+        event.reviewedAt = isoTime(row.get("reviewedAt"), null);
+        event.publishedAt = isoTime(row.get("publishedAt"), null);
+        event.offlineAt = isoTime(row.get("offlineAt"), null);
+        event.archivedAt = isoTime(row.get("archivedAt"), null);
+        event.deletedAt = isoTime(row.get("deletedAt"), null);
+        event.lastSyncedAt = isoTime(row.get("lastSyncedAt"), null);
+        event.createdAt = isoTime(row.get("createdAt"), event.createdAt);
+        event.updatedAt = isoTime(row.get("updatedAt"), event.updatedAt);
+        return event;
+    }
+
+    private CalendarWatchRecord watchFromRow(Map<String, Object> row) {
+        String watchId = text(row, "watchId", null);
+        String eventId = text(row, "eventId", null);
+        String userId = text(row, "userId", null);
+        if (watchId == null || eventId == null || userId == null) return null;
+        return new CalendarWatchRecord(watchId, eventId, userId,
+                text(row, "displayNameSnapshot", userId),
+                boolValue(row.get("reminderEnabled"), true),
+                intList(row.get("reminderOffsets")),
+                text(row, "status", "ACTIVE"),
+                isoTime(row.get("createdAt"), null),
+                isoTime(row.get("updatedAt"), null),
+                isoTime(row.get("canceledAt"), null));
+    }
+
+    private CalendarAuditRecord auditFromRow(Map<String, Object> row) {
+        String action = text(row, "action", null);
+        if (action == null) return null;
+        Map<String, Object> params = jsonMap(row.get("paramsSummary"));
+        String auditId = params == null ? null : Objects.toString(params.get("auditId"), null);
+        if (auditId == null) {
+            // 老数据没带 auditId：退化成按序号补一个，至少不重号（advanceSeqs 会把它推进）。
+            auditId = "caud-" + auditSeq.incrementAndGet();
+        }
+        String eventId = params == null ? null : Objects.toString(params.get("eventId"), null);
+        if (eventId == null) {
+            eventId = text(row, "eventId", null);
+        }
+        if (eventId == null) {
+            eventId = text(row, "targetId", null);
+        }
+        return new CalendarAuditRecord(auditId, action, eventId,
+                text(row, "targetId", null),
+                text(row, "actorUserId", null),
+                text(row, "result", "SUCCESS"),
+                isoTime(row.get("createdAt"), null));
+    }
+
+    private CalendarIdempotencyRecord idempotencyFromRow(Map<String, Object> row) {
+        String responseBody = text(row, "responseBody", null);
+        if (responseBody == null) return null;
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> envelope = objectMapper.readValue(responseBody, Map.class);
+            Object data = envelope.get("data");
+            int responseCode = intValue(row.get("responseCode"), 200);
+            HttpStatus status;
+            try {
+                status = HttpStatus.valueOf(responseCode);
+            } catch (Exception exception) {
+                status = HttpStatus.OK;
+            }
+            return new CalendarIdempotencyRecord(text(row, "fingerprint", null), status, data);
+        } catch (Exception exception) {
+            return null;
+        }
+    }
+
+    /**
+     * 时间列回读口径：一律转成 {@link Instant#toString()} 的 ISO-8601。
+     *
+     * <p>库里是 {@code timestamp with time zone}，JDBC 取回是 {@link java.sql.Timestamp}，
+     * 直接 {@code toString()} 得到 {@code "2026-06-01 20:00:00.0"}；后续 {@code Instant.parse}
+     * 会在下标 10 处抛 {@code DateTimeParseException}，表现为「日程读回后 PATCH 一下就是 500/54800」。
+     */
+    private String isoTime(Object value, String fallback) {
+        if (value == null) return fallback;
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant().toString();
+        if (value instanceof java.time.OffsetDateTime offsetDateTime) return offsetDateTime.toInstant().toString();
+        if (value instanceof java.time.ZonedDateTime zonedDateTime) return zonedDateTime.toInstant().toString();
+        if (value instanceof java.time.LocalDateTime localDateTime) {
+            return localDateTime.atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toString();
+        }
+        String raw = value.toString();
+        return raw.isBlank() || "null".equals(raw) ? fallback : raw;
+    }
+
+    private Integer intValue(Object value, Integer fallback) {
+        if (value instanceof Number number) return number.intValue();
+        if (value == null) return fallback;
+        try {
+            return Integer.parseInt(value.toString());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
+    }
+
+    private boolean boolValue(Object value, boolean fallback) {
+        if (value instanceof Boolean bool) return bool;
+        if (value == null) return fallback;
+        return Boolean.parseBoolean(value.toString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> jsonMap(Object value) {
+        String raw = Objects.toString(value, null);
+        if (raw == null || raw.isBlank() || "null".equals(raw)) return null;
+        try {
+            return objectMapper.readValue(raw, Map.class);
+        } catch (Exception exception) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Integer> intList(Object value) {
+        String raw = Objects.toString(value, null);
+        if (raw == null || raw.isBlank() || "null".equals(raw)) return null;
+        try {
+            List<Object> parsed = objectMapper.readValue(raw, List.class);
+            return parsed.stream().map(item -> Integer.parseInt(item.toString())).toList();
+        } catch (Exception exception) {
+            return null;
+        }
     }
 
     Optional<CalendarEventRecord> findEvent(String eventId) {
@@ -1058,7 +1367,25 @@ class CalendarStore {
     }
 
     void audit(String action, String eventId, String targetId, String actorUserId, String result) {
-        audits.add(new CalendarAuditRecord("caud-" + (audits.size() + 1), action, eventId, targetId, actorUserId, result));
+        CalendarAuditRecord record = new CalendarAuditRecord("caud-" + auditSeq.incrementAndGet(),
+                action, eventId, targetId, actorUserId, result);
+        audits.add(record);
+        // 同一请求线程内交给 evidence recorder，用于把 auditId / eventId 写进 params_summary。
+        // 用 ThreadLocal 而不是普通字段：请求之间并发时字段会互相串。
+        pendingAudit.set(record);
+    }
+
+    /**
+     * 刚落库的那条审计：由 evidence recorder 在同一个请求里取走，把 auditId / eventId 写进
+     * {@code app_audit_logs.params_summary}。不带上就永远读不回 {@code caud-<n>}，
+     * 重启后 auditSeq 会从 0 重新数，且审计归属事件丢失。
+     */
+    private final ThreadLocal<CalendarAuditRecord> pendingAudit = new ThreadLocal<>();
+
+    CalendarAuditRecord takePendingAudit() {
+        CalendarAuditRecord record = pendingAudit.get();
+        pendingAudit.remove();
+        return record;
     }
 
     String sourceTypeFor(String eventId) {
@@ -1152,7 +1479,7 @@ class CalendarEventRecord {
     String lastSyncedAt;
     boolean sourceSnapshotStale;
     Map<String, Object> reminderFailure;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
 
     CalendarEventRecord(String eventId, String sourceType, String sourceId, String title, String summary, String type) {
@@ -1252,7 +1579,7 @@ class CalendarWatchRecord {
     boolean reminderEnabled = true;
     List<Integer> reminderOffsets = List.of(60);
     String status = "ACTIVE";
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
     String updatedAt = createdAt;
     String canceledAt;
 
@@ -1267,6 +1594,29 @@ class CalendarWatchRecord {
         if (body.get("reminderOffsets") instanceof List<?> list) {
             this.reminderOffsets = list.stream().map(value -> Integer.parseInt(value.toString())).toList();
         }
+    }
+
+    /** 回读专用：直接给定库里读回的各列，不经过 Actor / body。 */
+    CalendarWatchRecord(String watchId, String eventId, String userId, String displayName,
+                        boolean reminderEnabled, List<Integer> reminderOffsets, String status,
+                        String createdAt, String updatedAt, String canceledAt) {
+        this.watchId = watchId;
+        this.eventId = eventId;
+        this.userId = userId;
+        this.displayName = displayName;
+        this.reminderEnabled = reminderEnabled;
+        if (reminderOffsets != null && !reminderOffsets.isEmpty()) {
+            this.reminderOffsets = reminderOffsets;
+        }
+        this.status = status == null ? "ACTIVE" : status;
+        if (createdAt != null) {
+            this.createdAt = createdAt;
+            this.updatedAt = createdAt;
+        }
+        if (updatedAt != null) {
+            this.updatedAt = updatedAt;
+        }
+        this.canceledAt = canceledAt;
     }
 
     Map<String, Object> view() {
@@ -1286,13 +1636,13 @@ class CalendarWatchRecord {
 }
 
 class CalendarAuditRecord {
-    final String auditId;
+    String auditId;
     final String action;
-    final String eventId;
+    String eventId;
     final String targetId;
     final String actorUserId;
     final String result;
-    final String createdAt = Instant.now().toString();
+    String createdAt = Instant.now().toString();
 
     CalendarAuditRecord(String auditId, String action, String eventId, String targetId, String actorUserId, String result) {
         this.auditId = auditId;
@@ -1301,6 +1651,15 @@ class CalendarAuditRecord {
         this.targetId = targetId;
         this.actorUserId = actorUserId;
         this.result = result;
+    }
+
+    /** 回读专用：保留库里的真实创建时间，不刷成启动时刻。 */
+    CalendarAuditRecord(String auditId, String action, String eventId, String targetId, String actorUserId, String result,
+                        String createdAt) {
+        this(auditId, action, eventId, targetId, actorUserId, result);
+        if (createdAt != null) {
+            this.createdAt = createdAt;
+        }
     }
 
     String targetType() {
@@ -1432,9 +1791,11 @@ class NoopCalendarFlowEvidenceRecorder implements CalendarFlowEvidenceRecorder {
 
 class PersistentCalendarFlowEvidenceRecorder implements CalendarFlowEvidenceRecorder {
     private final CalendarPersistence persistence;
+    private final CalendarStore store;
 
-    PersistentCalendarFlowEvidenceRecorder(CalendarPersistence persistence) {
+    PersistentCalendarFlowEvidenceRecorder(CalendarPersistence persistence, CalendarStore store) {
         this.persistence = persistence;
+        this.store = store;
     }
 
     @Override
@@ -1460,6 +1821,16 @@ class PersistentCalendarFlowEvidenceRecorder implements CalendarFlowEvidenceReco
         String fingerprint = Objects.toString(request.getAttribute("calendar.fingerprint"), null);
         String reason = Objects.toString(request.getAttribute("calendar.reason"), null);
         Map<String, Object> snapshot = snapshotFor(action, payload);
+        // 审计 ID 与事件归属要跟着一起落库：app_audit_logs 没有事件归属列，
+        // 不写进 params_summary 就永远读不回来（重启后 caud-<n> 从 1 重数、审计归属丢失）。
+        CalendarAuditRecord audit = store.takePendingAudit();
+        if (audit != null) {
+            snapshot.put("auditId", audit.auditId);
+            if (audit.eventId != null) {
+                snapshot.put("eventId", audit.eventId);
+            }
+            snapshot.put("auditAction", audit.action);
+        }
         persistence.persistWrite(request, actorUserId, actorRole, scope, action, targetType, targetId(action, payload), "LOW",
                 beforeStatus(payload), afterStatus(payload), reason, idempotencyKey, fingerprint, snapshot, payload, responseCode);
     }
