@@ -1036,6 +1036,11 @@ class CalendarStore {
         }
 
         advanceSeqs();
+
+        // 回读是启动时一次性动作，静默执行会让「读回 0 条」和「压根没调」在日志里长得一样。
+        org.slf4j.LoggerFactory.getLogger("cn.beiming.calendar").info(
+                "calendar hydrated: events={} watches={} audits={} idempotency={} lastActivitySyncAt={}",
+                events.size(), watches.size(), audits.size(), idempotency.size(), lastActivitySyncAt);
     }
 
     /**
