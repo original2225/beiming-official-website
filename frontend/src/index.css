@@ -312,14 +312,35 @@
   z-index: 10;
 }
 
-/* 顶栏横向滚动：11 项在 768–900px 会被挤成一字一行，这里允许滑动而不是折行。
+/* 顶栏横向排版：11 项在 768–900px 会被挤成一字一行，这里默认允许滑动而不是折行。
+   ⚠ 但滑动的代价是 `overflow-x: auto` 会把 `overflow-y` 也算成 auto，
+   72px 高的横条于是把下拉面板整片裁掉 —— 面板 DOM 在、display:block、opacity:1，
+   视觉不可见，elementFromPoint 命中的是正文，用户在浏览器里就是「按钮点不了」
+   （2026-12-02 实测：nav 已有 relative z-40，真正的原因是这条裁剪）。
+   桌面宽度足够、不需要滑，所以默认放开；只有窄屏才恢复滑动，
+   并把面板改成 fixed 全宽浮层，从裁剪容器里逃出来。
    隐藏滚动条本身（不影响滚动），否则浅色纸上一根灰条很难看。 */
 .bm-nav-inner {
-  overflow-x: auto;
+  overflow: visible;
   scrollbar-width: none;
 }
 .bm-nav-inner::-webkit-scrollbar {
   display: none;
+}
+@media (max-width: 1023px) {
+  .bm-nav-inner {
+    overflow-x: auto;
+  }
+  /* 窄屏的下拉面板：fixed 到顶栏下方整宽，不再受 .bm-nav-inner 的 overflow 裁剪。 */
+  .bm-nav-drop {
+    position: fixed !important;
+    top: 72px;
+    left: 12px;
+    right: 12px;
+  }
+  .bm-nav-drop > div {
+    min-width: 0;
+  }
 }
 /* 导航项整块靠右，和左侧「北冥」拉开距离。
    原先只有 flex:1 而没有对齐方式，块被撑满后内容从左端开始排，

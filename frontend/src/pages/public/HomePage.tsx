@@ -263,8 +263,10 @@ function GuidesResourcesBlock() {
           </div>
         </div>
 
-        {/* 资源 */}
-        <div>
+        {/* 资源。id 必须留：未登录首页顶栏有「资源」这个 #resources 锚点，
+            删了它就是一条点了不动的死链（2026-12-02 实测 scrollY 恒为 0）。
+            区块 id 在 ParallaxSection 上，锚点滚到这里会顶到视差层顶部，scroll-mt 留出顶栏高度。 */}
+        <div id="resources" className="scroll-mt-24">
           <div className="mb-6">
             <h2 className="font-display text-2xl text-ochre tracking-widest">资源下载</h2>
             <p className="text-text-muted text-xs mt-1">RESOURCES</p>

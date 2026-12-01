@@ -174,7 +174,13 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
         className={cn(
           // 2026-12-01 花蝉：原来 56px 高、纯色块、右侧一个裸用户名，像后台调试条不像官网。
           // 加高到 72px，背景改成半透明 + 毛玻璃，底部一道极淡的分隔线。
-          'bm-nav bg-ink-900/75 backdrop-blur-xl border-b border-ink/10',
+          //
+          // ⚠ `relative z-40` 不能省：`backdrop-blur-xl` 会让 nav 自己成为层叠上下文，
+          // 而 nav 本身 z-index 是 auto。下拉面板在 nav 内部写着 z-50，也只能跟 nav 一起
+          // 呆在根层叠的 auto 档 —— 正文 <main> 在 DOM 里排在后面，就把面板整片盖住了。
+          // 真实鼠标点「资源 → 资源下载」时命中的是 main，导航根本不触发，表现为「按钮点不了」
+          // （2026-12-02 实测 elementFromPoint 返回 MAIN）。overlay 变体自带 fixed z-50 才没这问题。
+          'bm-nav bg-ink-900/75 backdrop-blur-xl border-b border-ink/10 relative z-40',
           variant === 'overlay' && 'fixed top-0 left-0 right-0 z-50 bm-nav-overlay',
         )}
       >
@@ -245,11 +251,9 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
                     )}
                   </button>
                   <div
-                    className={
-                      openGroup === group.label
-                        ? 'absolute left-0 top-full pt-2 z-50 block'
-                        : 'absolute left-0 top-full pt-2 z-50 hidden'
-                    }
+                    className={`bm-nav-drop absolute left-0 top-full pt-2 z-50 ${
+                      openGroup === group.label ? 'block' : 'hidden'
+                    }`}
                   >
                     <div className="min-w-[9.5rem] panel-ink p-1.5 shadow-lg">
                       {group.items!.map((item) => (
