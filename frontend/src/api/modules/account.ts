@@ -241,6 +241,11 @@ export const getWhitelistResult = (applicationId: string) => get<unknown>(ep.whi
 
 // ── attendance ──
 export const getLeaderboard = () => get<unknown>(ep.attendance.leaderboard())
+/**
+ * @deprecated 2026-12-02 花蝉明确舍弃考勤积分（「玩服务器又不是上班」）。
+ * 用户中心的「考勤」入口已改成「游玩记录」页，前端不再调用这两个接口。
+ * 后端 attendance 模块暂未删除（不属本轮范围），确认后台没有依赖后再一起清。
+ */
 export const getMyAttendanceAccount = () => get<AttendanceAccountView>(ep.attendance.meAccount())
 export const getMyAttendanceLedger = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>(ep.attendance.meLedger(), { params })
 export const getMyContributions = () => get<unknown>(ep.attendance.meContributions())
