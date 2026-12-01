@@ -990,8 +990,20 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
   以及「这份健康快照已经 193 天没更新」的提示。
 - 前端 `vitest` 81/81（新增 5 条）；提交 `6b2d29f` 已推 origin/main。
 
+### 加做：操作日志页（同轮，04:35）
+
+`GET /admin/audit-logs` 同样一直在，前端也没有页面 —— 后台做过什么、失败过什么全看不见。
+
+- `/admin/audit-logs`：26 条审计，成功 25 / 失败 1；按结果、风险、模块三筛选；行内可展开看
+  `requestId`、原因摘要、失败原因。
+- 一次取 `pageSize=100` 前端筛选：几十条量级，这样统计才准；涨到几百条再改服务端。
+- `getAdminAuditLogs` 的返回类型从 `unknown` 定型成 `AdminAuditLogPage`，补 `AdminAuditLogView`
+  （`requestId` / `reasonSummary` / `failureReason` / `targetRoute` 都在里面）。
+- 提交 `3622d28`，前端测试 83/83。
+
 ### 下一步
 
-1. 后端模块健康采集：`admin_module_indexes.health` 现在是 seed，需要定时（或按需）刷新，否则这页长期是历史快照。
-2. 后台还缺 `/admin/audit-logs`（`GET /admin/audit-logs` 已有）、`/admin/settings` 两个页面。
+1. 后端模块健康采集：`admin_module_indexes.health` 现在是 seed，需要定时（或按需）刷新，否则模块状态页长期是历史快照。
+2. 后台还缺 `/admin/settings` 页面（`GET` / `PATCH /admin/settings` 已有）。
 3. 待办里的 `targetRoute` 建议后端改成指向真实可用的前端路由，或至少标注 `routeExists`。
+4. 审计页现在把失败/风险都摊开了，但没有「按时间倒序确认」之外的告警联动——要不要在失败条数 > 0 时给概览页挂一个提醒，值得定。
