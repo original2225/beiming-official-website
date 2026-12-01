@@ -831,3 +831,64 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 ### 布局 A+B+D（已选，未开工）
 
 首屏照 B 给服务器地址与加入入口，往下照 A 收紧到 5 个一级导航，D 提供滚动节奏。属结构性改造（11 个导航、首页 8 个同模板区块、10 个列表页抽泛型），单独一轮做，不和转场混在一起。
+
+> 2026-12-02 补：A（导航 11→5 分组）与 B（首屏地址条）已于 12-01 上午落地，
+> 见 `PublicNav.tsx` 的 `NAV_GROUPS` 与 `HeroSection`。本节「未开工」只对 D（滚动叙事）成立。
+
+## 2026-12-01｜邮箱验证、注册绑邮箱、邀请码持久化、个人档案页重做
+
+### 做到哪（四个提交，均已推送）
+
+| 提交 | 内容 |
+|---|---|
+| `0d522cc` | 邮箱真实验证（SMTP 验证码）：6 位码、10 分钟 TTL、60 秒冷却、5 次上限，**内存 Map 不建表**；`persistContacts` 如实写 `email_verified`，仅邮箱变更时重置验证态；档案页去掉全部清除入口 |
+| `7ea97d1` | 注册表单加 QQ 邮箱 + 验证码：先发码、验证通过才建号，落库即 `email_verified=true`；`login` 输入带 `@` 走邮箱查找；档案页删掉 QQ 号输入 |
+| `1dc554c` | 新建/停用邀请码只写内存 → 补 `persistInvitation` / `persistInvitationDisabled`，重启后仍能读回 |
+| `0b661b6` | 个人档案页重做（昵称自助修改、游玩记录、账号卡、安全入口）；V24 `play_sessions` 表；`PublicNav` 改为 5 组下拉（布局 A 第一轮） |
+
+### 关键决定 / 踩过的坑
+
+- **会话有效期 2 小时 → 7 天**：挂着不动被踢下线，是「头像传不上」的真因之一。改之前很容易误判成上传通道坏了。
+- **`API_BASE_URL` 默认改同源空串**：原来写死 `127.0.0.1:8135`，那是开发机地址，用户浏览器里连不到容器内后端，报「无法连接到本地服务器」。同源时 `buildUrl` 必须返回相对路径 —— `new URL(path, '')` 会直接抛 `Invalid URL`。
+- **已验证状态的文字颜色用 `text-indigo-ink`**：indigo 在深色底对比度只有 1.83:1，写字看不清。
+- **「邀请码只写内存」这类假持久化已经出现第六、第七次**：写接口返回 200 不代表落库，判断标准只有一个 —— 重启后能从库里读回。
+
+### 下一步
+
+游玩记录只完成了表（V24）与档案页展示，查询接口 / 内部上报接口 / 考勤页重写都还没做，见 `docs/api-reference.md` 与考勤页反思卡。
+
+## 2026-12-02｜导航可用性与后台概览修复
+
+### 现象（花蝉报）
+
+首页顶栏几个按钮点不了；后台（/admin）里「资源」等按钮也点不了；右侧栏项目按钮和顶栏功能对不上。
+
+### 根因（真容器 8080 实测，不是看代码猜的）
+
+1. **`.bm-nav-inner { overflow-x: auto }` 把下拉面板整片裁掉。** CSS 规定一轴非 visible 时另一轴会被算成 auto —— 72px 高的导航横条成了裁剪容器。面板 DOM 在、`display:block`、`opacity:1`，但视觉不可见，`elementFromPoint` 命中的是正文 `main`，真实鼠标点永远落不到 Link 上。**只做命中测试和 `dispatchEvent` 都发现不了这一类问题。**
+2. **nav 带 `backdrop-blur` 会自建层叠上下文**，而自身 `z-index: auto`，内部面板写 `z-50` 也压不过 DOM 后面排的 `main`。补 `relative z-40`。
+3. 未登录首页顶栏的「资源」指向 `#resources`，但资源子块从来没有这个 id，点了 `scrollY` 恒为 0 —— 死锚点。
+4. 后台概览把 `GET /admin/metrics/summary` 的 `{ items: [...] }` 当扁平 map 渲染，页面直接打 `[object Object]`；另一处读的 `pendingApprovals / activeUsers / version` 在 `GET /overview` 契约里根本不存在。
+5. 水滴侧栏 11 项是另一套顺序，还漏了顶栏有的「日历」。
+
+### 改动
+
+- `index.css`：桌面 `.bm-nav-inner` 放开 `overflow: visible`；窄屏保留滑动，`.bm-nav-drop` 改 `fixed` 全宽浮层逃出裁剪。
+- `PublicNav.tsx`：nav 补 `relative z-40`；面板加 `bm-nav-drop` 类。
+- `HomePage.tsx`：资源子块补 `id="resources"` + `scroll-mt-24`。
+- `AdminOverviewPage.tsx` + `view-models.ts` + `api/modules/admin.ts`：按 `docs/api-reference.md` 契约重写，一次 `GET /overview` 取数（待办摘要 / 指标卡 / 模块状态）。
+- `WaterDropSidebar.tsx`：菜单按 `入服→社区→内容→资源→我的` 五段平铺，补「日历」，共 12 项。
+
+### 验收（真实容器，重建 frontend 镜像后）
+
+- 后台页悬停「资源」→ `elementFromPoint` 命中 `A「资源下载」`→ 真实鼠标点击跳 `/resources`。
+- 未登录首页点「资源」→ `scrollY 1778`、`#resources` 落在视口 96px。
+- `/admin` 概览无 `[object Object]`：待办 26 / 严重 1 / 高 8，指标卡与模块状态正常。
+- 侧栏展开顺序：服务器状态 / 新手指南 / 社区板块 / 成员名录 / 公告 / 更新日志 / 活动 / 日历 / 资源下载 / 素材库 / 通知 / 个人档案。
+- 前端 `vitest` 76/76；提交 `a47e9fd`、`7f9ca7a`、`8538093` 已推送 origin/main。
+
+### 下一步
+
+1. 游玩记录链路：`GET /profile/me/play-sessions`（分页）+ 内部上报接口（机器级密钥）+ `AttendancePage.tsx` 重写。
+2. 「无档案账号」契约测试还欠一条（11-30 夜那轮欠下的）。
+3. 找回密码 SMTP 需要真实发信邮箱 + 授权码，放进 `compose.local.env`，不进仓库。
