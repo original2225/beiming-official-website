@@ -5,6 +5,7 @@
 
 import { get, post, put, patch } from '../client'
 import type {
+  AdminAuditLogPage,
   AdminContentPage,
   AdminModuleDetailView,
   AdminModuleListResponse,
@@ -26,7 +27,8 @@ export const getAdminTodos = (params?: Record<string, string | number | boolean 
 export const getAdminTodo = (todoId: string) =>
   get<AdminTodoView>(`/api/v1/admin/todos/${encodeURIComponent(todoId)}`)
 export const getAdminMetrics = () => get<MetricsSummaryView>('/api/v1/admin/metrics/summary')
-export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/admin/audit-logs', { params })
+export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<AdminAuditLogPage>('/api/v1/admin/audit-logs', { params })
 export const getAdminSettings = () => get<unknown>('/api/v1/admin/settings')
 export const updateAdminSettings = (body: unknown) => patch<unknown>('/api/v1/admin/settings', body)
 

@@ -162,6 +162,29 @@ export interface AdminModuleDetailView extends AdminModuleSummary {
   updatedAt?: string
 }
 
+/** `GET /admin/audit-logs` 的单条审计。`result` 是 SUCCESS / FAILED，`riskLevel` 是 LOW…CRITICAL。 */
+export interface AdminAuditLogView {
+  id: string
+  sourceModule?: string
+  sourceAuditId?: string
+  requestId?: string
+  actorUserId?: string
+  actorDisplayName?: string
+  actorRole?: string
+  targetType?: string
+  targetId?: string
+  action?: string
+  riskLevel?: string
+  result?: string
+  reasonSummary?: string
+  failureReason?: string | null
+  targetRoute?: string
+  indexedAt?: string
+  createdAt?: string
+}
+
+export type AdminAuditLogPage = PageResult<AdminAuditLogView>
+
 /** `GET /admin/modules` 只返回 `{ items }`，没有 page/total —— 别当成分页接口补空字段。 */
 export interface AdminModuleListResponse {
   items: AdminModuleSummary[]
