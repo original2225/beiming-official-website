@@ -892,3 +892,60 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 1. 游玩记录链路：`GET /profile/me/play-sessions`（分页）+ 内部上报接口（机器级密钥）+ `AttendancePage.tsx` 重写。
 2. 「无档案账号」契约测试还欠一条（11-30 夜那轮欠下的）。
 3. 找回密码 SMTP 需要真实发信邮箱 + 授权码，放进 `compose.local.env`，不进仓库。
+
+---
+
+## 2026-12-02 游玩记录链路（后端 + 前端一次做完）
+
+### 花蝉这轮定的口径
+
+「考勤的部分舍弃的，玩服务器又不是上班。统计插件之后装，先不管，继续开工」→
+考勤积分/排名废弃，页面改成游玩记录；**统计插件（Plan / PlayerAnalytics）不装**，官网自己开上报入口，
+游戏服插件之后写。
+
+### 后端
+
+- `POST /api/v1/profile/internal/play-sessions/events`（插件专用，不挂公网）
+  - 头 `X-Beiming-Node-Key` 必须等于 `beiming.internal.play-session-key`（容器里由 `compose.local.env`
+    的 `BEIMING_PLAY_SESSION_KEY` 注入）；未配置就全拒（`401/41007`），**没有默认口令**。
+  - `JOIN`：同账号同服已有 `left_at IS NULL` → `202 applied=false`，不新增（部分唯一索引兜底）。
+  - `LEAVE`：只补最新一条未结束记录的 `left_at` 与 `duration_seconds`。
+  - 未绑定账号的玩家 → `202 applied=false`，不写库、**不返 404**（让插件重试没有意义，只会刷告警）。
+- `core/MinecraftBindingLookup` 契约定在 core、`auth/AuthMinecraftBindingLookup` 实现：profile 不直接读
+  `auth_minecraft_bindings`（分层规则），玩家名大小写不敏感。
+- 查询接口的分页钳制从 Postgres 实现挪进 controller —— 12-01 只在 Postgres 里 clamp，Noop 实现回 `page=0`，
+  契约测试当场红。
+- **修了一个会差 8 小时的时间 bug**：原来 `rs.getObject("joined_at").toString()` 给的是无时区墙钟时间
+  （UTC 值当本地时间），前端 `new Date()` 按浏览器时区解析就偏 8 小时。改成
+  `getTimestamp(...).toInstant().toString()`（带 `Z`）。
+
+### 测试
+
+- `PROF-PLAY-001`（契约）：未登录 `401/41000`、分页越界钳制、密钥缺失/错误 `401/41007`、
+  字段/事件名/时间格式错 `400/40001`、正常上报 `202 applied=false`。
+- `PlaySessionIngestDatabaseFlowIntegrationTest`（Testcontainers 真 PG）：首次 JOIN 落行 → 重复 JOIN 不新增 →
+  LEAVE 得 3600 秒 → 重复 LEAVE `applied=false` → 未绑定玩家不落行 → 未登录查询 401 →
+  reader 汇总与时间格式（以 `Z` 结尾）。
+- 路由守卫 `BusinessCoreApiContractTest` 187 → 188，`contains` 清单同步补新路由。
+
+### 前端
+
+- `AttendancePage.tsx` 重写：在线状态卡（绿点 / 当前不在线）+ 累计游玩 / 场次 / 最近一次 +
+  按天分组（`今天 / 昨天 / M 月 D 日`，组内合计，在线中不给时长）+ 加载更多。
+- 用户中心入口「考勤」→「游玩记录」，图标 `CalendarCheck` → `Gamepad2`。
+- `getMyAttendanceAccount` / `getMyRanking` 标 `@deprecated`；后端 attendance 模块**没删**（不属本轮范围）。
+
+### 验收（真容器 8080 + 真库）
+
+- 错密钥 → `401 {"code":41007}`。
+- 造三条：12-01 18:00–21:30（12600s）、22:00–23:10（4200s）、12-02 00:10 JOIN 未结束（UTC 存库，页面按本地时区显示）。
+- 页面：`正在 北冥生存一区 玩，00:10 进的服` / `累计游玩 4 小时 40 分` / `场次 3` / `最近一次 今天`；
+  昨天组 `共 4 小时 40 分`，两条分别 1 小时 10 分、3 小时 30 分，在线那条显示「在线中」。
+- 提交 `79c3240`（后端）、`95843df`（前端），已推 origin/main。
+
+### 下一步
+
+1. 写游戏服插件（Paper/Bukkit）：监听 `PlayerJoinEvent` / `PlayerQuitEvent` 调上报接口，密钥走服务器配置。
+2. 「无档案账号」契约测试仍欠一条（11-30 夜那轮欠下的）。
+3. 找回密码 SMTP：需要真实发信 QQ 邮箱 + 授权码。
+4. 布局 D（滚动叙事）、首页 8 个同模板区块抽泛型 —— 单开一轮。
