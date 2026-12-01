@@ -3,8 +3,8 @@
  * 供 api/client.ts 和需要直连排障的调试页引用
  */
 
-/** 默认网关地址，本地联调走这里，可通过 VITE_API_BASE_URL 覆盖 */
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8135'
+/** 默认同源（前端容器把 /api 反代到后端）；本地直连后端时用 VITE_API_BASE_URL 覆盖 */
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
 /** 请求默认超时 ms */
 export const API_TIMEOUT = 15000

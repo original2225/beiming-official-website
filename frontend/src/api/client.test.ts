@@ -10,8 +10,8 @@ describe('api client', () => {
   })
 
   it('uses the unified backend entrypoint by default', () => {
-    expect(API_BASE_URL).toBe('http://127.0.0.1:8135')
-    expect(buildUrl('/api/v1/auth/me')).toBe('http://127.0.0.1:8135/api/v1/auth/me')
+    expect(API_BASE_URL).toBe('')
+    expect(buildUrl('/api/v1/auth/me')).toBe('/api/v1/auth/me')
   })
 
   it('throws an ApiError when the backend returns a business error', async () => {
@@ -42,7 +42,7 @@ describe('api client', () => {
     await request('/api/v1/auth/me')
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:8135/api/v1/auth/me',
+      '/api/v1/auth/me',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer token-123' }),
       }),

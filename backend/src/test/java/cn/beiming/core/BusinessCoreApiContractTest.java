@@ -206,7 +206,7 @@ class BusinessCoreApiContractTest {
 
         // 177 → 182：用户信息模块新增 5 条（auth 联系方式 2 条、profile 头像 3 条）。
         // 182 → 184：邮箱真实验证新增 2 条（POST /auth/me/email/code、POST /auth/me/email/verify）。
-        assertThat(apiRouteMappings).isEqualTo(184);
+        assertThat(apiRouteMappings).isEqualTo(185);
         assertThat(apiRoutes).contains(
                 "/api/v1/auth/me",
                 "/api/v1/auth/me/contacts",

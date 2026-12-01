@@ -317,12 +317,17 @@ class AuthContactsContractTest {
         // 注册限流按 IP 计 5 次/10 分钟；同一测试类十几次注册必然打满。
         // 每次注册用一个独立 X-Forwarded-For（clientIp 优先读它）绕开限流桶。
         String fakeIp = "10.7." + (registerSeq / 250) + "." + (registerSeq++ % 250 + 1);
+        // 注册从 2026-12-01 起强制绑邮箱：测试环境没有发信通道，先把码塞进内存表再走正常流程。
+        String email = "1" + Math.abs((long) (username + "|" + displayName).hashCode()) % 1_000_000_000L + "@qq.com";
+        store.seedEmailCodeForTests(email, "123456");
         JsonNode registered = sendResp("POST", "/api/v1/auth/register", null, "req-reg-" + username + "-" + FLOW_ID,
                 Map.of(
                         "invitationCode", "PLAYER-CODE-1",
                         "username", username,
                         "password", "Password12345",
-                        "displayName", displayName
+                        "displayName", displayName,
+                        "email", email,
+                        "emailCode", "123456"
                 ), fakeIp).json();
         assertThat(registered.at("/code").asInt()).as("register " + username).isZero();
 

@@ -175,12 +175,8 @@ abstract class BusinessCoreAuthContractCases {
     @Test
     @DisplayName("AUTH-REG-001 registers by player invitation and writes invitation usage and audit")
     void registerWithPlayerInvitation() throws Exception {
-        JsonNode body = performJson(post("/api/v1/auth/register"), Map.of(
-                "invitationCode", "PLAYER-CODE-1",
-                "username", "new_user",
-                "password", "Password12345",
-                "displayName", "New User"
-        ), 201);
+        JsonNode body = performJson(post("/api/v1/auth/register"),
+                registerBody("PLAYER-CODE-1", "new_user", "New User"), 201);
 
         assertThat(body.at("/data/tokenType").asText()).isEqualTo("Bearer");
         assertThat(body.at("/data/user/status").asText()).isEqualTo("PENDING_PROFILE");
@@ -192,12 +188,8 @@ abstract class BusinessCoreAuthContractCases {
     @Test
     @DisplayName("AUTH-REG-002 registers by admin invitation and writes admin invitation audit")
     void registerWithAdminInvitation() throws Exception {
-        JsonNode body = performJson(post("/api/v1/auth/register"), Map.of(
-                "invitationCode", "ADMIN-CODE-1",
-                "username", "new_admin",
-                "password", "Password12345",
-                "displayName", "New Admin"
-        ), 201);
+        JsonNode body = performJson(post("/api/v1/auth/register"),
+                registerBody("ADMIN-CODE-1", "new_admin", "New Admin"), 201);
 
         assertThat(values(body.at("/data/user/roles"))).containsExactly("ADMIN");
         assertThat(store.auditActions()).contains("AUTH_ADMIN_INVITATION_USED");
@@ -221,19 +213,11 @@ abstract class BusinessCoreAuthContractCases {
     @Test
     @DisplayName("AUTH-REG-007/008 rejects duplicated username and display name without consuming invitation")
     void registerRejectsDuplicateUserFields() throws Exception {
-        performJson(post("/api/v1/auth/register"), Map.of(
-                "invitationCode", "PLAYER-CODE-1",
-                "username", "user",
-                "password", "Password12345",
-                "displayName", "Unique A"
-        ), 409, 43110);
+        performJson(post("/api/v1/auth/register"),
+                registerBody("PLAYER-CODE-1", "user", "Unique A"), 409, 43110);
 
-        performJson(post("/api/v1/auth/register"), Map.of(
-                "invitationCode", "PLAYER-CODE-1",
-                "username", "unique_user",
-                "password", "Password12345",
-                "displayName", "user"
-        ), 409, 43111);
+        performJson(post("/api/v1/auth/register"),
+                registerBody("PLAYER-CODE-1", "unique_user", "user"), 409, 43111);
 
         assertThat(store.invitationUsedCount("PLAYER-CODE-1")).isZero();
     }
@@ -1051,12 +1035,28 @@ abstract class BusinessCoreAuthContractCases {
     }
 
     private Map<String, Object> registerBody(String invitationCode, String username) {
+        return registerBody(invitationCode, username, username);
+    }
+
+    private Map<String, Object> registerBody(String invitationCode, String username, String displayName) {
+        // 注册从 2026-12-01 起强制绑邮箱（花蝉要「注册就绑、以后能用邮箱登录」）。
+        // 测试环境没有发信通道，所以这里先把码塞进内存表，再按正常流程提交。
+        String email = emailFor(username + "|" + displayName);
+        store.seedEmailCodeForTests(email, "123456");
         return new java.util.LinkedHashMap<>(Map.of(
                 "invitationCode", invitationCode,
                 "username", username,
                 "password", "Password12345",
-                "displayName", username
+                "displayName", displayName,
+                "email", email,
+                "emailCode", "123456"
         ));
+    }
+
+    /** 测试用邮箱：由 username 派生，满足 ^[1-9][0-9]{4,11}@qq\.com$ 且互不冲突。 */
+    private String emailFor(String username) {
+        long n = Math.abs((long) username.hashCode()) % 1_000_000_000L;
+        return "1" + n + "@qq.com";
     }
 
     private String bearer(String token) {

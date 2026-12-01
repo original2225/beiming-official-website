@@ -36,7 +36,6 @@ export function ProfilePage() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const [qq, setQq] = useState('')
   const [email, setEmail] = useState('')
   /** 验证码是否已发出（发出后才显示输入框）。 */
   const [codeSent, setCodeSent] = useState(false)
@@ -52,7 +51,6 @@ export function ProfilePage() {
   }, [setUser])
 
   // 只在服务端值变化时回填，不会打断正在输入的内容。
-  useEffect(() => { setQq(user?.qqNumber ?? '') }, [user?.qqNumber])
   useEffect(() => { setEmail(user?.email ?? '') }, [user?.email])
 
   const fail = (e: unknown, fallback: string) => setMsg(e instanceof ApiError ? e.message : fallback)
@@ -92,11 +90,11 @@ export function ProfilePage() {
   }
 
   const handleSaveContacts = async () => {
-    const body: { qqNumber?: string; email?: string; reason?: string } = { reason: '用户更新联系方式' }
-    if (qq.trim()) body.qqNumber = qq.trim()
+    // 花蝉 2026-12-01：不要 QQ 号了，只绑 QQ 邮箱。
+    const body: { email?: string; reason?: string } = { reason: '用户更新联系方式' }
     if (email.trim()) body.email = email.trim()
-    if (!body.qqNumber && !body.email) {
-      setMsg('QQ 号和邮箱至少填一项')
+    if (!body.email) {
+      setMsg('请填邮箱')
       return
     }
     setBusy(true)
@@ -242,20 +240,10 @@ export function ProfilePage() {
       <section className="panel-ink mt-4 p-5">
         <CardTitle>联系方式</CardTitle>
         <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
-          用于找回账号时联系我们。邮箱可以收验证码验证；QQ 号暂不做验证。
+          用于找回账号、登录和接收通知。填 QQ 邮箱，收到验证码并验证后生效。
         </p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <FormField label="QQ 号">
-            <input
-              value={qq}
-              onChange={(e) => setQq(e.target.value)}
-              placeholder="5–12 位数字"
-              inputMode="numeric"
-              className="rounded-md border border-ink/15 bg-transparent px-3 py-2 text-sm
-                text-text-primary placeholder:text-text-muted focus:border-ochre/50 focus:outline-none"
-            />
-          </FormField>
+        <div className="mt-4 grid gap-3">
           <FormField label="QQ 邮箱">
             <div className="flex items-center gap-2">
               <input
@@ -312,9 +300,6 @@ export function ProfilePage() {
           >
             保存
           </button>
-          {user?.qqNumber && (
-            <span className="text-[11px] text-text-muted">当前 QQ：{user.qqNumber}（未验证）</span>
-          )}
           {user?.email && (
             <span className={user.emailVerified ? 'text-[11px] text-indigo-ink' : 'text-[11px] text-text-muted'}>
               当前邮箱：{user.email}（{user.emailVerified ? '已验证' : '未验证'}）

@@ -78,10 +78,19 @@ class RegisterMinecraftBindingPersistenceTest {
     ObjectMapper mapper;
 
     private ResponseEntity<String> postRegister(Map<String, Object> body) {
+        // 注册从 2026-12-01 起强制绑邮箱（花蝉要「注册就绑、以后能用邮箱登录」）。
+        // 测试环境没有发信通道，所以在这里统一把码塞进内存表、把邮箱补进请求体，
+        // 各用例只管自己真正想测的字段。
+        java.util.LinkedHashMap<String, Object> enriched = new java.util.LinkedHashMap<>(body);
+        String username = String.valueOf(body.get("username"));
+        String email = "1" + Math.abs((long) username.hashCode()) % 1_000_000_000L + "@qq.com";
+        store.seedEmailCodeForTests(email, "123456");
+        enriched.put("email", email);
+        enriched.put("emailCode", "123456");
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         return http.postForEntity("/api/v1/auth/register",
-                new HttpEntity<>(body, headers), String.class);
+                new HttpEntity<>(enriched, headers), String.class);
     }
     private ResponseEntity<String> post(String path, Map<String, Object> body) {
         HttpHeaders headers = new HttpHeaders();

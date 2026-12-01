@@ -86,6 +86,12 @@ export const login = async (body: unknown): Promise<LoginResult> => {
   const session = await post<BackendSessionPayload>(ep.auth.login(), body)
   return { token: session.accessToken, user: mapBackendUser(session.user) }
 }
+/**
+ * 注册前发邮箱验证码，不需要登录态。
+ * 花蝉 2026-12-01：注册时就绑 QQ 邮箱，以后可以用邮箱登录。
+ */
+export const sendRegisterEmailCode = (email: string) =>
+  post<unknown>('/api/v1/auth/email/code', { email })
 export const logout = () => post<unknown>(ep.auth.logout())
 export const getMe = async () => mapBackendUser(await get<BackendUserSummary>(ep.auth.me()))
 export const verifySession = () => get<unknown>(ep.auth.sessionVerify())

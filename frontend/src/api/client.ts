@@ -30,13 +30,16 @@ export function setUnauthorizedHandler(fn: () => void) {
 
 /** 构建完整请求 URL */
 export function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>): string {
-  const url = new URL(path, API_BASE_URL)
+  // 同源部署时 API_BASE_URL 是空串，而 new URL(path, '') 会抛 Invalid URL，
+  // 所以用当前页 origin 兜底算查询串，最后仍返回相对路径。
+  const base = API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
+  const url = new URL(path, base)
   if (params) {
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined) url.searchParams.set(k, String(v))
     })
   }
-  return url.toString()
+  return API_BASE_URL ? url.toString() : `${url.pathname}${url.search}`
 }
 
 /** 统一请求，自动解析 ApiResponse，code !== 0 抛出 ApiError */

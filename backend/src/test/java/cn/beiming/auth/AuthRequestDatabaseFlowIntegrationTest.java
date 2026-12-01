@@ -90,11 +90,16 @@ class AuthRequestDatabaseFlowIntegrationTest {
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("X-Request-Id", requestId);
         headers.set("X-Test-Flow-Id", FLOW_ID);
+        // 注册从 2026-12-01 起强制绑邮箱：测试环境没有发信通道，先塞码再走正常流程。
+        String email = "1" + Math.abs((long) username.hashCode()) % 1_000_000_000L + "@qq.com";
+        store.seedEmailCodeForTests(email, "123456");
         Map<String, Object> body = Map.of(
                 "invitationCode", "PLAYER-CODE-1",
                 "username", username,
                 "password", "Password12345",
-                "displayName", "Flow User"
+                "displayName", "Flow User",
+                "email", email,
+                "emailCode", "123456"
         );
 
         ResponseEntity<String> response = http.postForEntity(
@@ -212,12 +217,16 @@ class AuthRequestDatabaseFlowIntegrationTest {
         String firstRequestId = "req-idem-first-" + FLOW_ID;
         String secondRequestId = "req-idem-second-" + FLOW_ID;
         String username = "idem_pg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String email = "1" + Math.abs((long) username.hashCode()) % 1_000_000_000L + "@qq.com";
+        store.seedEmailCodeForTests(email, "123456");
         Map<String, Object> body = Map.of(
                 "invitationCode", "PLAYER-CODE-1",
                 "username", username,
                 "password", "Password12345",
                 "displayName", "Idem User",
-                "idempotencyKey", "idem-" + username
+                "idempotencyKey", "idem-" + username,
+                "email", email,
+                "emailCode", "123456"
         );
 
         JsonNode first = postJson("/api/v1/auth/register", firstRequestId, body, 201);

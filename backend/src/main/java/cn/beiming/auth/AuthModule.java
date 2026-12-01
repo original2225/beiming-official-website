@@ -95,10 +95,21 @@ class AuthController {
         if (minecraftName != null && !minecraftName.isBlank()) {
             minecraftIdentity = null; // 注册不做任何绑定，见上方说明
         }
-        Map<String, Object> payload = store.register(request, invitationCode, username, password, displayName, optionalString(body, "idempotencyKey"), minecraftIdentity);
+        Map<String, Object> payload = store.register(request, invitationCode, username, password, displayName,
+                requiredString(body, "email"), requiredString(body, "emailCode"),
+                optionalString(body, "idempotencyKey"), minecraftIdentity);
         ResponseEntity<Map<String, Object>> response = created(payload);
         evidenceRecorder.recordRegisterSuccess(request, invitationCode, username, payload, response.getStatusCode().value());
         return response;
+    }
+
+    /** 注册前的发码：没有会话也能发，邮箱已被占用会直接拒。 */
+    @PostMapping("/email/code")
+    ResponseEntity<Map<String, Object>> sendRegistrationEmailCode(HttpServletRequest request,
+                                                                  @RequestBody(required = false) Map<String, Object> body) {
+        body = bodyOrEmpty(body);
+        store.sendEmailCodeForRegistration(requiredString(body, "email"));
+        return ok(Map.of("sent", true));
     }
 
     @PostMapping("/login")
@@ -1039,13 +1050,14 @@ class AuthPostgresPersistence implements AuthPersistence {
 
     private void upsertUser(UserAccount user) {
         jdbc.update("""
-                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?)
-                ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name, display_name_normalized = EXCLUDED.display_name_normalized, password_hash = EXCLUDED.password_hash, roles = EXCLUDED.roles, permissions = EXCLUDED.permissions, status = EXCLUDED.status, updated_at = EXCLUDED.updated_at, last_login_at = EXCLUDED.last_login_at
+                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at, email, email_verified)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name, display_name_normalized = EXCLUDED.display_name_normalized, password_hash = EXCLUDED.password_hash, roles = EXCLUDED.roles, permissions = EXCLUDED.permissions, status = EXCLUDED.status, updated_at = EXCLUDED.updated_at, last_login_at = EXCLUDED.last_login_at, email = EXCLUDED.email, email_verified = EXCLUDED.email_verified
                 """,
                 UUID.randomUUID(), user.id, user.username, normalize(user.username), user.displayName, normalize(user.displayName),
                 user.passwordHash, json(new ArrayList<>(user.roles)), json(new ArrayList<>(user.permissions)), user.status,
-                timestamp(user.createdAt), timestamp(user.updatedAt), timestamp(user.lastLoginAt));
+                timestamp(user.createdAt), timestamp(user.updatedAt), timestamp(user.lastLoginAt),
+                user.email, user.emailVerified);
     }
 
     private void upsertInvitation(InvitationRecord invitation) {
@@ -1154,6 +1166,18 @@ class AuthStore implements AuthSessionResolver {
     private final cn.beiming.notification.MailService mailService;
     /** 邮箱验证码：key = userId。放内存即可——码 10 分钟就过期，重启后让用户重发一次无妨。 */
     private final Map<String, EmailCodeRecord> emailCodes = new ConcurrentHashMap<>();
+
+    /**
+     * 测试专用：直接塞一个可用验证码，跳过真实 SMTP。
+     *
+     * <p>注册从 2026-12-01 起强制校验邮箱验证码（花蝉要「注册就绑邮箱」），
+     * 测试环境既没有发信通道、也不该真的往外发信，所以由测试自己把码写进内存表。
+     * 这不是绕过校验，是把上游那步（真发信）替换掉，校验本身照常走。</p>
+     */
+    void seedEmailCodeForTests(String email, String code) {
+        emailCodes.put(email.toLowerCase(Locale.ROOT),
+                new EmailCodeRecord(null, email, code, Instant.now().plus(EMAIL_CODE_TTL), Instant.now(), 0));
+    }
     /** 验证码有效期、同账号发码冷却、单个码最多尝试次数。 */
     private static final java.time.Duration EMAIL_CODE_TTL = java.time.Duration.ofMinutes(10);
     private static final java.time.Duration EMAIL_CODE_COOLDOWN = java.time.Duration.ofSeconds(60);
@@ -1465,13 +1489,18 @@ class AuthStore implements AuthSessionResolver {
         failNextAudit = true;
     }
 
-    synchronized Map<String, Object> register(HttpServletRequest request, String rawCode, String username, String password, String displayName, String idempotencyKey, MinecraftIdentityResolver.Identity minecraftIdentity) {
+    synchronized Map<String, Object> register(HttpServletRequest request, String rawCode, String username, String password, String displayName, String email, String emailCode, String idempotencyKey, MinecraftIdentityResolver.Identity minecraftIdentity) {
         String attemptKey = clientIp(request);
         int attempts = nextAttempt(registerAttempts, attemptKey);
         if (attempts > REGISTER_LIMIT) {
             throw new ApiException(44101, HttpStatus.TOO_MANY_REQUESTS, "too many register attempts");
         }
-        String signature = signature(rawCode, username, password, displayName);
+        // 花蝉 2026-12-01：注册时就绑 QQ 邮箱，以后可以用邮箱登录。
+        // 邮箱必填且必须先收到验证码——否则别人填你的邮箱也能注册走。
+        if (email == null || !QQ_EMAIL_PATTERN.matcher(email).matches()) {
+            throw ApiException.badRequest("email");
+        }
+        String signature = signature(rawCode, username, password, displayName, email);
         if (idempotencyKey != null) {
             IdempotencyRecord old = registerIdempotency.get(idempotencyKey);
             if (old != null) {
@@ -1488,6 +1517,10 @@ class AuthStore implements AuthSessionResolver {
         if (usersById.values().stream().anyMatch(user -> user.displayName.equalsIgnoreCase(displayName))) {
             throw new ApiException(43111, HttpStatus.CONFLICT, "display name exists");
         }
+        if (emailInUse(email)) {
+            throw new ApiException(43118, HttpStatus.CONFLICT, "email already in use");
+        }
+        consumeEmailCode(email, emailCode);
         InvitationRecord invitation = invitationByRawCodeForUse(rawCode);
         if (invitation.boundRoles.contains("OWNER")) {
             throw new ApiException(42101, HttpStatus.FORBIDDEN, "owner cannot be registered");
@@ -1499,6 +1532,9 @@ class AuthStore implements AuthSessionResolver {
         int beforeUsedCount = invitation.usedCount;
         int beforeUsageSize = invitation.usageRecords.size();
         UserAccount user = new UserAccount(id, username, displayName, encoder.encode(password), invitation.boundRoles, invitation.boundPermissions, "PENDING_PROFILE", Instant.now(), Instant.now());
+        // 验证码已在上面消费掉，所以这里直接是「已验证」状态。
+        user.email = email;
+        user.emailVerified = true;
         // 注册时就带上 MC 绑定（花蝉 2026-11-27 要的）：昵称就是用户名，
         // UUID 由服务端按平台查好再传进来，用户不用知道 UUID 是多少。
         // 查不到就只填昵称、不绑定，不阻断注册——注册不该被第三方服务拖垮。
@@ -1553,7 +1589,15 @@ class AuthStore implements AuthSessionResolver {
             audit("AUTH_LOGIN_RISK_BLOCKED", null, null, "FAILED", null, null, "too many attempts");
             throw new ApiException(44100, HttpStatus.TOO_MANY_REQUESTS, "too many login attempts");
         }
-        UserAccount user = userIdByUsername.containsKey(key) ? usersById.get(userIdByUsername.get(key)) : null;
+        // 花蝉 2026-12-01：注册绑了邮箱，所以登录也可以填邮箱。带 @ 就按邮箱查，否则按用户名。
+        UserAccount user;
+        if (key.contains("@")) {
+            user = usersById.values().stream()
+                    .filter(u -> u.email != null && key.equals(u.email.toLowerCase(Locale.ROOT)))
+                    .findFirst().orElse(null);
+        } else {
+            user = userIdByUsername.containsKey(key) ? usersById.get(userIdByUsername.get(key)) : null;
+        }
         if (user == null || !encoder.matches(password, user.passwordHash)) {
             loginFailures.merge(key, 1, Integer::sum);
             throw new ApiException(41100, HttpStatus.UNAUTHORIZED, "invalid username or password");
@@ -1648,17 +1692,18 @@ class AuthStore implements AuthSessionResolver {
             throw new ApiException(43121, HttpStatus.SERVICE_UNAVAILABLE, "mail channel not configured");
         }
         Instant now = Instant.now();
-        EmailCodeRecord previous = emailCodes.get(current.user.id);
+        String codeKey = email.toLowerCase(Locale.ROOT);
+        EmailCodeRecord previous = emailCodes.get(codeKey);
         if (previous != null && previous.createdAt().plus(EMAIL_CODE_COOLDOWN).isAfter(now)) {
             throw new ApiException(43122, HttpStatus.TOO_MANY_REQUESTS, "verification code requested too soon");
         }
         String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
-        emailCodes.put(current.user.id, new EmailCodeRecord(current.user.id, email, code, now.plus(EMAIL_CODE_TTL), now, 0));
+        emailCodes.put(codeKey, new EmailCodeRecord(current.user.id, email, code, now.plus(EMAIL_CODE_TTL), now, 0));
         try {
             mailService.send(email, "北冥官网 · 邮箱验证码",
                     "你的验证码是 " + code + "，10 分钟内有效。\n如果不是你本人操作，忽略本邮件即可。");
         } catch (cn.beiming.notification.MailService.MailDeliveryException e) {
-            emailCodes.remove(current.user.id);
+            emailCodes.remove(codeKey);
             throw new ApiException(43123, HttpStatus.BAD_GATEWAY, "mail delivery failed");
         }
         audit("AUTH_EMAIL_CODE_SENT", current.user, current.user, "SUCCESS", null, null, null);
@@ -1676,20 +1721,21 @@ class AuthStore implements AuthSessionResolver {
         if (code == null || !code.matches("\\d{6}")) {
             throw ApiException.badRequest("code");
         }
-        EmailCodeRecord record = emailCodes.get(current.user.id);
+        String codeKey = email.toLowerCase(Locale.ROOT);
+        EmailCodeRecord record = emailCodes.get(codeKey);
         if (record == null || !record.email().equals(email)) {
             throw new ApiException(43124, HttpStatus.BAD_REQUEST, "no pending verification");
         }
         if (record.expiresAt().isBefore(Instant.now())) {
-            emailCodes.remove(current.user.id);
+            emailCodes.remove(codeKey);
             throw new ApiException(43125, HttpStatus.BAD_REQUEST, "verification code expired");
         }
         if (record.attempts() >= EMAIL_CODE_MAX_ATTEMPTS) {
-            emailCodes.remove(current.user.id);
+            emailCodes.remove(codeKey);
             throw new ApiException(43126, HttpStatus.TOO_MANY_REQUESTS, "too many attempts");
         }
         if (!record.code().equals(code)) {
-            emailCodes.put(current.user.id, record.withAttempt());
+            emailCodes.put(codeKey, record.withAttempt());
             throw new ApiException(43127, HttpStatus.BAD_REQUEST, "verification code incorrect");
         }
         UserAccount user = current.user;
@@ -1697,9 +1743,78 @@ class AuthStore implements AuthSessionResolver {
         user.emailVerified = true;
         user.updatedAt = Instant.now();
         persistence.persistContacts(user);
-        emailCodes.remove(current.user.id);
+        emailCodes.remove(codeKey);
         audit("AUTH_EMAIL_VERIFIED", user, user, "SUCCESS", null, null, null);
         return userSummary(user);
+    }
+
+    /**
+     * 注册阶段发验证码（无登录态）。
+     *
+     * <p>2026-12-01 花蝉要「注册时就绑邮箱、以后能用邮箱登录」，所以发码必须能在没有
+     * 会话的情况下进行；邮箱已被占用就直接拒，避免把码发给别人。</p>
+     */
+    synchronized void sendEmailCodeForRegistration(String email) {
+        if (email == null || !QQ_EMAIL_PATTERN.matcher(email).matches()) {
+            throw ApiException.badRequest("email");
+        }
+        if (emailInUse(email)) {
+            throw new ApiException(43118, HttpStatus.CONFLICT, "email already in use");
+        }
+        issueEmailCode(email, null);
+    }
+
+    /** 邮箱是否已被某个账号占用（大小写不敏感）。 */
+    private boolean emailInUse(String email) {
+        return usersById.values().stream()
+                .anyMatch(u -> u.email != null && email.equalsIgnoreCase(u.email));
+    }
+
+    /** 发码公共实现：通道检查、冷却、生成、投递。userId 为空表示注册场景。 */
+    private void issueEmailCode(String email, String userId) {
+        if (!mailService.isConfigured()) {
+            throw new ApiException(43121, HttpStatus.SERVICE_UNAVAILABLE, "mail channel not configured");
+        }
+        Instant now = Instant.now();
+        String codeKey = email.toLowerCase(Locale.ROOT);
+        EmailCodeRecord previous = emailCodes.get(codeKey);
+        if (previous != null && previous.createdAt().plus(EMAIL_CODE_COOLDOWN).isAfter(now)) {
+            throw new ApiException(43122, HttpStatus.TOO_MANY_REQUESTS, "verification code requested too soon");
+        }
+        String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        emailCodes.put(codeKey, new EmailCodeRecord(userId, email, code, now.plus(EMAIL_CODE_TTL), now, 0));
+        try {
+            mailService.send(email, "北冥官网 · 邮箱验证码",
+                    "你的验证码是 " + code + "，10 分钟内有效。\n如果不是你本人操作，忽略本邮件即可。");
+        } catch (cn.beiming.notification.MailService.MailDeliveryException e) {
+            emailCodes.remove(codeKey);
+            throw new ApiException(43123, HttpStatus.BAD_GATEWAY, "mail delivery failed");
+        }
+    }
+
+    /** 校验并消费验证码；失败抛对应错误码。 */
+    private void consumeEmailCode(String email, String code) {
+        if (code == null || !code.matches("\\d{6}")) {
+            throw ApiException.badRequest("code");
+        }
+        String codeKey = email.toLowerCase(Locale.ROOT);
+        EmailCodeRecord record = emailCodes.get(codeKey);
+        if (record == null) {
+            throw new ApiException(43124, HttpStatus.BAD_REQUEST, "no pending verification");
+        }
+        if (record.expiresAt().isBefore(Instant.now())) {
+            emailCodes.remove(codeKey);
+            throw new ApiException(43125, HttpStatus.BAD_REQUEST, "verification code expired");
+        }
+        if (record.attempts() >= EMAIL_CODE_MAX_ATTEMPTS) {
+            emailCodes.remove(codeKey);
+            throw new ApiException(43126, HttpStatus.TOO_MANY_REQUESTS, "too many attempts");
+        }
+        if (!record.code().equals(code)) {
+            emailCodes.put(codeKey, record.withAttempt());
+            throw new ApiException(43127, HttpStatus.BAD_REQUEST, "verification code incorrect");
+        }
+        emailCodes.remove(codeKey);
     }
 
     /** 邮箱验证码记录。 */

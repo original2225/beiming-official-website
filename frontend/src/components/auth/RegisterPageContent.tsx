@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { useAuth } from '../../hooks/useAuth'
-import { register } from '../../api/modules/account'
+import { register, sendRegisterEmailCode } from '../../api/modules/account'
 import { ApiError } from '../../types/api'
 import { describeApiError } from '../../api/errorMessages'
 import { img } from '../../constants/images'
@@ -55,10 +55,15 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [invitationCode, setInvitationCode] = useState('')
+  // 花蝉 2026-12-01：注册时就绑 QQ 邮箱，以后可以用邮箱登录
+  const [email, setEmail] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
+  const [sendingCode, setSendingCode] = useState(false)
   const [error, setError] = useState('')
   // 记录是哪一类错误，用来把对应的输入框标红（报错条在最上面，
   // 光有文字的话用户不知道是哪一格出的问题）
-  const [errorField, setErrorField] = useState<'' | 'displayName' | 'username' | 'password' | 'invitation'>('')
+  const [errorField, setErrorField] = useState<'' | 'displayName' | 'username' | 'password' | 'invitation' | 'email'>('')
   const [ok, setOk] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -72,6 +77,28 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
       : !/^[A-Za-z0-9_]{3,16}$/.test(username)
         ? '游戏昵称需 3-16 位，只能用字母、数字、下划线'
         : ''
+
+  // 注册前发验证码：后端 /auth/email/code 不需要登录态
+  const handleSendCode = async () => {
+    setError('')
+    setErrorField('')
+    const trimmed = email.trim()
+    if (!/^[1-9][0-9]{4,11}@qq\.com$/.test(trimmed)) {
+      setErrorField('email')
+      setError('邮箱要填 QQ 邮箱，格式如 12345678@qq.com')
+      return
+    }
+    setSendingCode(true)
+    try {
+      await sendRegisterEmailCode(trimmed)
+      setCodeSent(true)
+    } catch (e) {
+      setErrorField('email')
+      setError(e instanceof ApiError ? describeApiError(e.code, e.message) : '验证码发送失败，请稍后重试')
+    } finally {
+      setSendingCode(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault()
@@ -101,6 +128,18 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
         setError('请填写邀请码')
         return
       }
+      // 邮箱必填且必须已验证（花蝉 2026-12-01：注册就绑邮箱，以后能用邮箱登录）
+      const trimmedEmail = email.trim()
+      if (!/^[1-9][0-9]{4,11}@qq\.com$/.test(trimmedEmail)) {
+        setErrorField('email')
+        setError('邮箱要填 QQ 邮箱，格式如 12345678@qq.com')
+        return
+      }
+      if (!/^\d{6}$/.test(emailCode.trim())) {
+        setErrorField('email')
+        setError('请填写邮箱收到的 6 位验证码')
+        return
+      }
       setLoading(true)
       try {
         // 后端 register 直接返回 accessToken，用不着让用户再登录一次。
@@ -111,6 +150,8 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
           displayName: trimmedDisplay,
           password,
           invitationCode: invitationCode.trim(),
+          email: trimmedEmail,
+          emailCode: emailCode.trim(),
         })
         // 一次性邀请码已经用掉了，清掉避免重复提交时撞「邀请码已用尽」
         setInvitationCode('')
@@ -223,6 +264,47 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
                   : '密码可用'}
             </span>
           </div>
+          <div className="flex flex-col gap-1">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="QQ 邮箱（如 12345678@qq.com）"
+                className="auth-input-light flex-1"
+                style={errorField === 'email' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+                aria-invalid={errorField === 'email'}
+                required
+              />
+              <button
+                type="button"
+                onClick={handleSendCode}
+                disabled={sendingCode}
+                className="shrink-0 px-3 text-xs rounded-md border"
+                style={{ borderColor: '#2E5A6B55', color: '#2E5A6B' }}
+              >
+                {sendingCode ? '发送中…' : codeSent ? '重新发送' : '发送验证码'}
+              </button>
+            </div>
+            <span className="text-xs" style={{ color: '#6B7B85' }}>
+              {codeSent ? '验证码已发出，10 分钟内有效' : '注册要绑邮箱，以后可以用邮箱登录'}
+            </span>
+          </div>
+
+          {codeSent && (
+            <input
+              type="text"
+              value={emailCode}
+              onChange={(e) => setEmailCode(e.target.value)}
+              placeholder="邮箱验证码（6 位数字）"
+              inputMode="numeric"
+              maxLength={6}
+              className="auth-input-light"
+              style={errorField === 'email' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+              required
+            />
+          )}
+
           <input
             type="text"
             value={invitationCode}
