@@ -661,6 +661,18 @@ interface AuthPersistence {
 
     void seedInvitation(String rawCode, InvitationRecord invitation);
 
+    /**
+     * 新建邀请码落库。
+     *
+     * <p>此前 createInvitation 只写内存 Map，重启后新建的邀请码全部消失
+     * （老码还在，因为用过的会被 persistRegister 顺手写进去）——典型的「接口返回成功、
+     * 但只有内存有」的假持久化。rawCode 必须一起存明文，重启后靠它做明文查找。
+     */
+    void persistInvitation(String rawCode, InvitationRecord invitation);
+
+    /** 停用邀请码落库：只改 disabled_at，其余列不动。 */
+    void persistInvitationDisabled(String invitationId, Instant disabledAt);
+
     void seedMinecraftBinding(String userId, MinecraftBinding binding);
 
     /** 解除绑定：删掉该用户的绑定行 */
@@ -726,6 +738,14 @@ class NoopAuthPostgresPersistence implements AuthPersistence {
 
     @Override
     public void seedInvitation(String rawCode, InvitationRecord invitation) {
+    }
+
+    @Override
+    public void persistInvitation(String rawCode, InvitationRecord invitation) {
+    }
+
+    @Override
+    public void persistInvitationDisabled(String invitationId, Instant disabledAt) {
     }
 
     @Override
@@ -958,6 +978,32 @@ class AuthPostgresPersistence implements AuthPersistence {
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
                 json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)),
                 invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
+    }
+
+    /**
+     * 新建邀请码落库。
+     *
+     * <p>与 seedInvitation 共用同一条 UPSERT，区别只在语义：seed 是启动播种，
+     * 这个是运行时新建。之前缺这一条，新建的码重启即消失。
+     */
+    @Override
+    @Transactional
+    public void persistInvitation(String rawCode, InvitationRecord invitation) {
+        jdbc.update("""
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at
+                """,
+                UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
+                json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)),
+                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
+    }
+
+    @Override
+    @Transactional
+    public void persistInvitationDisabled(String invitationId, Instant disabledAt) {
+        jdbc.update("UPDATE auth_invitations SET disabled_at = ? WHERE invitation_id = ?",
+                timestamp(disabledAt), invitationId);
     }
 
     @Override
@@ -2183,6 +2229,8 @@ class AuthStore implements AuthSessionResolver {
         InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, 8), encoder.encode(rawCode), type, roles, permissions, maxUses, 0, expiresAt, actor.id, Instant.now());
         invitationsById.put(invitation.id, invitation);
         invitationIdByCode.put(rawCode, invitation.id);
+        // 落库：少了这一句，新建的邀请码只活在内存里，重启即消失
+        persistence.persistInvitation(rawCode, invitation);
         Map<String, Object> payload = AuthController.mapOf("invitation", invitationSummary(invitation), "rawCode", rawCode);
         audit("AUTH_INVITATION_CREATED", actor, null, "SUCCESS", reason, null, null);
         if (idempotencyKey != null) {
@@ -2201,6 +2249,7 @@ class AuthStore implements AuthSessionResolver {
         }
         if (invitation.disabledAt == null) {
             invitation.disabledAt = Instant.now();
+            persistence.persistInvitationDisabled(invitation.id, invitation.disabledAt);
             audit("AUTH_INVITATION_DISABLED", actor, null, "SUCCESS", reason, null, null);
         }
         return invitationSummary(invitation);
