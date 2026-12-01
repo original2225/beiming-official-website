@@ -162,6 +162,44 @@ export interface AdminModuleDetailView extends AdminModuleSummary {
   updatedAt?: string
 }
 
+/** `GET /admin/settings` 的单个设置项。`valueType` 决定输入控件（INTEGER / BOOLEAN / STRING）。 */
+export interface AdminSettingView {
+  key: string
+  scope?: string
+  valueType?: string
+  value?: unknown
+  description?: string
+  sensitive?: boolean
+  highImpact?: boolean
+  updatedBy?: string
+  updatedAt?: string
+}
+
+/**
+ * 后台布局。`hiddenModules` 里出现 `AUTH` 或 `ADMIN` 会被判为高影响，
+ * 只有 `OWNER` 能提交 —— `ADMIN` 提交会拿到 `403/42001`，页面必须把这个说清楚。
+ */
+export interface AdminLayoutView {
+  dashboardCards?: string[]
+  navigationModuleOrder?: string[]
+  hiddenModules?: string[]
+  quickActions?: Array<{ key: string; targetRoute?: string }>
+}
+
+export interface AdminSettingsView {
+  items: AdminSettingView[]
+  layout?: AdminLayoutView
+  modules?: AdminModuleSummary[]
+}
+
+/** `PATCH /admin/settings` 的请求体：`reason` 与 `idempotencyKey` 都必填。 */
+export interface AdminSettingsPatch {
+  reason: string
+  idempotencyKey: string
+  items?: Array<{ key: string; value: unknown }>
+  layout?: Partial<AdminLayoutView>
+}
+
 /** `GET /admin/audit-logs` 的单条审计。`result` 是 SUCCESS / FAILED，`riskLevel` 是 LOW…CRITICAL。 */
 export interface AdminAuditLogView {
   id: string

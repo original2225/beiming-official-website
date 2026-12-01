@@ -10,6 +10,8 @@ import type {
   AdminModuleDetailView,
   AdminModuleListResponse,
   AdminOverviewView,
+  AdminSettingsPatch,
+  AdminSettingsView,
   AdminTodoPage,
   AdminTodoView,
   AdminUserPage,
@@ -29,8 +31,9 @@ export const getAdminTodo = (todoId: string) =>
 export const getAdminMetrics = () => get<MetricsSummaryView>('/api/v1/admin/metrics/summary')
 export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) =>
   get<AdminAuditLogPage>('/api/v1/admin/audit-logs', { params })
-export const getAdminSettings = () => get<unknown>('/api/v1/admin/settings')
-export const updateAdminSettings = (body: unknown) => patch<unknown>('/api/v1/admin/settings', body)
+export const getAdminSettings = () => get<AdminSettingsView>('/api/v1/admin/settings')
+export const updateAdminSettings = (body: AdminSettingsPatch) =>
+  patch<AdminSettingsView>('/api/v1/admin/settings', body)
 
 // ── auth 后台 ──
 export const getAdminUsers = (params?: Record<string, string | number | boolean | undefined>) => get<AdminUserPage>('/api/v1/auth/admin/users', { params })

@@ -51,6 +51,7 @@ import { AdminTodosPage } from '../pages/admin/AdminTodosPage'
 import { AdminModulesPage } from '../pages/admin/AdminModulesPage'
 import { AdminModuleDetailPage } from '../pages/admin/AdminModuleDetailPage'
 import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage'
+import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage'
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage'
 import { AdminContentPage } from '../pages/admin/AdminContentPage'
 import { AdminApprovalsPage } from '../pages/admin/AdminApprovalsPage'
@@ -182,6 +183,7 @@ export function AppRouter() {
       {shell(ROUTES.ADMIN_MODULES, <ProtectedRoute requiredRole="HELPER"><AdminModulesPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_MODULE, <ProtectedRoute requiredRole="HELPER"><AdminModuleDetailPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_AUDIT_LOGS, <ProtectedRoute requiredRole="HELPER"><AdminAuditLogsPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_SETTINGS, <ProtectedRoute requiredRole="HELPER"><AdminSettingsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_USERS, <ProtectedRoute requiredRole="HELPER"><AdminUsersPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_CONTENT, <ProtectedRoute requiredRole="HELPER"><AdminContentPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_APPROVALS, <ProtectedRoute requiredRole="HELPER"><AdminApprovalsPage /></ProtectedRoute>, direction)}

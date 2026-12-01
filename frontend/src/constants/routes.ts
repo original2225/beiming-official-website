@@ -46,6 +46,7 @@ export const ROUTES = {
   ADMIN_MODULES: '/admin/modules',
   ADMIN_MODULE: '/admin/modules/:moduleKey',
   ADMIN_AUDIT_LOGS: '/admin/audit-logs',
+  ADMIN_SETTINGS: '/admin/settings',
   ADMIN_USERS: '/admin/users',
   ADMIN_CONTENT: '/admin/content',
   ADMIN_APPROVALS: '/admin/approvals',
