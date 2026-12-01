@@ -49,6 +49,10 @@ describe('account api adapters', () => {
         permissions: ['NODE_READ'],
         minecraftName: 'SteveMC',
         minecraftUuid: '0123456789abcdef0123456789abcdef',
+        qqNumber: null,
+        qqVerified: false,
+        email: null,
+        emailVerified: false,
       },
     })
   })

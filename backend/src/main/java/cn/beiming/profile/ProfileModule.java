@@ -56,11 +56,16 @@ class ProfileController {
     private final ProfileStore store;
     private final ProfileAuthContextProvider auth;
     private final ProfileFlowEvidenceRecorder evidenceRecorder;
+    private final AvatarStorage avatarStorage;
+    /** 账号级头像：没有成员档案（PENDING_PROFILE）的账号也要能设置头像。 */
+    private final cn.beiming.core.AccountAvatarStore accountAvatars;
 
-    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder) {
+    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder, AvatarStorage avatarStorage, cn.beiming.core.AccountAvatarStore accountAvatars) {
         this.store = store;
         this.auth = auth;
         this.evidenceRecorder = evidenceRecorder;
+        this.avatarStorage = avatarStorage;
+        this.accountAvatars = accountAvatars;
     }
 
     @GetMapping("/members")
@@ -78,10 +83,74 @@ class ProfileController {
         return ok(store.publicMember(memberId));
     }
 
+    /**
+     * 我的档案。没有成员档案的账号也必须能读：注册用户是 PENDING_PROFILE，
+     * 档案要等考核通过才建，历史上这里直接 43200，导致个人档案页整页失败、
+     * 连联系方式保存都被连带报成失败。现在退化成账号视图。
+     */
     @GetMapping("/me")
     ResponseEntity<Map<String, Object>> me(HttpServletRequest request) {
         AuthUser current = auth.requireCurrent(request);
-        return ok(store.currentUserProfile(current.userId));
+        String accountAvatar = accountAvatars.avatarUrlOf(current.userId);
+        Map<String, Object> memberView = store.memberProfileOrNull(current.userId, accountAvatar);
+        return ok(memberView == null ? accountView(current.userId, accountAvatar) : memberView);
+    }
+
+    /** 账号视图：形状与成员档案视图对齐，成员相关字段留空，前端无需分支。 */
+    private Map<String, Object> accountView(String userId, String avatarUrl) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("memberId", null);
+        map.put("userId", userId);
+        map.put("displayNameSnapshot", null);
+        map.put("authUserStatusSnapshot", "PENDING_PROFILE");
+        map.put("authRolesSnapshot", List.of());
+        map.put("avatarUrl", avatarUrl);
+        map.put("minecraftId", null);
+        map.put("minecraftUuid", null);
+        map.put("skinUrl", null);
+        map.put("group", null);
+        map.put("status", "PENDING_PROFILE");
+        map.put("visibility", "PRIVATE");
+        map.put("joinedAt", null);
+        map.put("bio", null);
+        map.put("milestones", List.of());
+        map.put("workSnapshots", List.of());
+        map.put("createdAt", null);
+        map.put("updatedAt", null);
+        return map;
+    }
+
+    /**
+     * 账号级头像上传：没有成员档案时走这里。
+     * 只按魔术字节判型；先落盘再写库，写库失败删掉刚写的文件。
+     */
+    private Map<String, Object> uploadAccountAvatar(AuthUser current, byte[] bytes) throws java.io.IOException {
+        if (bytes.length > AvatarStorage.MAX_BYTES) {
+            throw ApiException.badRequest("file");
+        }
+        String extension = AvatarStorage.detectExtension(bytes);
+        if (extension == null) {
+            throw ApiException.badRequest("file");
+        }
+        String fileName = avatarStorage.store(current.userId, bytes, extension);
+        String url = AvatarStorage.urlOf(fileName);
+        try {
+            accountAvatars.saveAvatarUrl(current.userId, url);
+        } catch (RuntimeException e) {
+            avatarStorage.delete(fileName);
+            throw e;
+        }
+        return accountView(current.userId, url);
+    }
+
+    /** 账号级头像清除：只置空地址，磁盘文件保留。 */
+    private Map<String, Object> removeAccountAvatar(AuthUser current) {
+        String currentUrl = accountAvatars.avatarUrlOf(current.userId);
+        if (currentUrl == null || currentUrl.isBlank()) {
+            throw new ApiException(43216, HttpStatus.NOT_FOUND, "avatar not set");
+        }
+        accountAvatars.saveAvatarUrl(current.userId, null);
+        return accountView(current.userId, null);
     }
 
     @PatchMapping("/me")
@@ -92,6 +161,53 @@ class ProfileController {
         ResponseEntity<Map<String, Object>> response = ok(payload);
         evidenceRecorder.recordMemberWrite(request, "PROFILE_SELF_UPDATED", payload, response.getStatusCode().value());
         return response;
+    }
+
+    /** 上传头像：只按魔术字节放行 png/jpg/gif/webp，2 MB 以内。 */
+    @PostMapping("/me/avatar")
+    ResponseEntity<Map<String, Object>> uploadAvatar(HttpServletRequest request,
+                                                     @RequestParam(value = "file", required = false) org.springframework.web.multipart.MultipartFile file,
+                                                     @RequestParam(value = "reason", required = false) String reason) throws java.io.IOException {
+        AuthUser current = auth.requireCurrent(request);
+        if (file == null || file.isEmpty()) {
+            throw ApiException.badRequest("file");
+        }
+        Map<String, Object> payload = store.hasProfile(current.userId)
+                ? store.uploadAvatar(current, request, file.getBytes(), reason)
+                : uploadAccountAvatar(current, file.getBytes());
+        ResponseEntity<Map<String, Object>> response = ok(payload);
+        evidenceRecorder.recordMemberWrite(request, "PROFILE_AVATAR_UPLOADED", payload, response.getStatusCode().value());
+        return response;
+    }
+
+    /** 清除头像：只置空地址，磁盘旧文件保留。 */
+    @DeleteMapping("/me/avatar")
+    ResponseEntity<Map<String, Object>> deleteAvatar(HttpServletRequest request,
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        AuthUser current = auth.requireCurrent(request);
+        Object rawReason = bodyOrEmpty(body).get("reason");
+        String reason = rawReason == null ? null : String.valueOf(rawReason);
+        String effectiveReason = reason == null || reason.isBlank() ? "用户清除头像" : reason;
+        Map<String, Object> payload = store.hasProfile(current.userId)
+                ? store.removeAvatar(current, request, effectiveReason)
+                : removeAccountAvatar(current);
+        ResponseEntity<Map<String, Object>> response = ok(payload);
+        evidenceRecorder.recordMemberWrite(request, "PROFILE_AVATAR_REMOVED", payload, response.getStatusCode().value());
+        return response;
+    }
+
+    /**
+     * 读取头像文件。**免鉴权**：{@code <img src>} 带不上 Authorization 头。
+     * 文件名走白名单，防路径穿越。
+     */
+    @GetMapping("/avatars/{fileName}")
+    ResponseEntity<byte[]> avatar(@PathVariable String fileName) throws java.io.IOException {
+        java.nio.file.Path path = avatarStorage.resolve(fileName)
+                .orElseThrow(() -> new ApiException(43217, HttpStatus.NOT_FOUND, "avatar not found"));
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(AvatarStorage.contentType(fileName)))
+                .header("Cache-Control", "public, max-age=31536000, immutable")
+                .body(java.nio.file.Files.readAllBytes(path));
     }
 
     @GetMapping("/admin/members")
@@ -1015,6 +1131,7 @@ class ProfileStore {
     private static final Set<String> WORK_TYPES = Set.of("BUILD", "REDSTONE", "FARM", "ARTICLE", "IMAGE", "VIDEO", "OTHER");
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProfilePersistence persistence;
+    private final AvatarStorage avatarStorage;
     private final Map<String, MemberProfile> profilesById = new ConcurrentHashMap<>();
     private final Map<String, String> memberIdByUserId = new ConcurrentHashMap<>();
     private final Map<String, MemberGroup> groupsById = new ConcurrentHashMap<>();
@@ -1023,8 +1140,9 @@ class ProfileStore {
     private boolean failNextPublicRead;
     private boolean failNextAudit;
 
-    ProfileStore(ProfilePersistence persistence) {
+    ProfileStore(ProfilePersistence persistence, AvatarStorage avatarStorage) {
         this.persistence = persistence;
+        this.avatarStorage = avatarStorage;
     }
 
     synchronized void reset() {
@@ -1117,6 +1235,28 @@ class ProfileStore {
         return currentView(profileByUserId(userId));
     }
 
+    /** 是否已有成员档案。没有档案的账号（PENDING_PROFILE）走账号级接口。 */
+    synchronized boolean hasProfile(String userId) {
+        return memberIdByUserId.containsKey(userId);
+    }
+
+    /** 有档案返回成员视图，没有返回 null；档案无头像时回落到账号头像。 */
+    synchronized Map<String, Object> memberProfileOrNull(String userId, String fallbackAvatar) {
+        String memberId = memberIdByUserId.get(userId);
+        if (memberId == null) {
+            return null;
+        }
+        MemberProfile profile = profilesById.get(memberId);
+        if (profile == null) {
+            return null;
+        }
+        Map<String, Object> view = currentView(profile);
+        if (view.get("avatarUrl") == null && fallbackAvatar != null) {
+            view.put("avatarUrl", fallbackAvatar);
+        }
+        return view;
+    }
+
     synchronized Map<String, Object> updateSelf(AuthUser actor, HttpServletRequest request, Map<String, Object> body) {
         MemberProfile profile = profileByUserId(actor.userId);
         if ("REMOVED".equals(profile.status) || "ARCHIVED".equals(profile.status)) {
@@ -1150,6 +1290,64 @@ class ProfileStore {
         profilesById.put(profile.memberId, next);
         Map<String, Object> payload = currentView(next);
         persistence.persistMemberWrite(request, actor, next, "PROFILE_SELF_UPDATED", reason, Set.of("avatarUrl", "skinUrl", "bio", "visibility"), beforeState, afterState, null, null, payload, 200);
+        return payload;
+    }
+
+    /**
+     * 上传头像。文件先落盘、再写库；写库失败就把刚写的文件删掉。
+     *
+     * <p>不能只写库不落盘（图裂），也不能只落盘不写库（重启后地址消失）。
+     */
+    synchronized Map<String, Object> uploadAvatar(AuthUser actor, HttpServletRequest request, byte[] bytes, String reason) throws java.io.IOException {
+        MemberProfile profile = profileByUserId(actor.userId);
+        if ("REMOVED".equals(profile.status) || "ARCHIVED".equals(profile.status)) {
+            throw new ApiException(43212, HttpStatus.CONFLICT, "invalid status");
+        }
+        if (bytes.length > AvatarStorage.MAX_BYTES) {
+            throw ApiException.badRequest("file");
+        }
+        String extension = AvatarStorage.detectExtension(bytes);
+        if (extension == null) {
+            throw ApiException.badRequest("file");
+        }
+        String fileName = avatarStorage.store(actor.userId, bytes, extension);
+        MemberProfile next = profile.copy();
+        next.avatarUrl = AvatarStorage.urlOf(fileName);
+        next.updatedAt = now();
+        String beforeState = state(profile);
+        String afterState = state(next);
+        Map<String, Object> payload = currentView(next);
+        try {
+            profilesById.put(profile.memberId, next);
+            audit("PROFILE_AVATAR_UPLOADED", actor, request, profile.memberId, reason, Set.of("avatarUrl"), beforeState, afterState);
+            persistence.persistMemberWrite(request, actor, next, "PROFILE_AVATAR_UPLOADED", reason, Set.of("avatarUrl"), beforeState, afterState, null, null, payload, 200);
+        } catch (RuntimeException failure) {
+            // 回滚内存与磁盘，绝不留下半截状态。
+            profilesById.put(profile.memberId, profile);
+            avatarStorage.delete(fileName);
+            throw failure;
+        }
+        return payload;
+    }
+
+    /** 清除头像：只置空地址，磁盘旧文件保留（并发读不会突然 404）。 */
+    synchronized Map<String, Object> removeAvatar(AuthUser actor, HttpServletRequest request, String reason) {
+        MemberProfile profile = profileByUserId(actor.userId);
+        if ("REMOVED".equals(profile.status) || "ARCHIVED".equals(profile.status)) {
+            throw new ApiException(43212, HttpStatus.CONFLICT, "invalid status");
+        }
+        if (profile.avatarUrl == null || profile.avatarUrl.isBlank()) {
+            throw new ApiException(43216, HttpStatus.NOT_FOUND, "avatar not set");
+        }
+        MemberProfile next = profile.copy();
+        next.avatarUrl = null;
+        next.updatedAt = now();
+        String beforeState = state(profile);
+        String afterState = state(next);
+        Map<String, Object> payload = currentView(next);
+        profilesById.put(profile.memberId, next);
+        audit("PROFILE_AVATAR_REMOVED", actor, request, profile.memberId, reason, Set.of("avatarUrl"), beforeState, afterState);
+        persistence.persistMemberWrite(request, actor, next, "PROFILE_AVATAR_REMOVED", reason, Set.of("avatarUrl"), beforeState, afterState, null, null, payload, 200);
         return payload;
     }
 
@@ -2255,5 +2453,118 @@ class IdempotencyRecord {
     IdempotencyRecord(String signature, Map<String, Object> payload) {
         this.signature = signature;
         this.payload = payload;
+    }
+}
+
+/**
+ * 头像文件的落盘与读取。
+ *
+ * <p>只按**魔术字节**判定图片类型，绝不信任声明的 Content-Type 或扩展名：
+ * 放 svg/html 进来等于给站内多开一个可执行脚本的 XSS 面。
+ */
+@Service
+class AvatarStorage {
+
+    static final long MAX_BYTES = 2L * 1024 * 1024;
+
+    /** 文件名白名单：{@code av-} 前缀 + 字母数字点下划线横线。读取端点靠它防路径穿越。 */
+    private static final java.util.regex.Pattern FILE_NAME =
+            java.util.regex.Pattern.compile("^av-[A-Za-z0-9._-]+\\.(png|jpg|jpeg|gif|webp)$");
+
+    private final java.nio.file.Path directory;
+
+    AvatarStorage(@org.springframework.beans.factory.annotation.Value("${beiming.profile.avatar-dir:./data/profile-avatars}") String directory) {
+        this.directory = java.nio.file.Paths.get(directory).toAbsolutePath().normalize();
+    }
+
+    /** 按魔术字节判定图片类型；不认识返回 null。 */
+    static String detectExtension(byte[] bytes) {
+        if (bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return "png";
+        }
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if (bytes.length >= 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') {
+            return "gif";
+        }
+        if (bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return "webp";
+        }
+        return null;
+    }
+
+    /** 落盘并返回文件名（{@code av-<userId>-<epochMillis>.<ext>}）。 */
+    synchronized String store(String userId, byte[] bytes, String extension) throws java.io.IOException {
+        java.nio.file.Files.createDirectories(directory);
+        long stamp = System.currentTimeMillis();
+        while (true) {
+            String fileName = "av-" + safeSegment(userId) + "-" + stamp + "." + extension;
+            java.nio.file.Path target = directory.resolve(fileName).normalize();
+            if (!target.startsWith(directory)) {
+                throw new java.io.IOException("avatar path escapes storage directory");
+            }
+            try {
+                java.nio.file.Files.write(target, bytes, java.nio.file.StandardOpenOption.CREATE_NEW);
+                return fileName;
+            } catch (java.nio.file.FileAlreadyExistsException conflict) {
+                // 同毫秒重复上传：时间戳 +1ms 重试，文件名仍是契约格式。
+                stamp++;
+            }
+        }
+    }
+
+    /** 解析待读取的文件名；不在白名单或不存在则返回空。 */
+    java.util.Optional<java.nio.file.Path> resolve(String fileName) {
+        if (fileName == null || !FILE_NAME.matcher(fileName).matches()) {
+            return java.util.Optional.empty();
+        }
+        java.nio.file.Path target = directory.resolve(fileName).normalize();
+        if (!target.startsWith(directory) || !java.nio.file.Files.isRegularFile(target)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(target);
+    }
+
+    static String contentType(String fileName) {
+        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".png")) {
+            return "image/png";
+        }
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+            return "image/jpeg";
+        }
+        if (lower.endsWith(".gif")) {
+            return "image/gif";
+        }
+        if (lower.endsWith(".webp")) {
+            return "image/webp";
+        }
+        return "application/octet-stream";
+    }
+
+    /** 只留安全字符，防止 userId 里的怪字符影响文件名。 */
+    private static String safeSegment(String value) {
+        String cleaned = value == null ? "" : value.replaceAll("[^A-Za-z0-9._-]", "_");
+        return cleaned.isEmpty() ? "user" : cleaned;
+    }
+
+    /** 删除落盘文件；只用于写库失败时的回滚，删不掉也不盖住原始异常。 */
+    void delete(String fileName) {
+        resolve(fileName).ifPresent(path -> {
+            try {
+                java.nio.file.Files.deleteIfExists(path);
+            } catch (java.io.IOException ignored) {
+                // 回滚尽力而为。
+            }
+        });
+    }
+
+    static String urlOf(String fileName) {
+        return "/api/v1/profile/avatars/" + fileName;
     }
 }

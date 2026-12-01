@@ -718,3 +718,116 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 
 1. **容器验收改后行为**：部署新 jar → 建日程 → 重启 → 断言能读回（本轮未做完）。
 2. **下一模块 `changelog`**，同样 0 个 load。
+
+---
+
+## 用户信息模块（2026-11-30）
+
+个人中心「用户信息」这一块按 AGENTS.md 的固定闭环做了三件事：**头像真上传**、**QQ 号与 QQ 邮箱绑定**、**Minecraft 绑定入口**。按归属拆成两个前序模块的新变更分别走完整闭环——联系方式属于账号，落在 `auth`；头像属于成员档案，落在 `profile`。一次只动一个模块。
+
+### auth：联系方式（V22）
+
+- `auth_users` 加 `qq_number` / `qq_verified` / `email` / `email_verified`，两个部分唯一索引（`WHERE ... IS NOT NULL`）。
+- `PATCH /api/v1/auth/me/contacts`、`DELETE /api/v1/auth/me/contacts`（`resetting=qq|email`）。
+- **`qq_verified` / `email_verified` 恒为 `false`**，且 `persistContacts` 的 SQL 里直接硬写 `false`——从持久化层兜住，不让任何调用方把「记录」写成「验证」。腾讯没开放验证接口，仓库也没有 SMTP，置 true 就是纯造假。
+- `AuthContactsContractTest` 13 例，auth 全量 95/95 绿。
+
+### profile：头像（无新迁移）
+
+- `AvatarStorage`：只按**魔术字节**判型（PNG `89 50 4E 47`、JPEG `FF D8 FF`、GIF `GIF87a/89a`、WebP `RIFF....WEBP`），**不信 `Content-Type`**——放 svg/html 进来等于给站内多开一个可执行脚本的 XSS 面。上限 2 MB。
+- 文件名 `av-<userId>-<epochMillis>.<ext>`，**必须带时间戳**：浏览器会缓存图片 URL，固定文件名换图后前端仍显示旧图，用户会以为没换成功。同毫秒撞名 `+1ms` 重试 `CREATE_NEW`。
+- `GET /api/v1/profile/avatars/{fileName}` **免鉴权**：`<img src>` 不经过 fetch，带不上 `Authorization`。文件名走白名单正则 `^av-[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$`，不匹配直接 404，不依赖 `..` 过滤。
+- 上传**先落盘再写库**，写库异常回滚内存 + 删刚写的文件；删除只置空 `avatar_url`，磁盘文件保留（并发读不会突然 404）。
+- `ProfileAvatarContractTest` 9 例，profile 全量 42/42 绿。
+
+### 前端
+
+- `client.ts` 是这一块的拦路石：它硬写 `Content-Type: application/json` 并 `JSON.stringify(body)`。`FormData` 走这条路会丢 multipart 边界，后端收到空文件。改成 body 是 `FormData` 时不设头、不序列化。
+- `ProfilePage` 三段：头像预览/更换/清除、QQ 与邮箱表单（各自可清）、MC 状态。联系方式一律显示「（未验证）」，没有绿勾也没有「已绑定」话术。
+- tsc 通过，vitest 48/48 绿。
+
+### 踩过的坑
+
+- **`@TestConfiguration` 被组件扫描抢注**：主类 `BusinessCoreServiceApplication` 在 **test 源码**里、扫描根是 `cn.beiming`，同包的 `ProfileRequestDatabaseFlowIntegrationTest.EvidenceConfiguration` 被扫成全局 bean，`ProfileFlowEvidenceRecorder` 变成「往 H2 内建表写证据」的实现，真库测试一调就 `51200 profile internal error`。表现极具误导性——异常被兜底 handler 吞掉，日志里什么都看不到，只能临时 `printStackTrace` 才定位到。本轮在头像测试里用 `@MockBean` 替换本 context，**没动既有文件**；这个坑还在，下一个真库测试仍会踩。
+- **Spring multipart 默认 1 MB**：2 MB 头像在容器层就被挡，回的不是 `400/40001`。`application.yml` 把容器层放到 3 MB/4 MB，让业务层的 2 MB 判断负责回 400。
+- **`TestRestTemplate` 不支持 PATCH**（底层 `HttpURLConnection`），但 multipart POST 可以；读图用裸 `java.net.http.HttpClient`，正好同时验证「不带 Authorization 也能取到」。
+- **编译失败不算红灯**：第一版测试引用 `cn.beiming.BusinessCoreServiceApplication`（真实 FQN 是 `cn.beiming.core.…`）和凭空造的 `cn.beiming.auth.AuthStore`，先修到能编译，才轮到断言失败。
+
+### 容器验收（19:20 通过）
+
+`verify-user-info-container.sh` 在真容器跑通九步：管理员码注册 → activate 建档 → 上传头像 → 绑 QQ（`qqVerified=false`）→ psql 核库 → `docker restart` → `/auth/me` 读回 → 免鉴权取图 200 且字节一致 → 清号。
+
+- 成员档案不由注册创建，只由白名单 `activateProfile` 建。普通 `PLAYER` 码注册后是 `PENDING_PROFILE`，直接上传头像回 `43200 profile not found`；验收走管理员码注册 + `POST /profile/admin/members/activate` 激活自己。
+- Windows bash 下 curl 请求体带中文会变成 GBK 字节，Jackson 报 `Invalid UTF-8 middle byte`，再被 auth 的 `@ExceptionHandler(Exception.class)` 吞成 `50000`，日志里什么都没有。验收脚本内一律 ASCII。
+- 两个 Dockerfile 都没有构建阶段：后端 `mvn package` 后 `build backend`；前端必须先 `npm run build`，否则 `up --build` 只会 COPY 旧 dist。
+- `mktemp -d` 返回的 `/tmp/...` 传给原生 python/curl 会读不到文件，用 `C:/...` 形式的 scratch 目录。
+
+### 下一步
+
+1. **SMTP**：找回密码仍然发不出信。要真做需要发信 QQ 邮箱 + SMTP 授权码，放进 `compose.local.env`，不进仓库。
+2. **提交**：后端 + 前端 + 文档都在工作区未提交（含本轮账号级头像的 3 个新文件）。
+3. **补「无档案账号」契约测试**：本轮用真容器验证，自动化测试还欠一条（刚注册、未建档的账号走完个人中心全部按钮）。
+
+## 2026-11-30（夜）｜修官网个人档案页对新注册用户整页失败：账号级头像解耦
+
+### 现象
+
+花蝉报「个人信息页上传图片失败、个人信息保存也失败」。**我先修错了站**——跑去改云盘（8140）的三处头像入口，他纠正「我让你做的是北冥官网不是云盘」后才回到官网（8080）。
+
+### 根因（已复现）
+
+普通邀请码注册的账号是 `PENDING_PROFILE`、`profile_members` 里没有档案行；profile 三个个人接口第一行都是 `profileByUserId()`，无档案直接 `43200`：
+
+- `GET /profile/me` → 43200
+- `POST /profile/me/avatar` → 43200
+- `PATCH /auth/me/contacts`（联系方式）**是好的**，写库成功
+
+「保存失败」是假象：前端 `refreshBoth()` 里 `await run(() => getMyProfile())` 抛错，把已经成功的联系方式保存压进了 catch。
+
+### 改动
+
+- `V23__add_avatar_url_to_auth_users.sql`：`auth_users.avatar_url`
+- `core/AccountAvatarStore.java` 契约 + `auth/AuthAccountAvatarStore.java`（`JdbcAccountAvatarStore`，写 `auth_users.avatar_url`）
+- `ProfileModule.java`：`me()` 无档案返回账号视图；上传/删除头像按 `hasProfile()` 分支；Store 加 `hasProfile()` / `memberProfileOrNull()`（档案无头像时回落账号头像）
+- `docs/api-reference.md` 增「零、没有成员档案的账号」
+
+**不采取「注册即建 PENDING 档案」**：`activateFromWhitelist` 幂等返回 `ALREADY_ACTIVE`，不会把 PENDING 升成 ACTIVE，用户会永远不是成员。
+
+### 验证
+
+- 契约测试 26/26（ProfileAvatar 9、AuthContacts 13、模块边界扫描 4）
+- 真容器：PENDING 账号 `GET /profile/me` 200、上传 200 → `av-usr_…-1796052533979.png`、免鉴权取图 200 且 **70 字节逐字节一致**、`auth_users.avatar_url` 落库
+- `beiming-backend` healthy、前端 8080 返回 200
+
+### 教训
+
+之前 19:20 那次容器验收用 `ADMINVIEW-CODE` 注册 + `activate` 自我建档，测的是**有档案**路径，九步全绿；前端也只在管理员账号上点过。**整条链路唯一会失败的那类用户从没被走过**。以后验收矩阵必须包含一个「刚注册、什么流程都没走」的账号。
+
+### 下一步
+
+
+### 2026-11-30（深夜）转场 2+3+4 落地（花蝉选定 234）
+
+三项都已上线并实测，不是「改完就说好了」：
+
+| 项 | 实现 | 实测证据 |
+|---|---|---|
+| ② 分层错峰 | `.content-swap > *:not(:only-child)` 与 `.content-swap > *:only-child > *` 两套选择器，延迟 30/85/140/195/250ms | `animationDelay` = `0.03 / 0.085 / 0.14` |
+| ③ 水墨擦过 | `isMajorJump()` 只在换一级分区时渲染 `.ink-wipe`，clip-path 圆扩 480ms（前 35% 铺满、后 65% 散掉） | 公告→指南 `wipe:true`；列表→详情 `wipe:false` 且方向为 `deeper` |
+| ④ 共享元素 | 新建 `components/common/TransitionLink.tsx`，点击时 `startViewTransition(() => flushSync(() => navigate(to, { state })))` | monkey-patch 计数 `vtCalls:1`；详情页 h1 挂载即有标题 |
+
+**时长调参**：同级 240→420ms、纵深 280→460ms，缓动 `(.22,.61,.36,1)`→`(.16,1,.3,1)`，位移 6→14px / 18→30px，入场起点 0.55→0.62。
+
+**④ 的坑（重要）**：react-router-dom 是 v7.16，但 `<Link viewTransition>` 只在 **data router**（`createBrowserRouter` + `RouterProvider`）下接线；我们用 `<BrowserRouter><Routes>`，该属性被**静默忽略** —— 3 次点击计数全 0。没迁 data router（要重写全站 30 处路由），改用 TransitionLink 自己包一跳；必须 `flushSync`，否则 startViewTransition 拍新快照时 React 还没渲染完。
+
+**共享元素的前置条件**：详情页标题要在**新页面挂载时**就存在。列表点进来时把标题塞进 `navigate` 的 state，详情页 `initialTitle ?? data?.title`。等接口回来才渲染标题，过渡会退化成一整页淡入。
+
+**根快照必须关**：`::view-transition-old(root)/new(root) { animation: none }`，否则整页交叉淡入和 content-swap 的推入叠成双重动画，观感是闪一下。
+
+**分层选择器踩过的坑**：先写死 `.content-swap > * > *`，首页对、列表页错 —— 列表页顶层就是多个块，`> * > *` 命中的是「各自父级的第一子」，三段延迟全是 0.03s。用 `:only-child` 分开两种页面结构才对。
+
+**已验证不破坏**：前端 48/48。
+
+### 布局 A+B+D（已选，未开工）
+
+首屏照 B 给服务器地址与加入入口，往下照 A 收紧到 5 个一级导航，D 提供滚动节奏。属结构性改造（11 个导航、首页 8 个同模板区块、10 个列表页抽泛型），单独一轮做，不和转场混在一起。

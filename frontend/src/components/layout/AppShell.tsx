@@ -54,11 +54,14 @@ export function ShellRoute({ direction, children }: { direction: NavDirection; c
   const { pathname } = useLocation()
 
   return (
-    <div key={pathname} className={cn('content-swap', `content-swap--${direction}`)}>
+    <>
+      {/* 2026-12-01 花蝉：水墨擦过太晃眼，停用。换页只做内容层 5–10px 淡入。 */}
+      <div key={pathname} className={cn('content-swap', `content-swap--${direction}`)}>
       {/* 边界挂在这一层：页面写错只白这一块，顶栏/侧栏还在，用户点得走。
           挂在 AppShell 外层就没用了 —— 那时整棵壳跟着一起被卸载，又回到「退不回去」。 */}
       <PageErrorBoundary>{children}</PageErrorBoundary>
-    </div>
+      </div>
+    </>
   )
 }
 

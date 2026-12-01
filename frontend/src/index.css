@@ -321,14 +321,33 @@
 .bm-nav-inner::-webkit-scrollbar {
   display: none;
 }
+/* 导航项整块靠右，和左侧「北冥」拉开距离。
+   原先只有 flex:1 而没有对齐方式，块被撑满后内容从左端开始排，
+   视觉上就和 logo 贴在一起了。
+   窄屏必须退回左对齐：内容宽度超过容器时 justify-end 会把最左边几项
+   推出滚动区，用户再也滚不回来。 */
 .bm-nav-links {
   flex: 1 1 auto;
   min-width: 0;
+  justify-content: flex-end;
+}
+@media (max-width: 1023px) {
+  .bm-nav-links {
+    justify-content: flex-start;
+  }
 }
 
 /* 顶栏：深色版是 bg-surface（深灰），浅色下要和纸面拉开一档并留一道墨线 */
 .paper-light .bm-nav {
   background-color: rgba(247, 245, 240, 0.86);
+  /* 顶栏是 fixed 定位、渲染在 .paper-light 子树之外，所以拿不到纸面主题的文字变量，
+     text-text-primary / text-ink 全走了 :root 的深色主题值 #F7F5F0（纸白）——
+     悬停时文字变成和背景一个色，用户看到的就是「鼠标挪上去直接透明了」
+     （2026-12-01 花蝉报）。这里在顶栏块内把纸面的文字变量重声明一遍。 */
+  --color-text-primary: #1A1A1A;
+  --color-text-secondary: #4A4A4A;
+  --color-text-muted: #5A5A5A;
+  --color-ink: #1A1A1A;
   -webkit-backdrop-filter: blur(12px) saturate(140%);
   backdrop-filter: blur(12px) saturate(140%);
   border-bottom-color: rgba(26, 26, 26, 0.10);
@@ -859,8 +878,8 @@
 
   @keyframes bm-content-in {
     0% {
-      opacity: 0.55;
-      transform: translateY(6px);
+      opacity: 0.88;
+      transform: translateY(5px);
     }
     100% {
       opacity: 1;
@@ -870,8 +889,8 @@
 
   @keyframes bm-content-in-deeper {
     0% {
-      opacity: 0.55;
-      transform: translateX(18px);
+      opacity: 0.88;
+      transform: translateX(10px);
     }
     100% {
       opacity: 1;
@@ -881,8 +900,8 @@
 
   @keyframes bm-content-in-shallower {
     0% {
-      opacity: 0.55;
-      transform: translateX(-18px);
+      opacity: 0.88;
+      transform: translateX(-10px);
     }
     100% {
       opacity: 1;
@@ -891,25 +910,73 @@
   }
 
   .content-swap {
-    animation: bm-content-in 240ms cubic-bezier(.22, .61, .36, 1) both;
+    animation: bm-content-in 240ms cubic-bezier(.4, 0, .2, 1) both;
   }
 
   /* 纵深位移比上浮稍长一点：横向 18px 在 240ms 内比纵向 6px 更容易被看见，
      时长给到 280ms 才不显得急。 */
   .content-swap--deeper {
-    animation: bm-content-in-deeper 280ms cubic-bezier(.22, .61, .36, 1) both;
+    animation: bm-content-in-deeper 260ms cubic-bezier(.4, 0, .2, 1) both;
   }
 
   .content-swap--shallower {
-    animation: bm-content-in-shallower 280ms cubic-bezier(.22, .61, .36, 1) both;
+    animation: bm-content-in-shallower 260ms cubic-bezier(.4, 0, .2, 1) both;
   }
+
+  /* ── 分层：页面第一层子块依次落位（2026-11-30 花蝉选「2 分层错峰」）──
+     原来整页同时做一个动作，所以显得单调。现在标题 / 工具条 / 主体各差 55ms 进场。
+     只作用于 `.content-swap > * > *`（页面根容器的直接子元素）：首页是各个 section，
+     列表页是标题区与内容区；不往表格行里逐行错峰 —— 那会拖到一秒以上，反而像卡住。 */
+  @keyframes bm-block-in {
+    0% {
+      opacity: 0.9;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* 页面结构有两种，用 :only-child 分开，避免两层同时挂动画：
+     - 列表/详情页直接返回多个顶层块（标题、工具条、内容区）→ 对 content-swap 的直接子元素错峰；
+     - 首页把 7 个 section 包在一个根 div 里 → 只能对它里面的那一层错峰。
+     实测过写死 `> * > *`：首页对、列表页会命中"各自父级的第一子"，三段延迟全是 0.03s。 */
+  .content-swap > *:not(:only-child),
+  .content-swap > *:only-child > * {
+    animation: bm-block-in 240ms cubic-bezier(.4, 0, .2, 1) both;
+  }
+  /* 2026-12-01 花蝉：转场太晃眼睛，去掉逐块错峰 —— 所有块同时淡入，只留 6px 上浮。
+     原来 30/85/140/195/250ms 的阶梯在快速翻页时像「一排东西依次跳出来」。 */
+
+  /* ── 共享元素过渡（2026-11-30 花蝉选「4 共享元素」）──
+     只让带 view-transition-name 的元素做动画。根元素的默认过渡（整页交叉淡入）
+     必须关掉：否则页面先整体淡出再淡入，和 content-swap 的推入叠成双重动画，
+     观感是「闪一下」。 */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 260ms;
+    animation-timing-function: cubic-bezier(.4, 0, .2, 1);
+  }
+
+  /* ── 一级分区的「水墨擦过」：2026-12-01 花蝉说太晃眼，停用 ──
+     原来的做法是 circle() 圆扩铺满再散掉，480ms 里有一段时间整屏被深色盖住，
+     快速点几下导航会觉得闪。现在换页只做内容层的 5–10px 淡入，不再盖整屏。
+     规则留着但不渲染（AppShell 不再输出 .ink-wipe），要回滚改一行即可。 */
 
   /* 系统设了「减少动态效果」就整段关掉：
      换页本身仍然发生，只是不再位移。信息一点不少。 */
   @media (prefers-reduced-motion: reduce) {
     .content-swap,
     .content-swap--deeper,
-    .content-swap--shallower {
+    .content-swap--shallower,
+    .content-swap > *:not(:only-child),
+    .content-swap > *:only-child > *,
+    .ink-wipe {
       animation: none;
     }
   }
@@ -996,11 +1063,13 @@
   .bm-drop {
     position: fixed;
     right: 16px;
-    /* 高度取视口 61.8%（花蝉定的「页面的 0.618」），靠 top + height 表达，
-       不用 top:50% + translate —— 后者和宽度过渡叠在一起会跳。
-       顶栏是 fixed z-50 的 56px，19.1vh 在最小桌面视口也大于它，两层不交叉。 */
-    top: 19.1vh;
-    height: 61.8vh;
+    /* 高度取视口 78%、上下各留 11%。原先是 61.8%（花蝉定的「页面的 0.618」），
+       但点头像弹出用户浮层要占 190px，11 项菜单加搜索框就顶出面板底部被裁
+       ——2026-12-01 他要求「适当加长、多留白给拓展用」，改成 78%。
+       靠 top + height 表达，不用 top:50% + translate —— 后者和宽度过渡叠在一起会跳。
+       顶栏是 fixed 的 56px，11vh 在最小桌面视口也大于它，两层不交叉。 */
+    top: 11vh;
+    height: 78vh;
     z-index: 40;
     /* 三态里的 hidden：整个面板滑到右缘外，只留右缘那个小三角 */
     opacity: 0;
@@ -1024,16 +1093,16 @@
     --bm-mx: 50%;
     --bm-my: 0%;
     background:
-      linear-gradient(170deg, rgb(255 255 255 / 0.20) 0%, rgb(255 255 255 / 0.055) 26%, rgb(255 255 255 / 0) 62%) top / 100% 46% no-repeat,
-      linear-gradient(135deg, rgb(255 255 255 / 0.09) 0%, rgb(255 255 255 / 0.02) 40%, rgb(255 255 255 / 0.055) 100%),
-      linear-gradient(160deg, rgb(180 220 236 / 0.10) 0%, rgb(150 190 215 / 0.04) 45%, rgb(120 160 190 / 0.09) 100%),
-      color-mix(in srgb, var(--color-surface) 34%, transparent);
+      linear-gradient(170deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0.04) 26%, rgb(255 255 255 / 0) 62%) top / 100% 46% no-repeat,
+      linear-gradient(135deg, rgb(255 255 255 / 0.07) 0%, rgb(255 255 255 / 0.015) 40%, rgb(255 255 255 / 0.04) 100%),
+      linear-gradient(160deg, rgb(180 220 236 / 0.08) 0%, rgb(150 190 215 / 0.03) 45%, rgb(120 160 190 / 0.07) 100%),
+      color-mix(in srgb, var(--color-surface) 18%, transparent);
     /* ⚠ 顺序不能反：前缀在前、标准在后。
        esbuild 压缩时会按「同属性族」合并，把标准写法排在 -webkit- 之后就只剩
        -webkit-backdrop-filter 一条；Chrome 不认这个前缀（CSS.supports 返回 false），
        整条声明作废，computed 变成 none —— 玻璃就成了一张塑料片。 */
-    -webkit-backdrop-filter: blur(34px) saturate(185%) brightness(1.02);
-    backdrop-filter: blur(34px) saturate(185%) brightness(1.02);
+    -webkit-backdrop-filter: blur(42px) saturate(200%) brightness(1.04);
+    backdrop-filter: blur(42px) saturate(200%) brightness(1.04);
     border: 0;
     box-shadow:
       0 22px 52px -18px rgb(0 0 0 / 0.75),
@@ -1045,7 +1114,9 @@
       width 420ms cubic-bezier(.34,.78,.24,1),
       border-radius 420ms cubic-bezier(.34,.78,.24,1),
       background 420ms cubic-bezier(.34,.78,.24,1),
-      box-shadow 260ms ease;
+      box-shadow 260ms ease,
+      opacity 300ms ease,
+      transform 420ms cubic-bezier(.34,.78,.24,1);
     overflow: hidden;
     isolation: isolate;
   }
@@ -1396,6 +1467,12 @@
      space-evenly 让空白摊到各项之间，视觉上自然撑满整栏。 */
   .bm-drop.is-open .bm-drop-menu {
     flex: 1 1 auto;
+    /* 菜单本身可滚：点头像弹出用户浮层要占 190px，11 项菜单再加搜索框就顶出面板底部，
+       靠 overflow:hidden 直接裁掉——花蝉看到的就是「点个人显示不全、搜索框被挡一半」。
+       min-height:0 是 flex 子项能滚的前提，少了它 overflow 不生效。 */
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
     justify-content: space-evenly;
   }
 

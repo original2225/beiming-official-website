@@ -14,6 +14,20 @@ export function setTokenGetter(fn: () => string | null) {
   tokenGetter = fn
 }
 
+let unauthorizedHandler: (() => void) | null = null
+
+/**
+ * 注册「登录态已失效」回调，由 providers 在启动时挂上。
+ *
+ * <p>为什么要全局处理：会话过期后后端一律回 401 / 41001，但前端持久化的 user 对象还在，
+ * 顶栏照旧显示用户名和首字母，用户以为自己还登录着。这时点上传头像、提交白名单都只会
+ * 拿到 401，页面报一句「失败」——2026-12-01 的「头像不能上传」就是这么来的。
+ * 收到这个信号必须清掉登录态并把人送回登录页，不能静默吞掉。
+ */
+export function setUnauthorizedHandler(fn: () => void) {
+  unauthorizedHandler = fn
+}
+
 /** 构建完整请求 URL */
 export function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>): string {
   const url = new URL(path, API_BASE_URL)
@@ -45,11 +59,13 @@ export async function request<T>(
     res = await fetch(url, {
       method,
       headers: {
-        'Content-Type': 'application/json',
+        // FormData 必须交给浏览器自己设 Content-Type（要带 boundary），
+        // 手写 application/json 会把 multipart 请求体当字符串发出去。
+        ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...(tokenGetter?.() ? { Authorization: `Bearer ${tokenGetter!()}` } : {}),
         ...headers,
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       signal: abortSignal,
     })
   } catch (e) {
@@ -80,6 +96,9 @@ export async function request<T>(
 
   if (json && typeof json.code === 'number') {
     if (json.code !== 0) {
+      // token 过期/被清掉时后端回 41001（HTTP 401）。先通知全局清登录态，
+      // 再抛错，避免页面停在「看着已登录、做什么都失败」的状态里。
+      if (json.code === 41001 || res.status === 401) unauthorizedHandler?.()
       throw new ApiError(json.code, json.message || `请求失败（HTTP ${res.status}）`, json.requestId, json.errors)
     }
     return json.data

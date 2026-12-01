@@ -72,3 +72,20 @@ export function navDirectionOf(from: string, to: string): NavDirection {
   if (toDepth < fromDepth) return 'shallower'
   return 'lateral'
 }
+
+/** 路径的第一段（首页 `/` 记作 `home`）。 */
+function firstSegment(pathname: string): string {
+  return pathname.split('/').filter(Boolean)[0] ?? 'home'
+}
+
+/**
+ * 是否「换了一级分区」——只有这种跳转才播水墨擦过。
+ *
+ * 同一分区内部不播：列表 ↔ 详情由方向推入负责，再盖一层墨会把方向感冲掉；
+ * `/me/profile` ↔ `/me/security` 更是同层平移，盖墨等于无端打扰。
+ */
+export function isMajorJump(from: string, to: string): boolean {
+  if (from === to) return false
+  if (navDepthOf(from) > 1 || navDepthOf(to) > 1) return false
+  return firstSegment(from) !== firstSegment(to)
+}

@@ -162,6 +162,52 @@ class AuthController {
         return ok(null);
     }
 
+    /**
+     * 更新 QQ 号与 QQ 邮箱。契约见 api-reference「用户信息模块接口」第二节。
+     *
+     * <p>三个字段都可选但至少给一个；未出现的字段不修改。两个 verified 恒为 false。
+     */
+    @PatchMapping("/me/contacts")
+    ResponseEntity<Map<String, Object>> updateContacts(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                       @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        String qqNumber = optionalString(body, "qqNumber");
+        String email = optionalString(body, "email");
+        String reason = optionalString(body, "reason");
+        return ok(store.updateContacts(session, qqNumber, email, reason));
+    }
+
+    /** 清除一项联系方式。resetting 只接受 qq / email；未设置该项返回 404/43120。 */
+    @DeleteMapping("/me/contacts")
+    ResponseEntity<Map<String, Object>> clearContacts(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        String resetting = optionalString(body, "resetting");
+        String reason = optionalString(body, "reason");
+        return ok(store.clearContacts(session, resetting, reason));
+    }
+
+    /** 发邮箱验证码。2026-12-01 起邮箱验证是真的：SMTP 发码 → 校验 → email_verified=true。 */
+    @PostMapping("/me/email/code")
+    ResponseEntity<Map<String, Object>> sendEmailCode(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        store.sendEmailCode(session, requiredString(body, "email"));
+        return ok(null);
+    }
+
+    /** 校验验证码，通过才把邮箱标记为已验证。 */
+    @PostMapping("/me/email/verify")
+    ResponseEntity<Map<String, Object>> verifyEmailCode(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        return ok(store.verifyEmailCode(session, requiredString(body, "email"), requiredString(body, "code")));
+    }
+
     @PostMapping("/password-reset/request")
     ResponseEntity<Map<String, Object>> requestPasswordReset(@RequestBody(required = false) Map<String, Object> body) {
         body = bodyOrEmpty(body);
@@ -627,6 +673,14 @@ interface AuthPersistence {
      * ACTIVE。这里补一条最小写入：只更新 status / updated_at，不碰密码、角色与显示名。
      */
     void persistUserStatus(UserAccount user);
+
+    /**
+     * 持久化 QQ 号与 QQ 邮箱（auth 2026-11-30 新增）。
+     *
+     * <p>与 persistUserStatus 同理：只改这两列和 updated_at，不碰密码、角色、状态。
+     * 两个 {@code *_verified} 恒写 false —— 仓库没有验证通道，写 true 就是造假。
+     */
+    void persistContacts(UserAccount user);
 }
 
 class NoopAuthPostgresPersistence implements AuthPersistence {
@@ -694,6 +748,11 @@ class NoopAuthPostgresPersistence implements AuthPersistence {
     }
 
     @Override
+    public void persistContacts(UserAccount user) {
+        // 内存模式没有联系方式列可写；重启语义不存在，无需持久化。
+    }
+
+    @Override
     public void persistReplayRequest(HttpServletRequest request, String actorUserId, int responseCode) {
     }
 }
@@ -731,7 +790,7 @@ class AuthPostgresPersistence implements AuthPersistence {
         Map<String, MinecraftBinding> bindingsByUserId = loadBindings();
         jdbc.query("""
                 SELECT user_id, username, display_name, password_hash, roles::text, permissions::text, status,
-                       created_at, updated_at, last_login_at
+                       created_at, updated_at, last_login_at, qq_number, qq_verified, email, email_verified
                 FROM auth_users
                 """, result -> {
             UserAccount account = new UserAccount(
@@ -747,6 +806,12 @@ class AuthPostgresPersistence implements AuthPersistence {
             if (result.getTimestamp("last_login_at") != null) {
                 account.lastLoginAt = timestampOf(result.getTimestamp("last_login_at"));
             }
+            // 联系方式必须在同一条读回里填进 UserAccount，否则重启后静默消失。
+            // 这是本项目已复发六次的「写库了但读不回」假持久化。
+            account.qqNumber = result.getString("qq_number");
+            account.qqVerified = result.getBoolean("qq_verified");
+            account.email = result.getString("email");
+            account.emailVerified = result.getBoolean("email_verified");
             // MC 绑定必须一起读回来。原来这里只查 auth_users，不碰
             // auth_minecraft_bindings —— 结果绑定写进库了，但后端一重启
             // 所有人绑定集体消失（2026-11-27 实测：库里数据在、/me 返回 null）。
@@ -963,6 +1028,15 @@ class AuthPostgresPersistence implements AuthPersistence {
                 user.status, timestamp(user.updatedAt), user.id);
     }
 
+    @Override
+    public void persistContacts(UserAccount user) {
+        // 只写联系方式两列与更新时间。两个 *_verified 恒为 false，
+        // 即便内存里被误置 true 也在这里强制拉回 false —— 没有验证通道就不许有验证态。
+        // qq 没有验证通道，恒 false；email 现在走真验证码（AuthStore.verifyEmailCode），如实写 user.emailVerified。
+        jdbc.update("UPDATE auth_users SET qq_number = ?, qq_verified = false, email = ?, email_verified = ?, updated_at = ? WHERE user_id = ?",
+                user.qqNumber, user.email, user.emailVerified, timestamp(user.updatedAt), user.id);
+    }
+
     private void upsertUser(UserAccount user) {
         jdbc.update("""
                 INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at)
@@ -1070,9 +1144,21 @@ class AuthPostgresPersistence implements AuthPersistence {
 class AuthStore implements AuthSessionResolver {
     private static final Set<String> VALID_ROLES = Set.of("OWNER", "ADMIN", "HELPER", "USER");
     private static final Set<String> VALID_PERMISSIONS = Set.of("NODE_READ", "NODE_WRITE", "CONTAINER_OPERATE", "VM_OPERATE", "FILE_MANAGE", "TERMINAL_ACCESS", "HIGH_RISK_APPROVE");
+    /** QQ 号：5–12 位纯数字。契约见 api-reference「用户信息模块接口」。 */
+    private static final java.util.regex.Pattern QQ_NUMBER_PATTERN = java.util.regex.Pattern.compile("^[0-9]{5,12}$");
+    /** 本阶段只接受 QQ 邮箱：<QQ号>@qq.com，前缀必须是以非 0 开头的 5–12 位数字。 */
+    private static final java.util.regex.Pattern QQ_EMAIL_PATTERN = java.util.regex.Pattern.compile("^[1-9][0-9]{4,11}@qq\\.com$");
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AuthPersistence persistence;
+    private final cn.beiming.notification.MailService mailService;
+    /** 邮箱验证码：key = userId。放内存即可——码 10 分钟就过期，重启后让用户重发一次无妨。 */
+    private final Map<String, EmailCodeRecord> emailCodes = new ConcurrentHashMap<>();
+    /** 验证码有效期、同账号发码冷却、单个码最多尝试次数。 */
+    private static final java.time.Duration EMAIL_CODE_TTL = java.time.Duration.ofMinutes(10);
+    private static final java.time.Duration EMAIL_CODE_COOLDOWN = java.time.Duration.ofSeconds(60);
+    private static final int EMAIL_CODE_MAX_ATTEMPTS = 5;
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
     private final Map<String, UserAccount> usersById = new ConcurrentHashMap<>();
     private final Map<String, String> userIdByUsername = new ConcurrentHashMap<>();
     private final Map<String, SessionRecord> sessions = new ConcurrentHashMap<>();
@@ -1147,8 +1233,9 @@ class AuthStore implements AuthSessionResolver {
     private boolean failNextSessionCreation;
     private boolean failNextAudit;
 
-    AuthStore(AuthPersistence persistence) {
+    AuthStore(AuthPersistence persistence, cn.beiming.notification.MailService mailService) {
         this.persistence = persistence;
+        this.mailService = mailService;
     }
 
     synchronized void reset() {
@@ -1242,6 +1329,27 @@ class AuthStore implements AuthSessionResolver {
     synchronized void clearUserIndexesForReloadTest() {
         usersById.clear();
         userIdByUsername.clear();
+    }
+
+    /**
+     * 只读地按用户名取内存里的账号，供测试断言内存态。
+     *
+     * <p>持久化验收必须看内存态而不是 HTTP 响应——HTTP 会被内存响应模型冒充成
+     * 持久化，库没写、读没做也照样返回正常 JSON。
+     */
+    synchronized UserAccount userByUsernameForTests(String username) {
+        String userId = userIdByUsername.get(username.toLowerCase(Locale.ROOT));
+        return userId == null ? null : usersById.get(userId);
+    }
+
+    /**
+     * 测试用：按 action 统计内存审计条数。
+     *
+     * <p>auth 模块的审计只进内存列表（与 changePassword 同规格），
+     * 只有 register/login/logout 三处会另走 insertAudit 落 app_audit_logs。
+     */
+    synchronized long auditCountForTests(String action) {
+        return audits.stream().filter(record -> action.equals(record.action)).count();
     }
 
     synchronized void seedLocalDevDataIfEmpty() {
@@ -1518,6 +1626,169 @@ class AuthStore implements AuthSessionResolver {
                 .filter(session -> !session.id.equals(current.session.id))
                 .forEach(session -> session.revoked = true);
         audit("AUTH_PASSWORD_CHANGED", current.user, current.user, "SUCCESS", reason, null, null);
+    }
+
+    /**
+     * 发一封邮箱验证码。
+     *
+     * <p>2026-12-01 花蝉要「真实绑定 QQ 邮箱」。过去 email_verified 恒为 false、旧实现里
+     * 还有个「只检查非空、从不校验内容」的假验证码（已删）。现在接真 SMTP：验证通过才置 true，
+     * 发不出去就明确报「通道未配置」/「发送失败」，绝不假装成功。</p>
+     */
+    synchronized void sendEmailCode(CurrentSession current, String email) {
+        if (email == null || !QQ_EMAIL_PATTERN.matcher(email).matches()) {
+            throw ApiException.badRequest("email");
+        }
+        for (UserAccount other : usersById.values()) {
+            if (!other.id.equals(current.user.id) && email.equals(other.email)) {
+                throw new ApiException(43118, HttpStatus.CONFLICT, "email already in use");
+            }
+        }
+        if (!mailService.isConfigured()) {
+            throw new ApiException(43121, HttpStatus.SERVICE_UNAVAILABLE, "mail channel not configured");
+        }
+        Instant now = Instant.now();
+        EmailCodeRecord previous = emailCodes.get(current.user.id);
+        if (previous != null && previous.createdAt().plus(EMAIL_CODE_COOLDOWN).isAfter(now)) {
+            throw new ApiException(43122, HttpStatus.TOO_MANY_REQUESTS, "verification code requested too soon");
+        }
+        String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        emailCodes.put(current.user.id, new EmailCodeRecord(current.user.id, email, code, now.plus(EMAIL_CODE_TTL), now, 0));
+        try {
+            mailService.send(email, "北冥官网 · 邮箱验证码",
+                    "你的验证码是 " + code + "，10 分钟内有效。\n如果不是你本人操作，忽略本邮件即可。");
+        } catch (cn.beiming.notification.MailService.MailDeliveryException e) {
+            emailCodes.remove(current.user.id);
+            throw new ApiException(43123, HttpStatus.BAD_GATEWAY, "mail delivery failed");
+        }
+        audit("AUTH_EMAIL_CODE_SENT", current.user, current.user, "SUCCESS", null, null, null);
+    }
+
+    /**
+     * 校验验证码，通过才真正把邮箱绑上（email_verified = true）。
+     *
+     * <p>这是本仓第一个真实生效的验证态；其它地方硬写 false 是因为当时没有验证通道。</p>
+     */
+    synchronized Map<String, Object> verifyEmailCode(CurrentSession current, String email, String code) {
+        if (email == null || !QQ_EMAIL_PATTERN.matcher(email).matches()) {
+            throw ApiException.badRequest("email");
+        }
+        if (code == null || !code.matches("\\d{6}")) {
+            throw ApiException.badRequest("code");
+        }
+        EmailCodeRecord record = emailCodes.get(current.user.id);
+        if (record == null || !record.email().equals(email)) {
+            throw new ApiException(43124, HttpStatus.BAD_REQUEST, "no pending verification");
+        }
+        if (record.expiresAt().isBefore(Instant.now())) {
+            emailCodes.remove(current.user.id);
+            throw new ApiException(43125, HttpStatus.BAD_REQUEST, "verification code expired");
+        }
+        if (record.attempts() >= EMAIL_CODE_MAX_ATTEMPTS) {
+            emailCodes.remove(current.user.id);
+            throw new ApiException(43126, HttpStatus.TOO_MANY_REQUESTS, "too many attempts");
+        }
+        if (!record.code().equals(code)) {
+            emailCodes.put(current.user.id, record.withAttempt());
+            throw new ApiException(43127, HttpStatus.BAD_REQUEST, "verification code incorrect");
+        }
+        UserAccount user = current.user;
+        user.email = email;
+        user.emailVerified = true;
+        user.updatedAt = Instant.now();
+        persistence.persistContacts(user);
+        emailCodes.remove(current.user.id);
+        audit("AUTH_EMAIL_VERIFIED", user, user, "SUCCESS", null, null, null);
+        return userSummary(user);
+    }
+
+    /** 邮箱验证码记录。 */
+    private record EmailCodeRecord(String userId, String email, String code, Instant expiresAt, Instant createdAt, int attempts) {
+        EmailCodeRecord withAttempt() {
+            return new EmailCodeRecord(userId, email, code, expiresAt, createdAt, attempts + 1);
+        }
+    }
+
+    /**
+     * 更新 QQ 号与 QQ 邮箱（auth 2026-11-30 新增，契约见 api-reference「用户信息模块接口」）。
+     *
+     * <p>三个字段都可选但至少给一个；未出现的字段不修改。
+     * 两个 verified 一律写 false —— 没有验证通道就不许有验证态。
+     */
+    synchronized Map<String, Object> updateContacts(CurrentSession current, String qqNumber, String email, String reason) {
+        if (qqNumber == null && email == null) {
+            throw ApiException.badRequest("contacts");
+        }
+        if (qqNumber != null && !QQ_NUMBER_PATTERN.matcher(qqNumber).matches()) {
+            throw ApiException.badRequest("qqNumber");
+        }
+        if (email != null && !QQ_EMAIL_PATTERN.matcher(email).matches()) {
+            throw ApiException.badRequest("email");
+        }
+        if (qqNumber != null && email != null) {
+            String emailPrefix = email.substring(0, email.indexOf('@'));
+            if (!emailPrefix.equals(qqNumber)) {
+                throw new ApiException(43117, HttpStatus.CONFLICT, "qq and email mismatch");
+            }
+        }
+        // 唯一性：非空时全局唯一，被其他账号占用即冲突。
+        if (email != null) {
+            for (UserAccount other : usersById.values()) {
+                if (!other.id.equals(current.user.id) && email.equals(other.email)) {
+                    throw new ApiException(43118, HttpStatus.CONFLICT, "email already in use");
+                }
+            }
+        }
+        if (qqNumber != null) {
+            for (UserAccount other : usersById.values()) {
+                if (!other.id.equals(current.user.id) && qqNumber.equals(other.qqNumber)) {
+                    throw new ApiException(43119, HttpStatus.CONFLICT, "qq number already in use");
+                }
+            }
+        }
+        UserAccount user = current.user;
+        if (qqNumber != null) user.qqNumber = qqNumber;
+        if (email != null && !email.equals(user.email)) {
+            // 换了新邮箱：旧的验证态作废，得重新走一次验证码。
+            user.email = email;
+            user.emailVerified = false;
+        }
+        user.qqVerified = false;
+        user.updatedAt = Instant.now();
+        persistence.persistContacts(user);
+        audit("AUTH_CONTACTS_UPDATED", user, user, "SUCCESS", reason, null, null);
+        return userSummary(user);
+    }
+
+    /**
+     * 清除一项联系方式。resetting 只接受 qq / email。
+     * 指定的那一项本来没设置时返回 404/43120（contact not set）。
+     */
+    synchronized Map<String, Object> clearContacts(CurrentSession current, String resetting, String reason) {
+        boolean clearQq = "qq".equals(resetting);
+        boolean clearEmail = "email".equals(resetting);
+        if (!clearQq && !clearEmail) {
+            throw ApiException.badRequest("resetting");
+        }
+        UserAccount user = current.user;
+        if (clearQq && user.qqNumber == null) {
+            throw new ApiException(43120, HttpStatus.NOT_FOUND, "contact not set");
+        }
+        if (clearEmail && user.email == null) {
+            throw new ApiException(43120, HttpStatus.NOT_FOUND, "contact not set");
+        }
+        if (clearQq) {
+            user.qqNumber = null;
+            user.qqVerified = false;
+        }
+        if (clearEmail) {
+            user.email = null;
+            user.emailVerified = false;
+        }
+        user.updatedAt = Instant.now();
+        persistence.persistContacts(user);
+        audit("AUTH_CONTACTS_CLEARED", user, user, "SUCCESS", reason, null, null);
+        return userSummary(user);
     }
 
     synchronized void requestPasswordReset(String username) {
@@ -1934,6 +2205,10 @@ class AuthStore implements AuthSessionResolver {
                 "permissions", new ArrayList<>(user.permissions),
                 "status", user.status,
                 "minecraftBinding", user.minecraftBinding == null ? null : minecraftBindingMap(user.minecraftBinding),
+                "qqNumber", user.qqNumber,
+                "qqVerified", user.qqVerified,
+                "email", user.email,
+                "emailVerified", user.emailVerified,
                 "createdAt", user.createdAt.toString(),
                 "updatedAt", user.updatedAt.toString(),
                 "lastLoginAt", user.lastLoginAt == null ? null : user.lastLoginAt.toString()
@@ -1946,7 +2221,9 @@ class AuthStore implements AuthSessionResolver {
             throw new SessionCreationException("session creation failed");
         }
         String token = "ses_" + UUID.randomUUID();
-        Instant expiresAt = Instant.now().plus(2, ChronoUnit.HOURS);
+        // 会话 7 天（花蝉 2026-12-01 定）：原来 2 小时，玩家挂着不动就被踢下线，
+        // 顶栏还照样显示着用户名，一点操作全是 401——头像"传不上去"就是这么来的。
+        Instant expiresAt = Instant.now().plus(7, ChronoUnit.DAYS);
         sessions.put(token, new SessionRecord("ssn_" + UUID.randomUUID(), token, user.id, Instant.now(), expiresAt));
         return AuthController.mapOf("accessToken", token, "tokenType", "Bearer", "expiresAt", expiresAt.toString(), "user", userSummary(user));
     }
@@ -2158,6 +2435,16 @@ class UserAccount {
     Instant updatedAt;
     Instant lastLoginAt;
     MinecraftBinding minecraftBinding;
+    /**
+     * QQ 号与 QQ 邮箱（auth 模块 2026-11-30 新增）。
+     *
+     * <p>两个 verified 标志**恒为 false**：腾讯没有开放「验证某个 QQ 号属于谁」的接口，
+     * 仓库也没有 SMTP 通道。没有真发出并回收验证码就把它们置 true 是纯造假。
+     */
+    String qqNumber;
+    boolean qqVerified;
+    String email;
+    boolean emailVerified;
 
     UserAccount(String id, String username, String displayName, String passwordHash, Set<String> roles, Set<String> permissions, String status, Instant createdAt, Instant updatedAt) {
         this.id = id;

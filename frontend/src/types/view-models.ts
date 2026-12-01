@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { PageResult } from './api'
-import type { Status } from './common'
+import type { Status, Role } from './common'
 
 export interface ExamSessionView {
   sessionId: string
@@ -33,6 +33,11 @@ export interface NextActionView {
 }
 
 export interface ProfileView {
+  memberId?: string
+  displayName?: string
+  /** 站内地址 /api/v1/profile/avatars/<文件名>；未设置时为 null */
+  avatarUrl?: string | null
+  bio?: string | null
   groupName?: string
   milestones?: unknown[]
 }
@@ -61,10 +66,15 @@ export interface AdminContentView {
 }
 
 export interface AdminUserView {
-  userId: string
+  /** 后端 userSummary 返的是 id；前端原先按 userId 读，取到的永远是 undefined */
+  id: string
   username: string
+  displayName?: string
+  /** 后端返的是 roles 数组（一个账号可能挂多个角色），不是单个 role */
+  roles?: Role[]
   status?: Status
   createdAt?: string
+  lastLoginAt?: string
 }
 
 export type MetricsView = Record<string, ReactNode>

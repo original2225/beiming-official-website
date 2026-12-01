@@ -62,6 +62,20 @@ class WhitelistAutoApproveTest {
         cn.beiming.core.InvitationOriginResolver stubInvitationOriginResolver() {
             return userId -> ORIGIN.get();
         }
+
+        /**
+         * 生电服用例要带游戏账号，而真实解析器会去查 Mojang / 皮肤站，
+         * 单测环境既没网也不该依赖外部服务，所以给个固定桩。
+         * 加 @Primary 是为了压过生产的同名 @Component，避免两个候选让 ObjectProvider 报错。
+         */
+        @Bean
+        @org.springframework.context.annotation.Primary
+        cn.beiming.core.MinecraftIdentityResolver stubMinecraftIdentityResolver() {
+            return (name, platform) -> new cn.beiming.core.MinecraftIdentityResolver.Identity(
+                    name,
+                    "00000000000000000000000000000000",
+                    cn.beiming.core.MinecraftIdentityResolver.Platform.OFFLINE);
+        }
     }
 
     @Autowired
@@ -76,12 +90,11 @@ class WhitelistAutoApproveTest {
     }
 
     @Test
-    @DisplayName("WL-AUTO-001 管理员邀请码 + 考核通过 = 直接 APPROVED，不用人工审核")
-    void adminCodeAutoApproves() throws Exception {
-        ORIGIN.set(new cn.beiming.core.InvitationOriginResolver.Origin("ADMIN", true, "ADMIN-CO"));
-
+    @DisplayName("WL-AUTO-001 整合包服 + 考核通过 = 直接 APPROVED，不用人工审核")
+    void modpackPassedAutoApproves() throws Exception {
         JsonNode created = performJson(post("/api/v1/whitelist/me/applications")
-                .header("Authorization", bearer("user-token")), createBody("session-passed", "auto-admin-1", "MODPACK"), 201);
+                .header("Authorization", bearer("user-token")),
+                createBody("session-passed", "auto-modpack-1", "MODPACK", null), 201);
 
         assertThat(created.at("/data/status").asText()).isEqualTo("APPROVED");
         assertThat(created.at("/data/result").asText()).isEqualTo("APPROVED");
@@ -90,51 +103,54 @@ class WhitelistAutoApproveTest {
     }
 
     @Test
-    @DisplayName("WL-AUTO-002 普通玩家邀请码 + 考核通过 = 仍然 PENDING_REVIEW，审核不能绕过")
-    void playerCodeStillNeedsReview() throws Exception {
-        ORIGIN.set(new cn.beiming.core.InvitationOriginResolver.Origin("PLAYER", false, "PLAYER-C"));
+    @DisplayName("WL-AUTO-002 生电服 + 考核通过 = 仍然 PENDING_REVIEW，管理员码也不例外")
+    void survivalPassedStillNeedsReview() throws Exception {
+        ORIGIN.set(new cn.beiming.core.InvitationOriginResolver.Origin("ADMIN", true, "ADMIN-CO"));
 
         JsonNode created = performJson(post("/api/v1/whitelist/me/applications")
-                .header("Authorization", bearer("user-token")), createBody("session-passed", "auto-player-1", "MODPACK"), 201);
+                .header("Authorization", bearer("user-token")),
+                createBody("session-passed", "auto-survival-1", "SURVIVAL", "Steve"), 201);
 
         assertThat(created.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
         assertThat(created.at("/data/result").asText()).isEqualTo("PENDING");
     }
 
     @Test
-    @DisplayName("WL-AUTO-003 查不到邀请码来源 = 不放行，按普通玩家走审核")
-    void unknownOriginNeedsReview() throws Exception {
-        ORIGIN.set(null);
+    @DisplayName("WL-AUTO-003 生电服 + 普通玩家码 + 考核通过 = 同样要人工审核")
+    void survivalPlayerCodeStillNeedsReview() throws Exception {
+        ORIGIN.set(new cn.beiming.core.InvitationOriginResolver.Origin("PLAYER", false, "PLAYER-C"));
 
         JsonNode created = performJson(post("/api/v1/whitelist/me/applications")
-                .header("Authorization", bearer("user-token")), createBody("session-passed", "auto-none-1", "MODPACK"), 201);
+                .header("Authorization", bearer("user-token")),
+                createBody("session-passed", "auto-survival-2", "SURVIVAL", "SteveTwo"), 201);
 
         assertThat(created.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
     }
 
     @Test
-    @DisplayName("WL-AUTO-004 管理员邀请码但考核没过 = 直接拒（考点没过的分数不能不算）")
-    void adminCodeButExamFailedIsRejected() throws Exception {
-        ORIGIN.set(new cn.beiming.core.InvitationOriginResolver.Origin("ADMIN", true, "ADMIN-CO"));
-
-        // 比「留待审核」更严：考试未通过连申请都建不出来（44010），
-        // 管理员码也不能把没考过的人放进来。
+    @DisplayName("WL-AUTO-004 整合包服但考核没过 = 直接拒（考点没过的分数不能不算）")
+    void failedExamIsRejected() throws Exception {
         MvcResult result = mvc.perform(post("/api/v1/whitelist/me/applications")
                         .header("Authorization", bearer("user-token"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(createBody("session-failed", "auto-admin-failed-1", "MODPACK"))))
+                        .content(objectMapper.writeValueAsString(createBody("session-failed", "auto-failed-1", "MODPACK", null))))
                 .andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(409);
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(json.at("/code").asInt()).isEqualTo(44010);
     }
 
-    private Map<String, Object> createBody(String sessionId, String idempotencyKey, String serverType) {
+    private Map<String, Object> createBody(String sessionId, String idempotencyKey, String serverType, String minecraftName) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("examSessionId", sessionId);
         body.put("idempotencyKey", idempotencyKey);
         body.put("serverType", serverType);
+        if (minecraftName != null) {
+            // 生电服强制绑游戏账号，整合包留空也放行
+            body.put("minecraftName", minecraftName);
+            body.put("minecraftPlatform", "OFFLINE");
+        }
         body.put("materials", List.of(Map.of("type", "TEXT", "title", "说明", "content", "申请说明")));
         return body;
     }

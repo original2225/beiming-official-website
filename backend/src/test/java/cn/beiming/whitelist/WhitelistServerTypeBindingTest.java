@@ -74,7 +74,8 @@ class WhitelistServerTypeBindingTest {
         String id = created.at("/data/applicationId").asText();
         assertThat(created.at("/data/serverType").asText()).isEqualTo("MODPACK");
         // 留空绑定不报错是关键；若考核快照里本来就带绑定（老账号），沿用它而不是抹掉
-        assertThat(created.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        // 整合包服按服型规则考核通过即自动放行（2026-12-01 起），不再停在 PENDING_REVIEW。
+        assertThat(created.at("/data/status").asText()).isEqualTo("APPROVED");
 
         // 管理端读回同一份服型，审核时才知道该按哪套规则核
         JsonNode detail = performJson(get("/api/v1/whitelist/admin/applications/" + id)

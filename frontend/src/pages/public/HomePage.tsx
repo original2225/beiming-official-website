@@ -56,30 +56,97 @@ function ParallaxSection({
 // ═══════════════════════════════════════════════
 
 function HeroSection() {
+  const { data, run } = useRequest<ServerStatusSummary>()
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => { run(() => pub.getServerOverview()) }, [run])
+
+  const lines = data?.lines ?? []
+  const address = lines.find((l) => l.online)?.address ?? lines[0]?.address ?? ''
+  const online = data?.online ?? false
+
+  /**
+   * 复制地址（花蝉 2026-11-30 选「布局 B」：首屏照游戏服官网的做法，
+   * 第一眼就回答「我该怎么进来」）。
+   *
+   * 原来首屏只有「新手入门 / 加入社区」两个按钮，地址藏在 /status 里 ——
+   * 一个想进来玩的人得先点进状态页、找到线路表、手动选中地址。
+   */
+  const copyAddress = async () => {
+    if (!address) return
+    try {
+      await navigator.clipboard.writeText(address)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // http + 非 localhost 时 clipboard 不可用，退回到让人自己选。
+      window.prompt('复制服务器地址', address)
+    }
+  }
+
   return (
     <section
-      className="relative h-screen flex items-center justify-center bg-cover bg-center"
+      className="relative min-h-screen flex items-center justify-center bg-cover bg-center"
       style={{
         backgroundImage: `url(${img('heroBg')})`,
         backgroundAttachment: 'fixed',
       }}
     >
       <div className="absolute inset-0 bg-gradient-to-b from-ink-900/70 via-ink-900/40 to-ink-900/70" />
-      <div className="relative z-10 text-center">
+      {/* 中央再压一层：背景是灰瓦和深色木结构，金色副标题直接压上去会糊成一片（实测截图对比度不足）。 */}
+      <div
+        className="absolute inset-0"
+        style={{ background: 'radial-gradient(ellipse at 50% 45%, rgba(8, 12, 18, .58), transparent 64%)' }}
+      />
+      <div className="relative z-10 text-center w-full px-6 py-24">
         <h1 className="font-calligraphy text-7xl md:text-9xl text-rice-50 tracking-[0.2em] drop-shadow-lg">
           北冥
         </h1>
-        <p className="font-display text-ochre text-xl md:text-2xl mt-4 tracking-widest">
+        <p
+          className="font-display font-medium text-ochre text-xl md:text-2xl mt-4 tracking-widest"
+          style={{ textShadow: '0 2px 14px rgba(0, 0, 0, .85)' }}
+        >
           山水之间，自有江湖
         </p>
-        <p className="text-text-secondary text-sm mt-6 max-w-md mx-auto leading-relaxed">
-          欢迎来到北冥世界 · 创造属于你的方块传奇
-        </p>
-        <div className="mt-8 flex gap-4 justify-center">
-          <Link to={ROUTES.GUIDES} className="btn-ink text-sm">新手入门</Link>
-          <Link to={ROUTES.BOARDS} className="btn-ink-ghost text-sm">
-            加入社区
-          </Link>
+
+        {/* 地址条：状态、地址、复制全在这一条里。
+            原来「当前离线」飘在条外、复制按钮又和下面的主按钮重复一次 —— 实测被指出「两个入口抢第二重点」。
+            2026-12-01 花蝉：没有地址就整块不出现 —— 「服务器尚未开放」摆在首屏正中间太突兀，
+            空状态不该占首屏最贵的位置，等真有线路了它自己会冒出来。 */}
+        {address && (
+          <div className="mt-9 mx-auto max-w-[26rem]">
+            <div className="panel-ink px-4 py-3 flex items-center gap-3 text-left">
+              <span className={`h-2 w-2 rounded-full shrink-0 ${online ? 'bg-indigo' : 'bg-cinnabar'}`} />
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-sm text-text-primary truncate">{address}</p>
+                <p className="text-[11px] text-text-muted mt-1">
+                  {online
+                    ? `在线 · ${data?.playerCount ?? 0}/${data?.maxPlayers ?? 0} 人 · ${data?.version ?? ''}`
+                    : '当前离线'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={copyAddress}
+                className="shrink-0 px-3 py-1.5 text-xs rounded-md border border-ink-600/50 text-ochre
+                  hover:border-indigo hover:text-indigo transition-colors"
+              >
+                {copied ? '已复制' : '复制'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 flex gap-3 justify-center items-center flex-wrap">
+          {/* 没有地址时不给「加入服务器」——离线还鼓励人进服，逻辑上说不通。 */}
+          {address ? (
+            <button type="button" onClick={copyAddress} className="btn-ink text-sm">
+              {copied ? '地址已复制' : '复制地址，加入服务器'}
+            </button>
+          ) : (
+            <Link to={ROUTES.SERVER_STATUS} className="btn-ink text-sm">查看服务器状态</Link>
+          )}
+          <Link to={ROUTES.GUIDES} className="btn-ink-ghost text-sm">新手入门</Link>
         </div>
       </div>
     </section>

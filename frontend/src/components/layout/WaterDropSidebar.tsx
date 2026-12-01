@@ -51,6 +51,10 @@ const MENU = [
 const DUR = 420
 /** peek 态悬停离开后多久自动缩回（花蝉定的 3 秒）。 */
 const HIDE_DELAY = 3000
+/** peek 态持续停留多久自动展开成完整态（花蝉定的 3 秒）。 */
+const DWELL_DELAY = 3000
+/** open 态无操作多久退回 peek（花蝉定的 5 秒）。 */
+const IDLE_DELAY = 5000
 
 /** 三态：hidden 只有小三角 → peek 悬停预览（64px）→ open 详细拉出（240px）。 */
 type DropMode = 'hidden' | 'peek' | 'open'
@@ -65,6 +69,10 @@ export function WaterDropSidebar() {
   const panelRef = useRef<HTMLDivElement>(null)
   const handleRef = useRef<HTMLButtonElement>(null)
   const hideTimer = useRef<number | null>(null)
+  /** peek 停留计时：到点自动展开成 open。 */
+  const dwellTimer = useRef<number | null>(null)
+  /** open 空闲计时：到点退回 peek。 */
+  const idleTimer = useRef<number | null>(null)
   const searchingRef = useRef(false)
   const location = useLocation()
   const navigate = useNavigate()
@@ -85,6 +93,14 @@ export function WaterDropSidebar() {
     }
   }
 
+  /** 取消待执行的自动展开。鼠标离开面板时调它。 */
+  const clearDwell = () => {
+    if (dwellTimer.current !== null) {
+      window.clearTimeout(dwellTimer.current)
+      dwellTimer.current = null
+    }
+  }
+
   /**
    * 安排 3 秒后缩回。只在 peek 态生效 —— open 是用户主动拉出来的，
    * 必须由他点空白关掉，不能用计时器偷偷收走；搜索框展开时也不收。
@@ -98,20 +114,70 @@ export function WaterDropSidebar() {
     }, HIDE_DELAY)
   }
 
-  /** 指针/鼠标进入把手：hidden → peek。 */
+  /**
+   * 指针/鼠标进入把手：hidden → peek，并开始计「停留 3 秒自动展开」。
+   *
+   * ⚠️ 已经坐在倒计时里就直接返回。真实鼠标在右边缘会连续派发 pointerover /
+   * pointerenter，每来一次就 clearDwell() 重设的话 3 秒永远走不完 —— 用户悬停
+   * 多久都停在 peek（2026-12-01 花蝉报「悬停 3s 后不会进入详细界面」就是这）。
+   * 之前用合成单次事件测所以看不出来。
+   */
   const reveal = () => {
     clearHide()
     setMode((current) => (current === 'hidden' ? 'peek' : current))
+    if (dwellTimer.current !== null) return
+    dwellTimer.current = window.setTimeout(() => {
+      dwellTimer.current = null
+      if (searchingRef.current) return
+      setMode((current) => (current === 'peek' ? 'open' : current))
+    }, DWELL_DELAY)
   }
 
-  /** 离开把手或面板：open 态不收（要用户自己点空白关），其余 3 秒后缩回。 */
+  /** 离开把手或面板：open 态不收（改由 5 秒空闲计时退回 peek），其余 3 秒后缩回。 */
   const leaveToIdle = () => {
+    // 鼠标已经走了就别再自动展开，否则人不在跟前抽屉自己弹开。
+    clearDwell()
     if (modeRef.current !== 'open') scheduleHide()
   }
 
   useEffect(() => () => {
     if (hideTimer.current !== null) window.clearTimeout(hideTimer.current)
   }, [])
+
+  /**
+   * open 态 5 秒无操作 → 退回 peek（2026-12-01 花蝉定的）。
+   * 面板上任何 pointermove / pointerdown 都重置计时；搜索框打开时不收。
+   * 只在 open 态跑 —— peek 态归 scheduleHide / dwell 管，两套计时别叠。
+   */
+  useEffect(() => {
+    if (mode !== 'open') {
+      if (idleTimer.current !== null) {
+        window.clearTimeout(idleTimer.current)
+        idleTimer.current = null
+      }
+      return undefined
+    }
+    const panel = panelRef.current
+    const arm = () => {
+      if (idleTimer.current !== null) window.clearTimeout(idleTimer.current)
+      idleTimer.current = window.setTimeout(() => {
+        idleTimer.current = null
+        if (searchingRef.current) return
+        setMode((current) => (current === 'open' ? 'peek' : current))
+      }, IDLE_DELAY)
+    }
+    arm()
+    panel?.addEventListener('pointermove', arm)
+    panel?.addEventListener('pointerdown', arm)
+    return () => {
+      if (idleTimer.current !== null) {
+        window.clearTimeout(idleTimer.current)
+        idleTimer.current = null
+      }
+      panel?.removeEventListener('pointermove', arm)
+      panel?.removeEventListener('pointerdown', arm)
+    }
+  }, [mode])
 
   // 展开搜索时：等宽度长到位再 focus，否则浏览器在窄圆里滚动，看起来像跳一下。
   useEffect(() => {
@@ -146,9 +212,13 @@ export function WaterDropSidebar() {
       const target = event.target as Element | null
       if (target?.closest?.('.bm-drop, .bm-drop-handle')) return
       clearHide()
-      setMode('hidden')
+      // 点面板外面只退回「简略态」，不直接隐藏（2026-12-01 花蝉定的）：
+      // 一下子消失会让人以为点坏了，留一条窄边能看见它还在。
+      setMode((current) => (current === 'hidden' ? current : 'peek'))
       setProfileOpen(false)
       setSearching(false)
+      // 这时鼠标在页面里、不在面板上，不会再触发 leaveToIdle，所以这里补一次计时。
+      scheduleHide()
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
@@ -295,10 +365,17 @@ export function WaterDropSidebar() {
           type="button"
           className="bm-drop-avatar"
           onClick={() => {
-            if (!open) { setMode('open'); setProfileOpen(false); return }
+            // 2026-12-01 花蝉：点头像进不去个人信息。
+            // 原来非展开态点一下只把侧栏拉出来、浮层不弹，第二次点才出用户信息 ——
+            // 大多数人点一次没反应就以为坏了。现在一次点击同时展开侧栏 + 弹出浮层。
+            if (!open) {
+              setMode('open')
+              setProfileOpen(true)
+              return
+            }
             setProfileOpen((value) => !value)
           }}
-          aria-label={expanded ? '用户信息' : '展开侧边栏'}
+          aria-label="用户信息"
           aria-expanded={expanded}
         >
           <span className="bm-drop-avatar-face">
@@ -346,6 +423,16 @@ export function WaterDropSidebar() {
               to={to}
               className={cn('bm-drop-item', activeTo === to && 'is-active')}
               title={expanded ? hint : label}
+              onClick={(event) => {
+                // 2026-12-01 花蝉：简略态只有图标，单击不该直接跳页 —— 先展开成详细态，
+                // 看清名字后再点一次才跳。直接跳的话点错一次就离开当前页了。
+                if (!expanded) {
+                  event.preventDefault()
+                  setMode('open')
+                  return
+                }
+                setProfileOpen(false)
+              }}
             >
               <Icon className="bm-drop-icon" strokeWidth={1.6} aria-hidden />
               <span className="bm-drop-label">{label}</span>

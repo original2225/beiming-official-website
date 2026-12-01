@@ -16,6 +16,7 @@ import { FormField } from '../../components/forms/FormField'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
+import { useAuthStore } from '../../store/authStore'
 import { createWhitelistApplication, getMyWhitelistApplications } from '../../api/modules/account'
 import type { WhitelistApplicationPage, WhitelistApplicationView } from '../../types/view-models'
 
@@ -36,12 +37,12 @@ const SERVER_TYPES: { value: ServerType; title: string; hint: string }[] = [
   {
     value: 'MODPACK',
     title: '整合包服',
-    hint: '遵守基本友好合作守则即可，游戏账号建议填',
+    hint: '填完信息并通过服规考核后自动放行，无需管理员审核；游戏账号建议填',
   },
   {
     value: 'SURVIVAL',
     title: '原版生电服',
-    hint: '需通过生电服服规考核，游戏账号必填',
+    hint: '需通过生电服服规考核，再由管理员人工审核；游戏账号必填',
   },
 ]
 
@@ -83,17 +84,29 @@ export function WhitelistPage() {
   }
 
   const hint = useMemo(() => SERVER_TYPES.find((t) => t.value === serverType)?.hint ?? '', [serverType])
+  const { user } = useAuthStore()
+
+  // 服主 / 超管 / 管理员都不该看到「新建申请」：
+  // OWNER 是花蝉本人，ADMIN 是服主直接指派的超管（免审核），
+  // HELPER 是负责审核别人的管理员 —— 三类账号本来就是放行的（2026-12-01 花蝉定的规格）。
+  const isStaff = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'HELPER'
 
   return (
     <PageLayout variant="account">
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-2">
           <Seal text="白" />
-          <h1 className="font-display text-2xl text-indigo">白名单申请</h1>
+          <h1 className="font-display text-2xl text-indigo">{isStaff ? '白名单' : '白名单申请'}</h1>
         </div>
         <InkStroke />
       </div>
 
+      {isStaff ? (
+        <p className="panel-ink mb-6 px-4 py-3 text-xs text-text-secondary">
+          管理员账号不需要申请白名单 —— 后台录入的账号本来就是放行的。
+          给玩家录入白名单请走「后台 → 白名单录入」。
+        </p>
+      ) : (
       <div className="panel-ink p-4 mb-6 space-y-4">
         <h2 className="font-display text-sm text-ochre">新建申请</h2>
 
@@ -143,13 +156,24 @@ export function WhitelistPage() {
               className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo w-40"
             />
           </FormField>
-          <button onClick={handleCreate} disabled={submitting} className="btn-ink text-xs">
-            {submitting ? '提交中...' : '提交申请'}
+        </div>
+
+        {/* 提交按钮原先是塞在三个字段同一行末尾的，跟输入框挤在一起（花蝉 2026-12-01 说「很不和谐」）。
+            挪到独立一行右对齐，用和站内其他操作一致的赭石药丸。 */}
+        <div className="flex justify-end">
+          <button
+            onClick={handleCreate}
+            disabled={submitting}
+            className="rounded-full bg-ochre/12 px-5 py-1.5 text-xs font-medium text-ochre
+              transition-colors hover:bg-ochre/20 disabled:opacity-50"
+          >
+            {submitting ? '提交中…' : '提交申请'}
           </button>
         </div>
 
         {msg && <p className="text-xs text-jade">{msg}</p>}
       </div>
+      )}
 
       {listLoading && <LoadingState />}
       {!listLoading && !applications?.items?.length && <EmptyState text="暂无申请记录" />}

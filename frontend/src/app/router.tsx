@@ -7,8 +7,10 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
 import { AppShell, ShellRoute } from '../components/layout/AppShell'
+import { AccountLayout } from '../components/layout/AccountLayout'
 import { NotFoundPage } from '../pages/NotFoundPage'
-import { navDirectionOf, type NavDirection } from './navDepth'
+import { isMajorJump, navDirectionOf, type NavDirection } from './navDepth'
+import { NavMajorContext } from './NavMajorContext'
 
 // 公开页
 import { HomePage } from '../pages/public/HomePage'
@@ -68,15 +70,23 @@ import { OpsAssetsPage } from '../pages/ops/OpsAssetsPage'
  * 官方的派生写法承认「渲染期间 setState」，React 会丢弃本次渲染并立刻用新值重跑，
  * 首帧就是正确方向，也不会出现中间态闪烁。
  */
-function useNavDirection(pathname: string): NavDirection {
-  const [state, setState] = useState<{ path: string; direction: NavDirection }>({
+function useNavTransition(pathname: string): { direction: NavDirection; major: boolean } {
+  const [state, setState] = useState<{ path: string; direction: NavDirection; major: boolean }>({
     path: pathname,
     direction: 'lateral',
+    major: false,
   })
   if (state.path !== pathname) {
-    setState({ path: pathname, direction: navDirectionOf(state.path, pathname) })
+    setState({
+      path: pathname,
+      direction: navDirectionOf(state.path, pathname),
+      major: isMajorJump(state.path, pathname),
+    })
   }
-  return state.path === pathname ? state.direction : navDirectionOf(state.path, pathname)
+  if (state.path !== pathname) {
+    return { direction: navDirectionOf(state.path, pathname), major: isMajorJump(state.path, pathname) }
+  }
+  return { direction: state.direction, major: state.major }
 }
 
 /**
@@ -101,11 +111,31 @@ function shell(path: string, element: React.ReactNode, direction: NavDirection) 
   )
 }
 
+/**
+ * 用户中心（/me/*）专用壳：左栏在转场容器外面，切页只换右半边。
+ * 放里面的话每跳一次「账号安全」左栏都会跟着重建，闪一下。
+ */
+function shellAccount(path: string, element: React.ReactNode, direction: NavDirection) {
+  return (
+    <Route
+      path={path}
+      element={
+        <AppShell pathname={path}>
+          <AccountLayout pathname={path}>
+            <ShellRoute direction={direction}>{element}</ShellRoute>
+          </AccountLayout>
+        </AppShell>
+      }
+    />
+  )
+}
+
 export function AppRouter() {
   const { pathname } = useLocation()
-  const direction = useNavDirection(pathname)
+  const { direction, major } = useNavTransition(pathname)
 
   return (
+    <NavMajorContext.Provider value={major}>
     <Routes>
       {/* 无壳分支：首页自带全屏视差与固定顶栏；登录页是整屏活页册 */}
       <Route path={ROUTES.HOME} element={<HomePage />} />
@@ -134,13 +164,13 @@ export function AppRouter() {
       {shell(ROUTES.NEW_POST, <ProtectedRoute><NewPostPage /></ProtectedRoute>, direction)}
 
       {/* 用户中心 */}
-      {shell(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}
-      {shell(ROUTES.NOTIFICATIONS, <ProtectedRoute><NotificationPage /></ProtectedRoute>, direction)}
-      {shell(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.NOTIFICATIONS, <ProtectedRoute><NotificationPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ONBOARDING, <ProtectedRoute><OnboardingPage /></ProtectedRoute>, direction)}
-      {shell(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
-      {shell(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
-      {shell(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}
 
       {/* 后台 */}
       {shell(ROUTES.ADMIN, <ProtectedRoute requiredRole="HELPER"><AdminOverviewPage /></ProtectedRoute>, direction)}
@@ -167,5 +197,6 @@ export function AppRouter() {
         }
       />
     </Routes>
+    </NavMajorContext.Provider>
   )
 }

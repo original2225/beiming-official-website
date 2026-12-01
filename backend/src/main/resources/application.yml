@@ -10,6 +10,29 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:}
   flyway:
     enabled: ${SPRING_FLYWAY_ENABLED:false}
+  # QQ 邮箱 SMTP。授权码不是 QQ 密码，要去 QQ 邮箱「设置 → 账号 → POP3/IMAP/SMTP 服务」里生成。
+  # 变量放 compose.local.env，不进仓库。没配时 spring.mail.host 为空，
+  # MailService 会明确回「未配置」，不会假装发成功。
+  mail:
+    host: ${BM_MAIL_HOST:}
+    port: ${BM_MAIL_PORT:465}
+    username: ${BM_MAIL_USERNAME:}
+    password: ${BM_MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          connectiontimeout: 8000
+          timeout: 8000
+          writetimeout: 8000
+  servlet:
+    multipart:
+      # 头像上限 2 MB，容器层放宽到 3 MB，让「超限」由业务代码回 400/40001，而不是被容器直接 500。
+      max-file-size: 3MB
+      max-request-size: 4MB
 
 api-gateway:
   internal-signing-secret: local-test-gateway-signing-secret
@@ -23,6 +46,9 @@ beiming:
   admission-core:
     test-control-headers:
       enabled: false
+  profile:
+    # 头像落盘目录（相对启动目录）。生产用绝对路径挂持久卷；容器里要挂出来，否则重建即丢。
+    avatar-dir: ./data/profile-avatars
 
 onboarding:
   test-controls:

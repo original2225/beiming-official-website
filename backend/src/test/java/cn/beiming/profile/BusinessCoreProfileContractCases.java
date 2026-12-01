@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -218,7 +219,13 @@ abstract class BusinessCoreProfileContractCases {
                 .andExpect(jsonPath("$.data.userId").value("active_member"))
                 .andExpect(jsonPath("$.data.adminNote").doesNotExist());
 
-        performJson(get("/api/v1/profile/me").header("Authorization", bearer("no-profile-token")), 404, 43200);
+        // 2026-11-30 契约变更：没有成员档案的账号不再返回 43200。
+        // 个人档案页要对「刚注册、什么流程都没走」的用户可用 —— 联系方式与头像挂在账号上，
+        // 档案可以没有。详见 docs/api-reference.md「零、没有成员档案的账号」。
+        mvc.perform(get("/api/v1/profile/me").header("Authorization", bearer("no-profile-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").isNotEmpty())
+                .andExpect(jsonPath("$.data.memberId").doesNotExist());
 
         auth.failNextCurrentUnavailable();
         performJson(get("/api/v1/profile/me").header("Authorization", bearer("active-member-token")), 502, 46200);
@@ -259,10 +266,17 @@ abstract class BusinessCoreProfileContractCases {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userId").value("active_member"));
 
-        performJson(get("/api/v1/profile/me")
-                .header("X-Beiming-Actor-User-Id", "active_member")
-                .header("X-Beiming-Actor-Roles", "USER")
-                .header("Authorization", bearer("no-profile-token")), 404, 43200);
+        // 没有网关注入的 X-Gateway-Internal-Request-Id 时，手工塞的 actor 头不算数，
+        // 仍以 Bearer 的 no-profile 用户为准。契约变更后这类账号也是 200（账号视图）。
+        mvc.perform(get("/api/v1/profile/me")
+                        .header("X-Beiming-Actor-User-Id", "active_member")
+                        .header("X-Beiming-Actor-Roles", "USER")
+                        .header("Authorization", bearer("no-profile-token")))
+                .andExpect(status().isOk())
+                // 手工 actor 头不能冒充成 active_member —— 这条断言是这次改动前 404 守住的东西，
+                // 改成 200 之后必须换个方式守住，否则测试就只剩「没挂」。
+                .andExpect(jsonPath("$.data.userId", not("active_member")))
+                .andExpect(jsonPath("$.data.memberId").doesNotExist());
 
         performJson(get("/api/v1/profile/me")
                 .header("X-Gateway-Internal-Request-Id", "bad request id")

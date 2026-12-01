@@ -62,12 +62,10 @@ class AdmissionCoreProductionHardeningTest {
                         .header("X-Test-Notification-Mode", "unavailable"),
                 createBody("session-passed", "prod-wl-create-1"), 201);
         assertThat(whitelist.at("/data/notificationStatus").asText()).isEqualTo("DELIVERED");
-        JsonNode approved = performJson(patch("/api/v1/whitelist/admin/applications/" + whitelist.at("/data/applicationId").asText() + "/approve")
-                        .header("Authorization", bearer("admin-token"))
-                        .header("X-Test-Profile-Mode", "unavailable")
-                        .header("X-Test-Fail-After-Profile", "true"),
-                approveBody("prod-wl-approve-1"), 200);
-        assertThat(approved.at("/data/status").asText()).isEqualTo("APPROVED");
+        // 缺省服型是 MODPACK；按 2026-12-01 的服型分流规则，整合包服考核已通过即自动放行、
+        // 档案同步激活，不再需要管理员再点一次批准（原来是 approve 之后才 APPROVED）。
+        assertThat(whitelist.at("/data/status").asText()).isEqualTo("APPROVED");
+        assertThat(whitelist.at("/data/profileActivation/status").asText()).isEqualTo("ACTIVATED");
     }
 
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {

@@ -1,6 +1,6 @@
 /** 指南中心 */
 import { useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { TransitionLink } from '../../components/common/TransitionLink'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -30,10 +30,16 @@ export function GuideListPage() {
       {!loading && !data?.items.length && <EmptyState text="暂无指南" />}
       <div className="grid grid-cols-2 gap-3">
         {data?.items.map((g) => (
-          <Link key={g.guideId} to={`/guides/${g.guideId}`} className="panel-ink p-3 hover:border-indigo">
-            <p className="text-sm text-text-primary">{g.title}</p>
+          <TransitionLink
+            key={g.guideId}
+            to={`/guides/${g.guideId}`}
+            state={{ title: g.title }}
+            className="panel-ink p-3 hover:border-indigo"
+          >
+            {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
+            <p style={{ viewTransitionName: `guide-title-${g.guideId}` }} className="text-sm text-text-primary">{g.title}</p>
             <p className="text-xs text-text-muted mt-1">{g.category}</p>
-          </Link>
+          </TransitionLink>
         ))}
       </div>
       {data && data.total > pageSize && <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />}

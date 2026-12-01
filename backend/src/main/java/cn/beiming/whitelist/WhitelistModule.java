@@ -579,7 +579,7 @@ class WhitelistStore {
         // B 方案（花蝉 2026-11-27 定）：邀请码只用于注册；
         // 管理员签发的邀请码 = 免审核；考试已通过 = 直接给白名单，不再走人工。
         // 判定依据是邀请码类型（ADMIN）与考核结果（PASSED），都不是玩家自己填的字段。
-        String autoApproveReason = autoApproveReason(app.userId, handoff);
+        String autoApproveReason = autoApproveReason(app.userId, handoff, app.serverType);
         if (autoApproveReason != null) {
             autoApprove(user, app, autoApproveReason);
         }
@@ -593,18 +593,23 @@ class WhitelistStore {
     /**
      * 判断这次申请是否该免审核直接过。
      *
-     * <p>两个条件同时成立才自动过：① 考核结果 PASSED（没考过当然不能放行）；
-     * ② 该玩家的注册邀请码是 ADMIN 类型（管理员签发的码）。
+     * <p>规则按<b>服型</b>分岔（花蝉 2026-12-01 定的）：
+     * <ul>
+     *   <li><b>整合包服（MODPACK）</b>：门槛低。填完个人信息、服规测试与客观选择题达标即放行，
+     *       不需要管理员介入。所以 PASSED 就自动 APPROVED。</li>
+     *   <li><b>原版生存服（SURVIVAL / 生电服）</b>：另一套严格机制，必须有管理员特殊审核，
+     *       且只有生电服有专属白名单。所以一律留 {@code PENDING_REVIEW} 等人工，
+     *       <b>邀请码是管理员签发的也不例外</b>——生电的门槛不因注册渠道而降低。</li>
+     * </ul>
      *
-     * <p>返回 null 表示不自动过，走原来的 PENDING_REVIEW 人工审核。
-     * 这里宁可漏判也不误判：查不到来源一律按普通玩家处理。
+     * <p>返回 null 表示不自动过。没考过（非 PASSED）一律 null，两服相同。
      */
-    private String autoApproveReason(String userId, Handoff handoff) {
+    private String autoApproveReason(String userId, Handoff handoff, String serverType) {
         if (!"PASSED".equalsIgnoreCase(String.valueOf(handoff.result()))) return null;
-        if (invitationOriginResolver == null) return null;
-        cn.beiming.core.InvitationOriginResolver.Origin origin = invitationOriginResolver.resolve(userId);
-        if (origin == null || !origin.admin()) return null;
-        return "管理员邀请码（" + origin.type() + "/" + origin.code() + "）注册，考核已通过，自动发放白名单";
+        if (SERVER_MODPACK.equals(serverType)) {
+            return "整合包服：考核已通过，按服型规则自动放行（无需管理员审核）";
+        }
+        return null;
     }
 
     /**

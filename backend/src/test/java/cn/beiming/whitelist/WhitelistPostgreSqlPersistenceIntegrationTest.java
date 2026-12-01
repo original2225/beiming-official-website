@@ -45,6 +45,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 )
 @Testcontainers
 class WhitelistPostgreSqlPersistenceIntegrationTest {
+    /** 生电服申请要查游戏昵称；@MockBean 是替换而非新增，避免与其他测试的 @Primary 桩撞成 NoUniqueBean。 */
+    @org.springframework.boot.test.mock.mockito.MockBean
+    cn.beiming.core.MinecraftIdentityResolver minecraftIdentityResolver;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubMinecraftResolver() {
+        org.mockito.Mockito.when(minecraftIdentityResolver.resolve(
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> new cn.beiming.core.MinecraftIdentityResolver.Identity(
+                        inv.getArgument(0), "00000000000000000000000000000000",
+                        cn.beiming.core.MinecraftIdentityResolver.Platform.OFFLINE));
+    }
+
     private static final String FLOW_ID = "whitelist-pg-" + UUID.randomUUID();
 
     static {
@@ -162,7 +175,12 @@ class WhitelistPostgreSqlPersistenceIntegrationTest {
     }
 
     private Map<String, Object> createBody(String sessionId, String idempotencyKey) {
-        return Map.of("examSessionId", sessionId, "idempotencyKey", idempotencyKey, "materials", materials("initial material"));
+        // 走生电服：整合包服 2026-12-01 起考核通过即自动放行，而本类要验的是人工审核与落库链路。
+        return Map.of("examSessionId", sessionId, "idempotencyKey", idempotencyKey,
+                "serverType", "SURVIVAL",
+                "minecraftName", "Steve",
+                "minecraftPlatform", "OFFLINE",
+                "materials", materials("initial material"));
     }
 
     private List<Map<String, Object>> materials(String content) {

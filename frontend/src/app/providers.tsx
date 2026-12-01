@@ -10,9 +10,26 @@
 
 import type { ReactNode } from 'react'
 import { useAuthStore } from '../store/authStore'
-import { setTokenGetter } from '../api/client'
+import { setTokenGetter, setUnauthorizedHandler } from '../api/client'
 
 setTokenGetter(() => useAuthStore.getState().token)
+
+/**
+ * 会话过期后把人送回登录页。
+ *
+ * <p>后端会话 7 天（花蝉 2026-12-01 定；原先是 2 小时）。过期后所有接口回 401/41001，
+ * 前端过去只把持久化的 user 留在页面上，顶栏照样显示用户名和首字母，用户以为还登录着，
+ * 点上传头像只会得到「失败」——2026-12-01「头像不能上传」的真因就在这里。
+ */
+setUnauthorizedHandler(() => {
+  const { token, clearAuth } = useAuthStore.getState()
+  if (!token) return
+  clearAuth()
+  const here = window.location.pathname + window.location.search
+  if (!here.startsWith('/login')) {
+    window.location.assign(`/login?next=${encodeURIComponent(here)}`)
+  }
+})
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return <>{children}</>

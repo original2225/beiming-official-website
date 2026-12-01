@@ -38,4 +38,12 @@ export interface CurrentUser {
   permissions: OpsCapability[]
   minecraftUuid?: string
   minecraftName?: string
+  /**
+   * 联系方式。qqVerified 恒为 false（腾讯没开放 QQ 号验证接口）；
+   * emailVerified 自 2026-12-01 起是真实状态：SMTP 发码 → 校验通过才为 true。
+   */
+  qqNumber?: string | null
+  qqVerified?: boolean
+  email?: string | null
+  emailVerified?: boolean
 }

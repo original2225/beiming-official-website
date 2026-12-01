@@ -32,6 +32,10 @@ interface BackendUserSummary {
   roles?: string[]
   permissions?: string[]
   minecraftBinding?: BackendMinecraftBinding | null
+  qqNumber?: string | null
+  qqVerified?: boolean
+  email?: string | null
+  emailVerified?: boolean
 }
 
 interface BackendSessionPayload {
@@ -56,6 +60,10 @@ function mapBackendUser(user: BackendUserSummary): CurrentUser {
     permissions: (user.permissions ?? []) as OpsCapability[],
     minecraftName: minecraftBinding?.minecraftId,
     minecraftUuid: minecraftBinding?.minecraftUuid,
+    qqNumber: user.qqNumber ?? null,
+    qqVerified: user.qqVerified ?? false,
+    email: user.email ?? null,
+    emailVerified: user.emailVerified ?? false,
   }
 }
 
@@ -127,6 +135,31 @@ export const unbindMinecraft = () => del<unknown>(ep.auth.minecraftBinding(), { 
 // ── profile ──
 export const getMyProfile = () => get<ProfileView>(ep.profile.me())
 export const updateMyProfile = (body: unknown) => patch<unknown>(ep.profile.me(), body)
+
+/** 上传头像。后端只认魔术字节（png/jpg/gif/webp，≤2 MB），失败回 400/40001。 */
+export const uploadAvatar = (file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return post<ProfileView>(ep.profile.meAvatar(), form)
+}
+export const deleteAvatar = (reason?: string) => del<unknown>(ep.profile.meAvatar(), { reason: reason ?? '用户清除头像' })
+
+/**
+ * 绑定 QQ / QQ 邮箱。两者可以只给一个；同给时 QQ 号前缀必须与邮箱一致。
+ * 注意：后端恒回 qqVerified/emailVerified = false（腾讯没开放验证接口，仓库也没有 SMTP），
+ * 界面必须如实显示「未验证」，不能用绿勾或「已绑定」话术掩盖。
+ */
+export const updateContacts = (body: { qqNumber?: string; email?: string; reason?: string }) =>
+  patch<unknown>(ep.auth.meContacts(), body)
+export const clearContact = (resetting: 'qq' | 'email', reason?: string) =>
+  del<unknown>(ep.auth.meContacts(), { resetting, reason: reason ?? '用户清除联系方式' })
+
+/** 发一封邮箱验证码（真 SMTP，未配置通道时后端回 43121，不会假装成功）。 */
+export const sendEmailCode = (email: string) =>
+  post<null>('/auth/me/email/code', { email })
+/** 校验验证码；通过后后端把 email_verified 置 true 并返回最新用户。 */
+export const verifyEmailCode = (email: string, code: string) =>
+  post<unknown>('/auth/me/email/verify', { email, code })
 
 // ── notification ──
 export const getMyNotifications = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<NotificationSummary>>(ep.notification.meList(), { params })

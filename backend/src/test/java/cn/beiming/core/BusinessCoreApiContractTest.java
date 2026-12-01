@@ -204,9 +204,16 @@ class BusinessCoreApiContractTest {
                 .filter(pattern -> pattern.startsWith("/api/v1/"))
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
-        assertThat(apiRouteMappings).isEqualTo(177);
+        // 177 → 182：用户信息模块新增 5 条（auth 联系方式 2 条、profile 头像 3 条）。
+        // 182 → 184：邮箱真实验证新增 2 条（POST /auth/me/email/code、POST /auth/me/email/verify）。
+        assertThat(apiRouteMappings).isEqualTo(184);
         assertThat(apiRoutes).contains(
                 "/api/v1/auth/me",
+                "/api/v1/auth/me/contacts",
+                "/api/v1/auth/me/email/code",
+                "/api/v1/auth/me/email/verify",
+                "/api/v1/profile/me/avatar",
+                "/api/v1/profile/avatars/{fileName}",
                 "/api/v1/profile/members",
                 "/api/v1/notifications/me/unread-count",
                 "/api/v1/content/home",

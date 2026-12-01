@@ -43,6 +43,24 @@ class WhitelistApiContractTest {
     @Autowired
     ObjectMapper objectMapper;
 
+    /**
+     * 生电服申请要能查到游戏昵称，真实实现会联网查 Mojang / 皮肤站。
+     * 用 @MockBean 而不是自建 @Bean @Primary：本包另一个测试类也有同名桩，
+     * 两个 @Primary 会撞成 NoUniqueBeanDefinitionException（2026-12-01 实际踩到）。
+     * @MockBean 是替换已有定义，不会多出一个候选。
+     */
+    @org.springframework.boot.test.mock.mockito.MockBean
+    cn.beiming.core.MinecraftIdentityResolver minecraftIdentityResolver;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubMinecraftResolver() {
+        org.mockito.Mockito.when(minecraftIdentityResolver.resolve(
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> new cn.beiming.core.MinecraftIdentityResolver.Identity(
+                        invocation.getArgument(0), "00000000000000000000000000000000",
+                        cn.beiming.core.MinecraftIdentityResolver.Platform.OFFLINE));
+    }
+
     @Test
     @DisplayName("whitelist local test document case ids have an embedded automated coverage mapping")
     void everyDocumentedCaseHasCoverageMapping() {
@@ -401,7 +419,12 @@ class WhitelistApiContractTest {
     }
 
     private Map<String, Object> createBody(String sessionId, String idempotencyKey) {
-        return Map.of("examSessionId", sessionId, "idempotencyKey", idempotencyKey, "materials", materials("申请说明"));
+        // 走生电服：整合包服 2026-12-01 起「考核通过即自动放行」，而这些用例要验的是人工审核链路。
+        return Map.of("examSessionId", sessionId, "idempotencyKey", idempotencyKey,
+                "serverType", "SURVIVAL",
+                "minecraftName", "Steve",
+                "minecraftPlatform", "OFFLINE",
+                "materials", materials("申请说明"));
     }
 
     private List<Map<String, Object>> materials(String content) {

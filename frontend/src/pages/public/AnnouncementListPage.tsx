@@ -1,6 +1,6 @@
 /** 公告列表页 */
 import { useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { TransitionLink } from '../../components/common/TransitionLink'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -30,10 +30,17 @@ export function AnnouncementListPage() {
       {loading && <LoadingState />}
       {!loading && !data?.items.length && <EmptyState text="暂无公告" />}
       {data?.items.map((item) => (
-        <Link key={item.contentId} to={`/announcements/${item.contentId}`} className="block panel-ink p-3 mb-2 hover:border-indigo">
-          <span className="text-sm text-text-primary">{item.title}</span>
+        <TransitionLink
+          key={item.contentId}
+          to={`/announcements/${item.contentId}`}
+          state={{ title: item.title }}
+          className="block panel-ink p-3 mb-2 hover:border-indigo"
+        >
+          {/* 共享元素：点进去时这个标题会原地放大成详情页标题，而不是整页换掉。
+              名字带 contentId，列表里同时只匹配被点的那一条。 */}
+          <span style={{ viewTransitionName: `ann-title-${item.contentId}` }} className="text-sm text-text-primary">{item.title}</span>
           <span className="text-xs text-text-muted ml-3">{item.publishedAt && <TimeDisplay iso={item.publishedAt} />}</span>
-        </Link>
+        </TransitionLink>
       ))}
       {data && data.total > pageSize && <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />}
     </PageLayout>
