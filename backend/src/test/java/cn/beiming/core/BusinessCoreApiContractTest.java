@@ -208,12 +208,14 @@ class BusinessCoreApiContractTest {
         // 182 → 184：邮箱真实验证新增 2 条（POST /auth/me/email/code、POST /auth/me/email/verify）。
         // 185 → 186：个人档案页支持自助改昵称（PATCH /auth/me/profile）。
         // 186 → 187：个人档案页展示游玩记录（GET /profile/me/play-sessions）。
-        assertThat(apiRouteMappings).isEqualTo(187);
+        // 187 → 188：游戏服插件上报游玩事件（POST /profile/internal/play-sessions/events）。
+        assertThat(apiRouteMappings).isEqualTo(188);
         assertThat(apiRoutes).contains(
                 "/api/v1/auth/me",
                 "/api/v1/auth/me/profile",
                 "/api/v1/auth/me/contacts",
                 "/api/v1/profile/me/play-sessions",
+                "/api/v1/profile/internal/play-sessions/events",
                 "/api/v1/auth/me/email/code",
                 "/api/v1/auth/me/email/verify",
                 "/api/v1/profile/me/avatar",

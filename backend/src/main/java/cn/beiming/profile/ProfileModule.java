@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -61,14 +62,20 @@ class ProfileController {
     private final cn.beiming.core.AccountAvatarStore accountAvatars;
     /** 游玩记录只读查询：数据由游戏服插件上报到 play_sessions，官网这边不生产，只展示。 */
     private final PlaySessionReader playSessions;
+    /** 游玩记录写入口：只给游戏服插件用，走内部密钥，不暴露给前台。 */
+    private final PlaySessionWriter playSessionWriter;
+    /** 插件上报密钥。空串 = 未配置，此时上报接口一律拒绝（不能默认放行）。 */
+    @org.springframework.beans.factory.annotation.Value("${beiming.internal.play-session-key:}")
+    private String playSessionKey;
 
-    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder, AvatarStorage avatarStorage, cn.beiming.core.AccountAvatarStore accountAvatars, PlaySessionReader playSessions) {
+    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder, AvatarStorage avatarStorage, cn.beiming.core.AccountAvatarStore accountAvatars, PlaySessionReader playSessions, PlaySessionWriter playSessionWriter) {
         this.store = store;
         this.auth = auth;
         this.evidenceRecorder = evidenceRecorder;
         this.avatarStorage = avatarStorage;
         this.accountAvatars = accountAvatars;
         this.playSessions = playSessions;
+        this.playSessionWriter = playSessionWriter;
     }
 
     @GetMapping("/members")
@@ -110,7 +117,61 @@ class ProfileController {
                                                        @RequestParam(defaultValue = "1") int page,
                                                        @RequestParam(defaultValue = "20") int pageSize) {
         AuthUser current = auth.requireCurrent(request);
-        return ok(playSessions.view(current.userId, page, pageSize));
+        // 钳制放在 controller：无库时的 Noop 也是同一份契约，别让测试环境和生产回出两种分页。
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(100, Math.max(1, pageSize));
+        return ok(playSessions.view(current.userId, safePage, safeSize));
+    }
+
+    /**
+     * 插件上报游玩事件（2026-12-02 新增）。
+     *
+     * <p>只给游戏服插件用：先校验 `X-Beiming-Node-Key`，再按 minecraftId 找绑定账号，
+     * 最后写 play_sessions。前台没有任何接口能写这张表 —— 用户没法给自己伪造时长。
+     *
+     * <p>查不到绑定、重复 JOIN、没有对应 LEAVE 一律 202 静默忽略。回 4xx 只会让插件
+     * 反复重试并刷告警，而这几种情况重试都不会变好。
+     */
+    @PostMapping("/internal/play-sessions/events")
+    ResponseEntity<Map<String, Object>> ingestPlaySession(
+            @RequestHeader(value = "X-Beiming-Node-Key", required = false) String nodeKey,
+            @RequestBody(required = false) Map<String, Object> body) {
+        if (playSessionKey == null || playSessionKey.isBlank() || !playSessionKey.equals(nodeKey)) {
+            throw new ApiException(41007, HttpStatus.UNAUTHORIZED, "invalid internal key");
+        }
+        String event = field(body, "event").toUpperCase(Locale.ROOT);
+        String serverName = field(body, "serverName");
+        String playerName = field(body, "playerName");
+        String minecraftId = field(body, "minecraftId");
+        if (!"JOIN".equals(event) && !"LEAVE".equals(event)) {
+            throw new ApiException(40001, HttpStatus.BAD_REQUEST, "event must be JOIN or LEAVE");
+        }
+        if (serverName.isBlank() || playerName.isBlank() || minecraftId.isBlank()) {
+            throw new ApiException(40001, HttpStatus.BAD_REQUEST, "serverName/playerName/minecraftId required");
+        }
+        java.time.OffsetDateTime occurredAt;
+        String rawOccurredAt = field(body, "occurredAt");
+        try {
+            occurredAt = rawOccurredAt.isBlank()
+                    ? java.time.OffsetDateTime.now()
+                    : java.time.OffsetDateTime.parse(rawOccurredAt);
+        } catch (java.time.format.DateTimeParseException exception) {
+            throw new ApiException(40001, HttpStatus.BAD_REQUEST, "occurredAt must be ISO-8601");
+        }
+        boolean applied = playSessionWriter.record(event, serverName, playerName, minecraftId, occurredAt);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("accepted", true);
+        result.put("applied", applied);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(envelope(0, "accepted", result));
+    }
+
+    /** 上报接口的宽松取值：字符串原样、数字转字符串、null 当空串。 */
+    private static String field(Map<String, Object> body, String key) {
+        if (body == null) {
+            return "";
+        }
+        Object value = body.get(key);
+        return value == null ? "" : String.valueOf(value).trim();
     }
 
     /** 账号视图：形状与成员档案视图对齐，成员相关字段留空，前端无需分支。 */
@@ -440,6 +501,23 @@ class ProfileEvidenceConfig {
         JdbcTemplate available = jdbcTemplate.getIfAvailable();
         return available == null ? new NoopPlaySessionReader() : new PostgresPlaySessionReader(available);
     }
+
+    /**
+     * 游玩记录写入（插件上报）。
+     *
+     * <p>缺库或缺 auth 侧的绑定查询时退化成 Noop：这种情况下上报一律 applied=false，
+     * 插件回 202 安静过去，不影响游戏服本身。
+     */
+    @Bean
+    PlaySessionWriter playSessionWriter(ObjectProvider<JdbcTemplate> jdbcTemplate,
+                                        ObjectProvider<cn.beiming.core.MinecraftBindingLookup> bindings) {
+        JdbcTemplate available = jdbcTemplate.getIfAvailable();
+        cn.beiming.core.MinecraftBindingLookup lookup = bindings.getIfAvailable();
+        if (available == null || lookup == null) {
+            return new NoopPlaySessionWriter();
+        }
+        return new PostgresPlaySessionWriter(available, lookup);
+    }
 }
 
 /**
@@ -450,6 +528,88 @@ class ProfileEvidenceConfig {
  */
 interface PlaySessionReader {
     Map<String, Object> view(String userId, int page, int pageSize);
+}
+
+/**
+ * 游玩记录写入口（2026-12-02）。
+ *
+ * <p>只有一个调用方：`POST /internal/play-sessions/events`（游戏服插件）。
+ * 前台没有任何接口能写这张表 —— 用户没法给自己伪造时长。
+ *
+ * <p>两种事件都做成幂等的：
+ * <ul>
+ *   <li>JOIN：同一账号同一台服已经有一条 {@code left_at IS NULL} 的记录就不再新建。
+ *       插件重连、热重载会重复上报 join，没有这道约束页面上会冒出好几条「在线中」。
+ *       并发下靠部分唯一索引 {@code ux_play_sessions_open} 兜底，撞约束按「已在线」处理。</li>
+ *   <li>LEAVE：取最新一条未结束记录补 {@code left_at} 与 {@code duration_seconds}；
+ *       没有未结束记录就是空操作（插件重启后可能先收到 quit）。</li>
+ * </ul>
+ */
+interface PlaySessionWriter {
+    /**
+     * @return 这次事件是否真的改了库（false = 幂等忽略 / 玩家没绑定账号 / 无库）
+     */
+    boolean record(String event, String serverName, String playerName, String minecraftId,
+                   java.time.OffsetDateTime occurredAt);
+}
+
+/** 无数据库（单元测试 / 内存模式）时什么都不写。 */
+class NoopPlaySessionWriter implements PlaySessionWriter {
+    @Override
+    public boolean record(String event, String serverName, String playerName, String minecraftId,
+                          java.time.OffsetDateTime occurredAt) {
+        return false;
+    }
+}
+
+class PostgresPlaySessionWriter implements PlaySessionWriter {
+    private final JdbcTemplate jdbc;
+    private final cn.beiming.core.MinecraftBindingLookup bindings;
+
+    PostgresPlaySessionWriter(JdbcTemplate jdbc, cn.beiming.core.MinecraftBindingLookup bindings) {
+        this.jdbc = jdbc;
+        this.bindings = bindings;
+    }
+
+    @Override
+    public boolean record(String event, String serverName, String playerName, String minecraftId,
+                          java.time.OffsetDateTime occurredAt) {
+        // 未绑定账号的玩家：记了也没人看，还白占库。返回 false 让接口回 202 applied=false。
+        String userId = bindings.userIdOfMinecraftId(minecraftId).orElse(null);
+        if (userId == null) {
+            return false;
+        }
+        java.sql.Timestamp at = java.sql.Timestamp.from(occurredAt.toInstant());
+        if ("JOIN".equals(event)) {
+            try {
+                int inserted = jdbc.update("""
+                        INSERT INTO play_sessions (session_id, user_id, server_name, player_name, joined_at, source, created_at)
+                        SELECT ?, ?, ?, ?, ?, 'PLUGIN', now()
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM play_sessions
+                             WHERE user_id = ? AND server_name = ? AND left_at IS NULL
+                        )
+                        """,
+                        java.util.UUID.randomUUID(), userId, serverName, playerName, at,
+                        userId, serverName);
+                return inserted > 0;
+            } catch (org.springframework.dao.DuplicateKeyException alreadyOpen) {
+                // 并发两次 join：唯一索引挡住第二条，语义上就是「已经在线」，不算失败。
+                return false;
+            }
+        }
+        int updated = jdbc.update("""
+                UPDATE play_sessions
+                   SET left_at = ?,
+                       duration_seconds = GREATEST(0, EXTRACT(EPOCH FROM (? - joined_at))::int)
+                 WHERE session_id = (
+                       SELECT session_id FROM play_sessions
+                        WHERE user_id = ? AND server_name = ? AND left_at IS NULL
+                        ORDER BY joined_at DESC
+                        LIMIT 1)
+                """, at, at, userId, serverName);
+        return updated > 0;
+    }
 }
 
 /** 无数据库时（单元测试）的退化实现：形状与真实返回一致，前端无需分支。 */
@@ -494,8 +654,8 @@ class PostgresPlaySessionReader implements PlaySessionReader {
                     if (rs.next()) {
                         summary.put("totalSeconds", rs.getLong("total_seconds"));
                         summary.put("sessionCount", rs.getInt("session_count"));
-                        Object lastPlayed = rs.getObject("last_played");
-                        summary.put("lastPlayedAt", lastPlayed == null ? null : lastPlayed.toString());
+                        java.sql.Timestamp lastPlayed = rs.getTimestamp("last_played");
+                        summary.put("lastPlayedAt", lastPlayed == null ? null : lastPlayed.toInstant().toString());
                     }
                     return null;
                 }, userId);
@@ -510,7 +670,7 @@ class PostgresPlaySessionReader implements PlaySessionReader {
                     Map<String, Object> map = new LinkedHashMap<>();
                     map.put("serverName", rs.getString("server_name"));
                     map.put("playerName", rs.getString("player_name"));
-                    map.put("joinedAt", String.valueOf(rs.getObject("joined_at")));
+                    map.put("joinedAt", rs.getTimestamp("joined_at").toInstant().toString());
                     return map;
                 }, userId);
         summary.put("playingNow", playing.isEmpty() ? null : playing.get(0));
@@ -524,9 +684,9 @@ class PostgresPlaySessionReader implements PlaySessionReader {
                     map.put("sessionId", String.valueOf(rs.getObject("session_id")));
                     map.put("serverName", rs.getString("server_name"));
                     map.put("playerName", rs.getString("player_name"));
-                    map.put("joinedAt", String.valueOf(rs.getObject("joined_at")));
-                    Object leftAt = rs.getObject("left_at");
-                    map.put("leftAt", leftAt == null ? null : leftAt.toString());
+                    map.put("joinedAt", rs.getTimestamp("joined_at").toInstant().toString());
+                    java.sql.Timestamp leftAt = rs.getTimestamp("left_at");
+                    map.put("leftAt", leftAt == null ? null : leftAt.toInstant().toString());
                     Object duration = rs.getObject("duration_seconds");
                     map.put("durationSeconds", duration == null ? null : ((Number) duration).longValue());
                     return map;

@@ -49,6 +49,10 @@ beiming:
   profile:
     # 头像落盘目录（相对启动目录）。生产用绝对路径挂持久卷；容器里要挂出来，否则重建即丢。
     avatar-dir: ./data/profile-avatars
+  internal:
+    # 游戏服插件上报游玩事件的密钥。留空 = 上报接口一律拒绝，不给默认口令兜底。
+    # 容器部署时在 compose.local.env 里配 BEIMING_PLAY_SESSION_KEY，不进仓库。
+    play-session-key: ${BEIMING_PLAY_SESSION_KEY:local-test-play-session-key}
 
 onboarding:
   test-controls:

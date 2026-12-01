@@ -167,7 +167,29 @@ PostgreSQL 是 `auth` 正式持久化验收依据。成功写接口必须经 `Sp
 
 审计接口为 `GET /admin/members/{memberId}/audit-logs`，支持 `page` 和 `pageSize`。审计字段至少包括 `id`、`requestId`、`actorUserId`、`actorRole`、`actorPermissions`、`sourceIp`、`targetType`、`targetId`、`action`、`riskLevel`、`reason`、`paramsSummary`、`beforeState`、`afterState`、`result`、`failureReason` 和 `createdAt`。审计记录不得泄露 `Authorization`、Cookie、原始 token 或敏感请求体。审计写入失败必须阻断对应写操作并返回 `500/51201`。
 
-错误码保持现有语义：字段校验失败返回 `400/40001`，分页非法返回 `400/40002`，未登录返回 `401/41000`，会话无效返回 `401/41001`，token 格式错误返回 `401/41003`，角色不足返回 `403/42001`，普通冲突返回 `409/43001`，幂等冲突返回 `409/43002`，成员不存在返回 `404/43200`，成员组不存在返回 `404/43201`，Minecraft 身份冲突返回 `409/43211`，终态成员状态冲突返回 `409/43212`，档案不可公开展示返回 `409/43213`，成员组使用中返回 `409/43214`，auth 用户状态不允许激活返回 `409/43215`，认证依赖不可用、超时或结构不兼容分别返回 `502/46200`、`504/46201` 和 `502/46202`，模块内部错误返回 `500/51200`。
+### 游玩记录（play-sessions）
+
+游玩记录**只读**：数据由游戏服插件写进 `play_sessions`，官网这一侧一条也不生产 —— 没有任何接口能让用户伪造「我今天玩了 8 小时」。
+
+`GET /me/play-sessions` 要求登录（`Authorization` 或可信网关身份头），支持 `page`（从 1 起，默认 1）与 `pageSize`（1–100，默认 20，超出按边界截断）。响应字段：
+
+- `summary.totalSeconds`、`summary.sessionCount`、`summary.lastPlayedAt`（ISO-8601，可空）；
+- `summary.playingNow`：`null` 表示此刻不在线；在线时为 `{ serverName, playerName, joinedAt }`，同一台服最多一条（`ux_play_sessions_open` 保证）；
+- `sessions[]`：`sessionId`、`serverName`、`playerName`、`joinedAt`、`leftAt`（`null` = 尚未下线）、`durationSeconds`（`null` = 尚未结束，**不许按「当前时间」伪造一个数**）；
+- `page`、`pageSize`、`total`。
+
+没有记录返回空数组与零值汇总，**不返回 404** —— 新玩家第一眼看到「还没有记录」比看到红字报错合理。分页参数越界按边界钳制（`page < 1` 取 1，`pageSize` 收进 1–100），**不报 400**：只读列表钳制比让前端处理错误有用；未登录返回 `401/41000`。
+
+`POST /internal/play-sessions/events` 是插件专用上报接口，**不挂在公网 API 上**：
+
+- 头 `X-Beiming-Node-Key` 必须等于 `beiming.internal.play-session-key`；缺失或不匹配返回 `401/41007`。
+- 请求字段：`event`（`JOIN` / `LEAVE`）、`serverName`、`playerName`、`minecraftId`、`occurredAt`（ISO-8601，可空，缺省取服务端时间）。
+- 身份归属：按 `minecraftId` 查 `auth_minecraft_bindings` 得到 `user_id`。查不到绑定返回 `202` **忽略**，不返回 404 —— 让插件对未绑定玩家反复重试没有意义，只会刷告警。
+- `JOIN` 幂等：同一 `user_id + serverName` 已存在 `left_at IS NULL` 的记录时不再新建（部分唯一索引 `ux_play_sessions_open` 兜底），返回 `202`。
+- `LEAVE` 幂等：取该 `user_id + serverName` 最新一条未结束记录写入 `left_at` 与 `duration_seconds`；没有未结束记录返回 `202`。
+- 成功一律 `202`，不返回资源体。字段非法返回 `400/40001`。
+
+错误码保持现有语义：字段校验失败返回 `400/40001`，分页非法返回 `400/40002`，未登录返回 `401/41000`，会话无效返回 `401/41001`，token 格式错误返回 `401/41003`，内部上报密钥缺失或错误返回 `401/41007`，角色不足返回 `403/42001`，普通冲突返回 `409/43001`，幂等冲突返回 `409/43002`，成员不存在返回 `404/43200`，成员组不存在返回 `404/43201`，Minecraft 身份冲突返回 `409/43211`，终态成员状态冲突返回 `409/43212`，档案不可公开展示返回 `409/43213`，成员组使用中返回 `409/43214`，auth 用户状态不允许激活返回 `409/43215`，认证依赖不可用、超时或结构不兼容分别返回 `502/46200`、`504/46201` 和 `502/46202`，模块内部错误返回 `500/51200`。
 
 PostgreSQL 是 `profile` 正式持久化验收依据。成功写接口必须经 `SpringBootTest` 的 `RANDOM_PORT` 通过真实 HTTP 请求进入后端，覆盖请求接收、认证上下文解析、业务校验、内存响应模型更新、PostgreSQL 写入和响应返回。每个成功写接口必须用独立 SQL 查询验证 `profile_members`、`profile_member_groups`、`profile_member_milestones` 或 `profile_member_work_snapshots` 对应业务表，以及 `app_audit_logs` 和 `app_request_logs`；带 `idempotencyKey` 的接口还必须验证 `app_idempotency_records`。业务表写入、审计、幂等记录和请求日志必须在同一事务内提交，并在测试日志输出 `SQL evidence`。
 

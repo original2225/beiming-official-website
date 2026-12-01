@@ -754,6 +754,60 @@ abstract class BusinessCoreProfileContractCases {
                 .toList();
     }
 
+    @Test
+    @DisplayName("PROF-PLAY-001 游玩记录：查询只读、上报只认内部密钥")
+    void playSessionContract() throws Exception {
+        // 查询：未登录 401/41000
+        performJson(get("/api/v1/profile/me/play-sessions"), 401, 41000);
+
+        // 查询：登录后没有记录也是 200 + 零值，不是 404 —— 新玩家第一眼不该看到红字
+        mvc.perform(get("/api/v1/profile/me/play-sessions").header("Authorization", bearer("active-member-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.summary.totalSeconds").value(0))
+                .andExpect(jsonPath("$.data.summary.sessionCount").value(0))
+                .andExpect(jsonPath("$.data.sessions").isArray())
+                .andExpect(jsonPath("$.data.sessions").isEmpty())
+                .andExpect(jsonPath("$.data.total").value(0));
+
+        // 分页越界按边界钳制，不报 400（只读列表钳制比让前端处理错误有用）
+        mvc.perform(get("/api/v1/profile/me/play-sessions")
+                        .param("page", "0").param("pageSize", "500")
+                        .header("Authorization", bearer("active-member-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.pageSize").value(100));
+
+        String endpoint = "/api/v1/profile/internal/play-sessions/events";
+        Map<String, Object> join = Map.of(
+                "event", "JOIN", "serverName", "生存一区", "playerName", "steve",
+                "minecraftId", "steve");
+
+        // 上报：缺密钥、错密钥都 401/41007 —— 密钥没配也不能默认放行
+        assertThat(performJson(post(endpoint), join, 401).path("code").asInt()).isEqualTo(41007);
+        assertThat(performJson(post(endpoint).header("X-Beiming-Node-Key", "not-the-key"), join, 401)
+                .path("code").asInt()).isEqualTo(41007);
+
+        String key = "local-test-play-session-key";
+        // 字段缺失 / 事件名非法 / 时间格式错误都 400/40001
+        assertThat(performJson(post(endpoint).header("X-Beiming-Node-Key", key),
+                Map.of("event", "JOIN", "serverName", "生存一区"), 400).path("code").asInt()).isEqualTo(40001);
+        assertThat(performJson(post(endpoint).header("X-Beiming-Node-Key", key),
+                Map.of("event", "SWIM", "serverName", "生存一区", "playerName", "steve", "minecraftId", "steve"), 400)
+                .path("code").asInt()).isEqualTo(40001);
+        assertThat(performJson(post(endpoint).header("X-Beiming-Node-Key", key),
+                Map.of("event", "JOIN", "serverName", "生存一区", "playerName", "steve",
+                        "minecraftId", "steve", "occurredAt", "昨天"), 400)
+                .path("code").asInt()).isEqualTo(40001);
+
+        // 正常上报：契约测试没有库，writer 是 Noop，所以 202 + applied=false。
+        // 真正落库（JOIN 幂等 / LEAVE 补时长）在 PlaySessionIngestDatabaseFlowIntegrationTest。
+        JsonNode accepted = performJson(post(endpoint).header("X-Beiming-Node-Key", key), join, 202);
+        assertThat(accepted.path("code").asInt()).isZero();
+        assertThat(accepted.path("data").path("accepted").asBoolean()).isTrue();
+        assertThat(accepted.path("data").path("applied").asBoolean()).isFalse();
+    }
+
     private java.nio.file.Path profileModuleSourcePath() {
         java.nio.file.Path localPath = java.nio.file.Path.of("src/main/java/cn/beiming/profile/ProfileModule.java");
         if (java.nio.file.Files.exists(localPath)) {
