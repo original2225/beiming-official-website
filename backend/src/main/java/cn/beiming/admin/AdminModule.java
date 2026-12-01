@@ -2297,6 +2297,8 @@ class AdminResponses {
 
 @RestControllerAdvice(assignableTypes = AdminController.class)
 class AdminExceptionHandler {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AdminExceptionHandler.class);
+
     @ExceptionHandler(AdminException.class)
     ResponseEntity<Map<String, Object>> handleAdmin(AdminException exception) {
         return ResponseEntity.status(exception.httpStatus)
@@ -2305,6 +2307,8 @@ class AdminExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> handleUnexpected(Exception exception) {
+        // 以前这里只有一句 51700，堆栈连日志都不进 —— 线上出事只能靠猜（2026-12-02 修）。
+        log.error("admin 未预期异常 → 51700，requestId={}", AdminResponses.requestId(), exception);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(AdminResponses.error(51700, "admin internal error", null));
     }
