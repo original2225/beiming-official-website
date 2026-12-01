@@ -189,6 +189,23 @@ class AuthController {
         return ok(store.updateContacts(session, qqNumber, email, reason));
     }
 
+    /**
+     * 用户自助修改昵称（2026-12-01 新增）。
+     *
+     * <p>此前改昵称只有 admin 接口 {@code PATCH /admin/users/{userId}}：普通用户打开个人档案
+     * 看得到昵称，却改不了，只能找管理员。这里只放行 displayName 一个字段——角色、状态、
+     * 邮箱各有各的闸门，不从这个口子走。
+     */
+    @PatchMapping("/me/profile")
+    ResponseEntity<Map<String, Object>> updateMyProfile(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        String displayName = requiredString(body, "displayName");
+        String reason = optionalString(body, "reason");
+        return ok(store.updateMyDisplayName(session, displayName, reason));
+    }
+
     /** 清除一项联系方式。resetting 只接受 qq / email；未设置该项返回 404/43120。 */
     @DeleteMapping("/me/contacts")
     ResponseEntity<Map<String, Object>> clearContacts(@RequestHeader(value = "Authorization", required = false) String authorization,
@@ -704,6 +721,15 @@ interface AuthPersistence {
      * 两个 {@code *_verified} 恒写 false —— 仓库没有验证通道，写 true 就是造假。
      */
     void persistContacts(UserAccount user);
+
+    /**
+     * 持久化显示名（昵称）。
+     *
+     * <p>与 persistUserStatus 同理：只改 display_name / display_name_normalized /
+     * updated_at 三列，不碰密码、角色、状态与联系方式。normalized 是与它配套的查重列，
+     * 漏写会让「昵称唯一」在校验时失效——内存里查不到重名，重启后撞库。
+     */
+    void persistDisplayName(UserAccount user);
 }
 
 class NoopAuthPostgresPersistence implements AuthPersistence {
@@ -781,6 +807,11 @@ class NoopAuthPostgresPersistence implements AuthPersistence {
     @Override
     public void persistContacts(UserAccount user) {
         // 内存模式没有联系方式列可写；重启语义不存在，无需持久化。
+    }
+
+    @Override
+    public void persistDisplayName(UserAccount user) {
+        // 内存模式的昵称本来就随进程存在，无需落库。
     }
 
     @Override
@@ -1092,6 +1123,14 @@ class AuthPostgresPersistence implements AuthPersistence {
         // qq 没有验证通道，恒 false；email 现在走真验证码（AuthStore.verifyEmailCode），如实写 user.emailVerified。
         jdbc.update("UPDATE auth_users SET qq_number = ?, qq_verified = false, email = ?, email_verified = ?, updated_at = ? WHERE user_id = ?",
                 user.qqNumber, user.email, user.emailVerified, timestamp(user.updatedAt), user.id);
+    }
+
+    @Override
+    public void persistDisplayName(UserAccount user) {
+        // 昵称两列一起写：display_name 是展示值，display_name_normalized 是查重值。
+        // 只写前者会让重名校验在重启后失效（内存里查不到，库里已经有两行同名）。
+        jdbc.update("UPDATE auth_users SET display_name = ?, display_name_normalized = ?, updated_at = ? WHERE user_id = ?",
+                user.displayName, normalize(user.displayName), timestamp(user.updatedAt), user.id);
     }
 
     private void upsertUser(UserAccount user) {
@@ -2125,6 +2164,46 @@ class AuthStore implements AuthSessionResolver {
         persistence.persistUserStatus(target);
         // 状态变更本身已落库；未征得 admin 同意不改名、不改角色、不签发会话。
         return cn.beiming.core.UserActivationResolver.ActivationOutcome.activated(previous);
+    }
+
+    /**
+     * 自己改自己的昵称。规则与 admin 的 {@code updateUser} 对齐（1–24 字、不许重名），
+     * 但不要求任何角色——能登录就能改，改的是自己那一行。
+     *
+     * <p>先落库再写审计：落库失败就把内存改回去，绝不留「界面上改名成功、重启后变回去」
+     * 这种半截状态。
+     */
+    synchronized Map<String, Object> updateMyDisplayName(CurrentSession current, String displayName, String reason) {
+        UserAccount target = usersById.get(current.user.id);
+        if (target == null) {
+            throw new ApiException(43100, HttpStatus.NOT_FOUND, "user not found");
+        }
+        String trimmed = displayName == null ? "" : displayName.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 24) {
+            throw ApiException.badRequest("displayName");
+        }
+        boolean taken = usersById.values().stream()
+                .anyMatch(user -> !user.id.equals(target.id)
+                        && user.displayName != null
+                        && user.displayName.equalsIgnoreCase(trimmed));
+        if (taken) {
+            throw new ApiException(43111, HttpStatus.CONFLICT, "display name exists");
+        }
+        if (trimmed.equals(target.displayName)) {
+            return userSummary(target);
+        }
+        String before = state(target);
+        String oldDisplayName = target.displayName;
+        target.displayName = trimmed;
+        target.updatedAt = Instant.now();
+        try {
+            persistence.persistDisplayName(target);
+            audit("AUTH_SELF_PROFILE_UPDATED", target, target, "SUCCESS", reason, before, state(target));
+        } catch (RuntimeException exception) {
+            target.displayName = oldDisplayName;
+            throw exception;
+        }
+        return userSummary(target);
     }
 
     synchronized Map<String, Object> updateUser(UserAccount actor, String userId, String displayName, String status, String reason) {

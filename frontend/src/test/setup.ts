@@ -1,4 +1,15 @@
 import '@testing-library/jest-dom/vitest'
+import { cleanup } from '@testing-library/react'
+import { afterEach } from 'vitest'
+
+/**
+ * vitest 没开 globals，@testing-library/react 的自动 cleanup 就不会注册，
+ * 同一个文件里多次 render 会一直往上叠 DOM —— 于是 getByRole 报
+ * 「Found multiple elements」。这里显式补上。
+ */
+afterEach(() => {
+  cleanup()
+})
 
 /**
  * Node 22+ 自带实验性 localStorage，未提供 --localstorage-file 时为 undefined；

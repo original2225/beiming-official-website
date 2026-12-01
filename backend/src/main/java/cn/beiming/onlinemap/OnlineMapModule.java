@@ -1449,6 +1449,11 @@ class OnlineMapAuth {
         if ("USER".equals(actor.role)) {
             throw new OnlineMapException(HttpStatus.FORBIDDEN, 42001, "role denied");
         }
+        // 协助者能看在线地图，但不按运维权限位卡：这一层是只读，
+        // 写操作另由 requireNodeWrite / requireAdmin 把关，那两道他没权限。
+        if ("HELPER".equals(actor.role)) {
+            return actor;
+        }
         if (!actor.permissions.contains("NODE_READ")) {
             throw new OnlineMapException(HttpStatus.FORBIDDEN, 42002, "capability denied");
         }

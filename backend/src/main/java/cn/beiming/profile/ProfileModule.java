@@ -59,13 +59,16 @@ class ProfileController {
     private final AvatarStorage avatarStorage;
     /** 账号级头像：没有成员档案（PENDING_PROFILE）的账号也要能设置头像。 */
     private final cn.beiming.core.AccountAvatarStore accountAvatars;
+    /** 游玩记录只读查询：数据由游戏服插件上报到 play_sessions，官网这边不生产，只展示。 */
+    private final PlaySessionReader playSessions;
 
-    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder, AvatarStorage avatarStorage, cn.beiming.core.AccountAvatarStore accountAvatars) {
+    ProfileController(ProfileStore store, ProfileAuthContextProvider auth, ProfileFlowEvidenceRecorder evidenceRecorder, AvatarStorage avatarStorage, cn.beiming.core.AccountAvatarStore accountAvatars, PlaySessionReader playSessions) {
         this.store = store;
         this.auth = auth;
         this.evidenceRecorder = evidenceRecorder;
         this.avatarStorage = avatarStorage;
         this.accountAvatars = accountAvatars;
+        this.playSessions = playSessions;
     }
 
     @GetMapping("/members")
@@ -94,6 +97,20 @@ class ProfileController {
         String accountAvatar = accountAvatars.avatarUrlOf(current.userId);
         Map<String, Object> memberView = store.memberProfileOrNull(current.userId, accountAvatar);
         return ok(memberView == null ? accountView(current.userId, accountAvatar) : memberView);
+    }
+
+    /**
+     * 我的游玩记录（2026-12-01 新增）。
+     *
+     * <p>数据由游戏服插件上报，官网只读。没有记录时返回空列表 + 零值汇总，
+     * 不返回 404——新玩家第一眼看到「还没有记录」比看到红字报错合理。
+     */
+    @GetMapping("/me/play-sessions")
+    ResponseEntity<Map<String, Object>> myPlaySessions(HttpServletRequest request,
+                                                       @RequestParam(defaultValue = "1") int page,
+                                                       @RequestParam(defaultValue = "20") int pageSize) {
+        AuthUser current = auth.requireCurrent(request);
+        return ok(playSessions.view(current.userId, page, pageSize));
     }
 
     /** 账号视图：形状与成员档案视图对齐，成员相关字段留空，前端无需分支。 */
@@ -415,6 +432,113 @@ class ProfileEvidenceConfig {
     @Bean
     ApplicationRunner profileHydrateFromStore(ProfileStore store) {
         return args -> store.hydrateFromStore();
+    }
+
+    /** 游玩记录查询：有库就用库，没库（测试）返回空视图。 */
+    @Bean
+    PlaySessionReader playSessionReader(ObjectProvider<JdbcTemplate> jdbcTemplate) {
+        JdbcTemplate available = jdbcTemplate.getIfAvailable();
+        return available == null ? new NoopPlaySessionReader() : new PostgresPlaySessionReader(available);
+    }
+}
+
+/**
+ * 游玩记录只读查询（2026-12-01）。
+ *
+ * <p>数据由游戏服插件写进 {@code play_sessions}，官网这边一条也不生产。
+ * 所以这里刻意只开读：官网没有任何接口能伪造一条「我今天玩了 8 小时」。
+ */
+interface PlaySessionReader {
+    Map<String, Object> view(String userId, int page, int pageSize);
+}
+
+/** 无数据库时（单元测试）的退化实现：形状与真实返回一致，前端无需分支。 */
+class NoopPlaySessionReader implements PlaySessionReader {
+    @Override
+    public Map<String, Object> view(String userId, int page, int pageSize) {
+        return emptyView(page, pageSize);
+    }
+
+    static Map<String, Object> emptyView(int page, int pageSize) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("totalSeconds", 0L);
+        summary.put("sessionCount", 0);
+        summary.put("playingNow", null);
+        summary.put("lastPlayedAt", null);
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("summary", summary);
+        map.put("sessions", List.of());
+        map.put("page", page);
+        map.put("pageSize", pageSize);
+        map.put("total", 0);
+        return map;
+    }
+}
+
+class PostgresPlaySessionReader implements PlaySessionReader {
+    private final JdbcTemplate jdbc;
+
+    PostgresPlaySessionReader(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Map<String, Object> view(String userId, int page, int pageSize) {
+        int requestedPage = Math.max(1, page);
+        int size = Math.min(100, Math.max(1, pageSize));
+        int offset = (requestedPage - 1) * size;
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        jdbc.query("SELECT COALESCE(SUM(duration_seconds), 0) AS total_seconds, COUNT(*) AS session_count, MAX(joined_at) AS last_played FROM play_sessions WHERE user_id = ?",
+                rs -> {
+                    if (rs.next()) {
+                        summary.put("totalSeconds", rs.getLong("total_seconds"));
+                        summary.put("sessionCount", rs.getInt("session_count"));
+                        Object lastPlayed = rs.getObject("last_played");
+                        summary.put("lastPlayedAt", lastPlayed == null ? null : lastPlayed.toString());
+                    }
+                    return null;
+                }, userId);
+        summary.putIfAbsent("totalSeconds", 0L);
+        summary.putIfAbsent("sessionCount", 0);
+        summary.putIfAbsent("lastPlayedAt", null);
+
+        // 在线中：left_at 为空即未下线。唯一索引保证同一台服最多一条。
+        List<Map<String, Object>> playing = jdbc.query(
+                "SELECT server_name, player_name, joined_at FROM play_sessions WHERE user_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1",
+                (rs, rowNum) -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("serverName", rs.getString("server_name"));
+                    map.put("playerName", rs.getString("player_name"));
+                    map.put("joinedAt", String.valueOf(rs.getObject("joined_at")));
+                    return map;
+                }, userId);
+        summary.put("playingNow", playing.isEmpty() ? null : playing.get(0));
+
+        Integer total = jdbc.queryForObject("SELECT COUNT(*) FROM play_sessions WHERE user_id = ?", Integer.class, userId);
+
+        List<Map<String, Object>> sessions = jdbc.query(
+                "SELECT session_id, server_name, player_name, joined_at, left_at, duration_seconds FROM play_sessions WHERE user_id = ? ORDER BY joined_at DESC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("sessionId", String.valueOf(rs.getObject("session_id")));
+                    map.put("serverName", rs.getString("server_name"));
+                    map.put("playerName", rs.getString("player_name"));
+                    map.put("joinedAt", String.valueOf(rs.getObject("joined_at")));
+                    Object leftAt = rs.getObject("left_at");
+                    map.put("leftAt", leftAt == null ? null : leftAt.toString());
+                    Object duration = rs.getObject("duration_seconds");
+                    map.put("durationSeconds", duration == null ? null : ((Number) duration).longValue());
+                    return map;
+                }, userId, size, offset);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("summary", summary);
+        result.put("sessions", sessions);
+        result.put("page", requestedPage);
+        result.put("pageSize", size);
+        result.put("total", total == null ? 0 : total);
+        return result;
     }
 }
 

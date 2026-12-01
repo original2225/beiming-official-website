@@ -246,7 +246,9 @@ class ExamController {
     ResponseEntity<Map<String, Object>> createQuestion(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                        @RequestBody(required = false) Map<String, Object> body,
                                                        HttpServletRequest request) {
-        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        // 协助者也能出题：parseQuestion 里状态写死 DRAFT，建出来就是待审草稿，
+        // 要进试卷池必须由 ADMIN/OWNER 后续 PATCH 成 ACTIVE。
+        ExamUser actor = auth.requireAny(authorization, request, "HELPER", "ADMIN", "OWNER");
         Map<String, Object> payload = store.createQuestion(actor, bodyOrEmpty(body), request);
         evidenceRecorder.recordQuestionWrite(request, "EXAM_QUESTION_CREATED", payload, HttpStatus.CREATED.value());
         return ResponseEntity.status(HttpStatus.CREATED).body(okBody(payload));
@@ -257,7 +259,9 @@ class ExamController {
                                        @PathVariable String questionId,
                                        @RequestBody(required = false) Map<String, Object> body,
                                        HttpServletRequest request) {
-        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        // 协助者可以改题干和分值，但 status 的审核闸在 store.updateQuestion 里，
+        // 他改不了 ACTIVE——不能自己把草稿放行。
+        ExamUser actor = auth.requireAny(authorization, request, "HELPER", "ADMIN", "OWNER");
         return ok(store.updateQuestion(actor, questionId, bodyOrEmpty(body), request));
     }
 
@@ -940,6 +944,10 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         // 试卷选题只认 ACTIVE，于是「新建题目」这个功能在真实使用里是死的（只有种子数据能考）。
         if (body.containsKey("status")) {
             String next = validateEnum(body, "status", QUESTION_STATUSES);
+            // 出题审核闸：协助者只能把题留在草稿态，能不能进试卷池由管理员决定。
+            if (actor.roles().contains("HELPER") && !"DRAFT".equals(next)) {
+                throw new ExamException(403, 42001, "role denied");
+            }
             updated.status = next;
         }
         updated.version = old.version + 1;

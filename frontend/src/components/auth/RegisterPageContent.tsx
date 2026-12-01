@@ -94,6 +94,11 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
       setCodeSent(true)
     } catch (e) {
       setErrorField('email')
+      // 43122 = 60 秒内重复请求。说明上一条码已经发出去了，
+      // 这时候必须把验证码输入框放出来，否则用户手里的码没地方填。
+      if (e instanceof ApiError && e.code === 43122) {
+        setCodeSent(true)
+      }
       setError(e instanceof ApiError ? describeApiError(e.code, e.message) : '验证码发送失败，请稍后重试')
     } finally {
       setSendingCode(false)

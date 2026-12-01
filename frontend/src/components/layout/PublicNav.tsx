@@ -3,10 +3,10 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
-import { getMyProfile } from '../../api/modules/account'
+import { getMyProfile, logout as logoutApi } from '../../api/modules/account'
 import { AuthBook } from '../auth/AuthBook'
 import { cn } from '../../utils/cn'
 
@@ -52,6 +52,14 @@ const NAV_GROUPS: { label: string; to?: string; items?: { label: string; to: str
   },
 ]
 
+/** 账户下拉里显示的身份中文名。枚举四档，界面别直接露英文。 */
+const ROLE_LABEL: Record<string, string> = {
+  OWNER: '服主',
+  ADMIN: '管理员',
+  HELPER: '协助者',
+  USER: '玩家',
+}
+
 /**
  * @param variant solid   —— 普通文档流顶栏（其他页用，下面的内容自然让位）
  * @param variant overlay —— 悬浮在全屏视觉之上（首页 hero 用）：
@@ -64,7 +72,8 @@ const NAV_GROUPS: { label: string; to?: string; items?: { label: string; to: str
  */
 export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay' } = {}) {
   const location = useLocation()
-  const { isAuthenticated, user } = useAuthStore()
+  const navigate = useNavigate()
+  const { isAuthenticated, user, clearAuth } = useAuthStore()
   // 登录 / 注册是同一本活页册子的两页（花蝉 2026-11-28 定的）
   /** 当前用「点击」展开的分组名：hover 归 CSS，点击归这里 —— 只靠 hover 触屏和手抖都点不开。 */
   const [openGroup, setOpenGroup] = useState<string | null>(null)
@@ -72,13 +81,20 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
   const [authPage, setAuthPage] = useState<'login' | 'register'>('login')
   /** 顶栏头像。/auth/me 不带 avatarUrl，只能从 /profile/me 取一次 —— 取回来之前仍显示首字母。 */
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  /** 账户下拉里要显示昵称，同样取自 /profile/me；取不到就退回 username。 */
+  const [displayName, setDisplayName] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
-    if (!isAuthenticated) { setAvatarUrl(null); return undefined }
+    if (!isAuthenticated) { setAvatarUrl(null); setDisplayName(null); setMenuOpen(false); return undefined }
     let alive = true
     const load = () => {
       getMyProfile()
-        .then((profile) => { if (alive) setAvatarUrl(profile.avatarUrl ?? null) })
+        .then((profile) => {
+          if (!alive) return
+          setAvatarUrl(profile.avatarUrl ?? null)
+          setDisplayName(profile.displayName ?? null)
+        })
         .catch(() => { /* 无档案或接口异常时退回首字母，不挡导航 */ })
     }
     load()
@@ -103,6 +119,46 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
   }, [openGroup])
 
   const openLogin = () => { setAuthPage('login'); setAuthOpen(true) }
+
+  // 账户下拉：点面板以外的任何地方都收起，否则展开后会一直挂在那儿挡导航。
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (target?.closest?.('.bm-account-menu')) return
+      setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [menuOpen])
+
+  /**
+   * 退出登录。后端失败也要清本地态——会话本来就过期时
+   * /auth/logout 会报错，不清的话按钮看着像没反应。
+   */
+  const handleLogout = async () => {
+    setMenuOpen(false)
+    try {
+      await logoutApi()
+    } catch {
+      /* 忽略：本地清态才是这一步的目的 */
+    }
+    clearAuth()
+    navigate(ROUTES.HOME)
+  }
+
+  /** 切换账号 = 先登出，再把登录册子翻到登录页。 */
+  const handleSwitchAccount = async () => {
+    setMenuOpen(false)
+    try {
+      await logoutApi()
+    } catch {
+      /* 同上 */
+    }
+    clearAuth()
+    setAuthPage('login')
+    setAuthOpen(true)
+  }
 
   const isActive = (to: string) => {
     if (location.pathname === to) return true
@@ -229,29 +285,125 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
               </Link>
 
               {isAuthenticated ? (
-                <Link
-                  to={ROUTES.PROFILE}
-                  className="flex items-center gap-2 h-9 pl-1 pr-2.5 rounded-full
-                    hover:bg-ink/10 transition-colors"
-                >
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt=""
-                      className="h-7 w-7 rounded-full border border-ink/10 object-cover"
-                    />
-                  ) : (
-                    <span className="h-7 w-7 rounded-full bg-ink-700 text-text-primary text-[11px] flex items-center justify-center">
-                      {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+                // 点头像不再直接跳个人页：先出账户下拉，信息一眼看全，
+                // 想改资料再点进去。花蝉 2026-12-01 提的。
+                <div className="relative bm-account-menu">
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    className="flex items-center gap-2 h-9 pl-1 pr-2.5 rounded-full
+                      hover:bg-ink/10 transition-colors"
+                  >
+                    {avatarUrl ? (
+                      <img
+                        src={avatarUrl}
+                        alt=""
+                        className="h-7 w-7 rounded-full border border-ink/10 object-cover"
+                      />
+                    ) : (
+                      <span className="h-7 w-7 rounded-full bg-ink-700 text-text-primary text-[11px] flex items-center justify-center">
+                        {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="text-xs text-text-secondary max-w-[7rem] truncate">
+                      {user?.username ?? '用户中心'}
                     </span>
+                    <svg
+                      width="10"
+                      height="10"
+                      viewBox="0 0 12 12"
+                      className={cn('text-text-muted shrink-0 transition-transform', menuOpen && 'rotate-180')}
+                      aria-hidden="true"
+                    >
+                      <path d="M2 4.5 6 8.5 10 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                  </button>
+
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-full mt-2 w-[19rem] rounded-xl z-50 overflow-hidden
+                        panel-ink shadow-2xl border border-ink/15"
+                    >
+                      <div className="flex items-center gap-3 px-4 py-3.5 border-b border-ink/10">
+                        {avatarUrl ? (
+                          <img src={avatarUrl} alt="" className="h-10 w-10 rounded-full border border-ink/10 object-cover" />
+                        ) : (
+                          <span className="h-10 w-10 rounded-full bg-ink-700 text-text-primary text-sm flex items-center justify-center">
+                            {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm text-text-primary truncate">{displayName || user?.username}</p>
+                          <p className="text-[11px] text-text-muted truncate">@{user?.username}</p>
+                        </div>
+                      </div>
+
+                      <dl className="px-4 py-3 space-y-2 text-[11px] leading-5">
+                        <div className="flex gap-3">
+                          <dt className="w-9 shrink-0 text-text-muted">ID</dt>
+                          <dd
+                            className="flex-1 min-w-0 font-mono text-text-secondary truncate select-all"
+                            title={user?.userId}
+                          >
+                            {user?.userId}
+                          </dd>
+                        </div>
+                        <div className="flex gap-3">
+                          <dt className="w-9 shrink-0 text-text-muted">邮箱</dt>
+                          <dd className="flex-1 min-w-0 text-text-secondary truncate select-all">
+                            {user?.email ? (
+                              <>
+                                {user.email}
+                                <span className={user.emailVerified ? 'ml-1 text-[10px] text-emerald-400' : 'ml-1 text-[10px] text-ochre/80'}>
+                                  {user.emailVerified ? '已验证' : '未验证'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-text-muted">未绑定</span>
+                            )}
+                          </dd>
+                        </div>
+                        <div className="flex gap-3">
+                          <dt className="w-9 shrink-0 text-text-muted">身份</dt>
+                          <dd className="flex-1 text-ochre">{ROLE_LABEL[user?.role ?? 'USER'] ?? '玩家'}</dd>
+                        </div>
+                      </dl>
+
+                      <div className="border-t border-ink/10 py-1">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { setMenuOpen(false); navigate(ROUTES.PROFILE) }}
+                          className="w-full text-left px-4 py-2 text-xs text-text-secondary
+                            hover:bg-ink/10 hover:text-text-primary transition-colors"
+                        >
+                          修改个人信息
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleLogout}
+                          className="w-full text-left px-4 py-2 text-xs text-text-secondary
+                            hover:bg-ink/10 hover:text-text-primary transition-colors"
+                        >
+                          退出登录
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleSwitchAccount}
+                          className="w-full text-left px-4 py-2 text-xs text-text-secondary
+                            hover:bg-ink/10 hover:text-text-primary transition-colors"
+                        >
+                          切换账号
+                        </button>
+                      </div>
+                    </div>
                   )}
-                  <span className="text-xs text-text-secondary max-w-[7rem] truncate">
-                    {user?.username ?? '用户中心'}
-                  </span>
-                  <svg width="10" height="10" viewBox="0 0 12 12" className="text-text-muted shrink-0" aria-hidden="true">
-                    <path d="M2 4.5 6 8.5 10 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                  </svg>
-                </Link>
+                </div>
               ) : (
                 <button
                   onClick={openLogin}

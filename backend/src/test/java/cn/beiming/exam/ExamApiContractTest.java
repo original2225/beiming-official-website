@@ -97,7 +97,14 @@ class ExamApiContractTest {
         performJson(get("/api/v1/exams/admin/sessions"), 401, 41000);
         performJson(get("/api/v1/exams/admin/sessions").header("Authorization", bearer("user-token")), 403, 42001);
         performJson(get("/api/v1/exams/admin/sessions").header("Authorization", bearer("helper-token")), 200);
-        performJson(post("/api/v1/exams/admin/question-bank/questions").header("Authorization", bearer("helper-token")), questionBody("helper denied"), 403, 42001);
+        // 协助者能出题（2026-12-01 花蝉定的：帮助出题，但提交的题要管理员审核），
+        // 建出来只能是 DRAFT；他自己激活不了，激活权在管理员手里。
+        JsonNode helperDraft = performJson(post("/api/v1/exams/admin/question-bank/questions")
+                .header("Authorization", bearer("helper-token")), questionBody("helper draft"), 201);
+        assertThat(helperDraft.at("/data/status").asText()).isEqualTo("DRAFT");
+        performJson(patch("/api/v1/exams/admin/question-bank/questions/" + helperDraft.at("/data/questionId").asText())
+                .header("Authorization", bearer("helper-token")),
+                Map.of("status", "ACTIVE", "reason", "helper self activate", "idempotencyKey", "helper-activate-1"), 403, 42001);
         performJson(get("/api/v1/exams/admin/sessions").header("Authorization", bearer("admin-token")).param("page", "0"), 400, 40002);
         performJson(get("/api/v1/exams/admin/sessions").header("Authorization", bearer("admin-token")).param("pageSize", "101"), 400, 40002);
         performJson(get("/api/v1/exams/admin/sessions").header("Authorization", bearer("admin-token")).param("sort", "bad"), 400, 40003);

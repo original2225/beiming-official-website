@@ -149,14 +149,34 @@ describe('账户区', () => {
     expect(screen.getAllByRole('button').some((b) => b.textContent?.trim() === '登录')).toBe(true)
   })
 
-  it('登录后账户入口指向个人档案', () => {
+  it('登录后点头像展开账户下拉，而不是直接跳个人档案', () => {
     useAuthStore.setState({
       token: 't',
-      user: { userId: 'u1', username: 'tester', role: 'USER', permissions: [] },
+      user: {
+        userId: 'u1',
+        username: 'tester',
+        role: 'USER',
+        permissions: [],
+        email: '12345678@qq.com',
+        emailVerified: true,
+      },
       isAuthenticated: true,
     })
     renderNav()
-    const entry = screen.getAllByRole('link').find((a) => a.textContent?.includes('tester'))!
-    expect(entry.getAttribute('href')).toBe('/me/profile')
+    // 账户入口是按钮。原来是指向 /me/profile 的链接，点一下就离开当前页了。
+    const trigger = screen.getByRole('button', { name: /tester/ })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+
+    // 面板里一眼要看到 ID、邮箱、身份，外加三个动作
+    const menu = screen.getByRole('menu')
+    expect(menu.textContent).toContain('u1')
+    expect(menu.textContent).toContain('12345678@qq.com')
+    expect(menu.textContent).toContain('玩家')
+    expect(menu.textContent).toContain('修改个人信息')
+    expect(menu.textContent).toContain('退出登录')
+    expect(menu.textContent).toContain('切换账号')
   })
 })

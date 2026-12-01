@@ -142,6 +142,40 @@ export const unbindMinecraft = () => del<unknown>(ep.auth.minecraftBinding(), { 
 export const getMyProfile = () => get<ProfileView>(ep.profile.me())
 export const updateMyProfile = (body: unknown) => patch<unknown>(ep.profile.me(), body)
 
+/**
+ * 改昵称。只放行 displayName 一个字段，1–24 字，重名回 43111。
+ * 以前这功能只有管理后台有，用户在自己档案页看得到昵称却改不了。
+ */
+export const updateDisplayName = (displayName: string) =>
+  patch<unknown>(ep.auth.meProfile(), { displayName, reason: '用户修改昵称' })
+
+/** 一条游玩会话。leftAt 为空表示还在线上，此时 durationSeconds 也为空。 */
+export interface PlaySession {
+  sessionId: string
+  serverName: string
+  playerName: string | null
+  joinedAt: string
+  leftAt: string | null
+  durationSeconds: number | null
+}
+
+export interface PlaySessionsView {
+  summary: {
+    totalSeconds: number
+    sessionCount: number
+    playingNow: { serverName: string; playerName: string | null; joinedAt: string } | null
+    lastPlayedAt: string | null
+  }
+  sessions: PlaySession[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+/** 我的游玩记录。数据由游戏服上报，官网只读，没有记录时返回空列表而不是 404。 */
+export const getMyPlaySessions = (page = 1, pageSize = 20) =>
+  get<PlaySessionsView>(ep.profile.mePlaySessions(), { params: { page, pageSize } })
+
 /** 上传头像。后端只认魔术字节（png/jpg/gif/webp，≤2 MB），失败回 400/40001。 */
 export const uploadAvatar = (file: File) => {
   const form = new FormData()

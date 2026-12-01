@@ -19,6 +19,7 @@ export const auth = {
   passwordResetConfirm: () => `${V1}/auth/password-reset/confirm`,
   minecraftBinding: () => `${V1}/auth/me/minecraft-binding`,
   meContacts: () => `${V1}/auth/me/contacts`,
+  meProfile: () => `${V1}/auth/me/profile`,
   adminUsers: () => `${V1}/auth/admin/users`,
   adminUser: (userId: string) => `${V1}/auth/admin/users/${userId}`,
   adminUserRoles: (userId: string) => `${V1}/auth/admin/users/${userId}/roles`,
@@ -143,6 +144,7 @@ export const profile = {
   member: (memberId: string) => `${V1}/profile/members/${memberId}`,
   me: () => `${V1}/profile/me`,
   meAvatar: () => `${V1}/profile/me/avatar`,
+  mePlaySessions: () => `${V1}/profile/me/play-sessions`,
   avatarFile: (fileName: string) => `${V1}/profile/avatars/${fileName}`,
 } as const
 

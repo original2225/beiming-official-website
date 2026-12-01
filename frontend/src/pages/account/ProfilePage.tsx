@@ -1,25 +1,69 @@
 /**
- * 个人档案页 — 头像、联系方式（QQ / 邮箱）、Minecraft 绑定状态
+ * 个人档案页 — 先看后改（2026-12-01 重做）
  *
- * 硬约束（docs/api-reference.md）：qqVerified / emailVerified 恒为 false。
- * 腾讯没开放验证接口、本仓也没有 SMTP 通道，所以界面必须如实显示「未验证」，
- * 不许用绿色对勾或「已绑定」话术掩盖。Minecraft 是「认领」不是「验证」。
+ * 结构取自 Vercel 账户页的三段式（概览 / 活动 / 设置），字段对齐 Wynncraft
+ * 的玩家档案（在线状态 · 所在服 · 最近上线 · 总时长），因为 MC 玩家进个人页
+ * 最想知道的不是「表单怎么填」，而是「我在这儿是什么样」。
+ *
+ * 硬约束（docs/api-reference.md）：qqVerified 恒为 false；emailVerified 自
+ * 2026-12-01 起是真实状态（SMTP 发码校验通过才 true）。界面必须如实显示，
+ * 不许用绿勾掩盖。Minecraft 是「认领」不是「验证」。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { FormField } from '../../components/forms/FormField'
 import { useRequest } from '../../hooks/useRequest'
 import {
   getMyProfile, uploadAvatar, updateContacts, getMe, sendEmailCode, verifyEmailCode,
+  updateDisplayName, updateMyProfile, getMyPlaySessions,
 } from '../../api/modules/account'
+import type { PlaySession, PlaySessionsView } from '../../api/modules/account'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
 import { useAuthStore } from '../../store/authStore'
+import { Link } from 'react-router-dom'
 import { ApiError } from '../../types/api'
 import type { ProfileView } from '../../types/view-models'
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+/** 身份中文名，与顶栏账户下拉共用同一套口径。 */
+const ROLE_LABEL: Record<string, string> = {
+  OWNER: '服主',
+  ADMIN: '管理员',
+  HELPER: '协助者',
+  USER: '玩家',
+}
+
+function fmtDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds < 60) return '不到 1 分钟'
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.round((seconds % 3600) / 60)
+  if (hours === 0) return `${minutes} 分钟`
+  if (minutes === 0) return `${hours} 小时`
+  return `${hours} 小时 ${minutes} 分`
+}
+
+function fmtClock(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
+/** 今天 / 昨天 / 8 月 14 日 —— 玩家读起来比 2026-08-14 快。 */
+function dayLabel(iso: string): string {
+  const d = new Date(iso)
+  const now = new Date()
+  if (sameDay(d, now)) return '今天'
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (sameDay(d, yesterday)) return '昨天'
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+}
 
 /** 卡片小标题：统一的大写小字，和左栏导航的视觉层级对齐。 */
 function CardTitle({ children }: { children: string }) {
@@ -28,10 +72,21 @@ function CardTitle({ children }: { children: string }) {
   )
 }
 
+/** 一行「标题 + 值」，账号信息卡统一用它，避免每处各写一遍 flex。 */
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2 text-sm">
+      <dt className="shrink-0 text-text-muted">{label}</dt>
+      <dd className="min-w-0 break-all text-right text-text-primary">{children}</dd>
+    </div>
+  )
+}
+
 export function ProfilePage() {
   const user = useCurrentUser()
   const setUser = useAuthStore((s) => s.setUser)
   const { data, loading, run } = useRequest<ProfileView>()
+  const { data: plays, loading: playsLoading, run: runPlays } = useRequest<PlaySessionsView>()
 
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -40,8 +95,14 @@ export function ProfilePage() {
   /** 验证码是否已发出（发出后才显示输入框）。 */
   const [codeSent, setCodeSent] = useState(false)
   const [code, setCode] = useState('')
+  /** 昵称与简介的内联编辑：进页面是只读文本，点「编辑」才变输入框。 */
+  const [editingName, setEditingName] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [editingBio, setEditingBio] = useState(false)
+  const [draftBio, setDraftBio] = useState('')
 
   useEffect(() => { run(() => getMyProfile()) }, [run])
+  useEffect(() => { runPlays(() => getMyPlaySessions(1, 20)) }, [runPlays])
 
   // 进页面必须重新拉一次 /auth/me：登录态里的 user 是登录那一刻的快照，
   // 联系方式（qqNumber/email）在别的设备或后台改过就显示不出来。
@@ -52,6 +113,7 @@ export function ProfilePage() {
 
   // 只在服务端值变化时回填，不会打断正在输入的内容。
   useEffect(() => { setEmail(user?.email ?? '') }, [user?.email])
+  useEffect(() => { setDraftBio(data?.bio ?? '') }, [data?.bio])
 
   const fail = (e: unknown, fallback: string) => setMsg(e instanceof ApiError ? e.message : fallback)
 
@@ -86,6 +148,39 @@ export function ProfilePage() {
     } finally {
       setBusy(false)
       if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const handleSaveName = async () => {
+    const next = draftName.trim()
+    if (!next) { setMsg('昵称不能为空'); return }
+    if (next.length > 24) { setMsg('昵称最多 24 个字'); return }
+    setBusy(true)
+    try {
+      await updateDisplayName(next)
+      setMsg('昵称已更新')
+      setEditingName(false)
+      window.dispatchEvent(new CustomEvent('beiming:profile-updated'))
+      try { await refreshBoth() } catch { /* 刷新失败不影响保存结果 */ }
+    } catch (e) {
+      fail(e, '昵称保存失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSaveBio = async () => {
+    if (draftBio.length > 1000) { setMsg('简介最多 1000 字'); return }
+    setBusy(true)
+    try {
+      await updateMyProfile({ bio: draftBio, reason: '用户更新简介' })
+      setMsg('简介已更新')
+      setEditingBio(false)
+      try { await refreshBoth() } catch { /* 刷新失败不影响保存结果 */ }
+    } catch (e) {
+      fail(e, '简介保存失败')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -149,48 +244,157 @@ export function ProfilePage() {
   }
 
   const avatarUrl = data?.avatarUrl ?? null
+  const displayName = data?.displayName || user?.username || '未命名'
+  const roleLabel = user?.role ? (ROLE_LABEL[user.role] ?? user.role) : '成员'
+  const summary = plays?.summary
+  /** 按天分组：同一天的多场会话收在一个日子里，读起来像时间轴。 */
+  const dayGroups = useMemo(() => {
+    const groups = new Map<string, PlaySession[]>()
+    for (const session of plays?.sessions ?? []) {
+      const key = dayLabel(session.joinedAt)
+      const bucket = groups.get(key)
+      if (bucket) bucket.push(session)
+      else groups.set(key, [session])
+    }
+    return [...groups.entries()]
+  }, [plays?.sessions])
 
   return (
     <PageLayout variant="account">
-      <div className="mb-6">
+      <div className="mb-5">
         <h1 className="font-display text-xl text-text-primary">个人档案</h1>
-        <p className="mt-1 text-xs text-text-secondary">头像、联系方式与账号绑定</p>
+        <p className="mt-1 text-xs text-text-secondary">别人看到的你，和只有你能改的设置</p>
       </div>
 
       {loading && <LoadingState />}
 
-      {/* 头像 */}
+      {/* 一、英雄区：先讲清「你是谁、你现在在不在」 */}
       <section className="panel-ink p-5">
-        <CardTitle>头像</CardTitle>
-        <div className="mt-4 flex items-center gap-5">
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt="我的头像"
-              className="h-20 w-20 rounded-full border border-ink/15 object-cover"
-            />
-          ) : (
-            <div className="grid h-20 w-20 place-items-center rounded-full border border-dashed border-ink/25 text-[11px] text-text-muted">
-              暂无头像
-            </div>
-          )}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => fileRef.current?.click()}
-                className="rounded-full border border-ochre/45 px-3.5 py-1.5 text-xs text-ochre
-                  transition-colors hover:border-ochre/75 hover:bg-ochre/10 disabled:opacity-50"
-              >
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+          <div className="flex flex-col items-center gap-2 sm:items-start">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt="我的头像"
+                className="h-20 w-20 rounded-full border border-ink/15 object-cover"
+              />
+            ) : (
+              <div className="grid h-20 w-20 place-items-center rounded-full border border-dashed border-ink/25 text-[11px] text-text-muted">
+                暂无头像
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              className="text-[11px] text-ochre underline-offset-4 hover:underline disabled:opacity-50"
+            >
               {avatarUrl ? '更换头像' : '上传头像'}
-              </button>
-            </div>
-            <span className="text-[11px] text-text-secondary">
-              PNG / JPG / GIF / WebP，不超过 2 MB
-            </span>
+            </button>
+            <span className="text-[10px] text-text-muted">PNG / JPG / GIF / WebP，≤ 2 MB</span>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            {editingName ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  maxLength={24}
+                  placeholder="1–24 个字"
+                  className="min-w-0 flex-1 rounded-md border border-ink/15 bg-transparent px-3 py-1.5
+                    font-display text-lg text-text-primary placeholder:text-text-muted
+                    focus:border-ochre/50 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSaveName}
+                  className="rounded-full bg-ochre/12 px-3 py-1 text-xs text-ochre hover:bg-ochre/20 disabled:opacity-50"
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setEditingName(false); setDraftName(displayName) }}
+                  className="rounded-full border border-ink/15 px-3 py-1 text-xs text-text-secondary hover:border-ink/30"
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-2xl text-text-primary">{displayName}</h2>
+                <span className="rounded-full border border-ochre/45 bg-ochre/10 px-2 py-0.5 text-[10px] tracking-wider text-ochre">
+                  {roleLabel}
+                </span>
+                {summary?.playingNow && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-jade/40 bg-jade/10 px-2 py-0.5 text-[10px] text-jade">
+                    <i className="h-1.5 w-1.5 rounded-full bg-jade" />
+                    正在「{summary.playingNow.serverName}」游玩
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setEditingName(true); setDraftName(displayName) }}
+                  className="text-[11px] text-ochre underline-offset-4 hover:underline"
+                >
+                  改昵称
+                </button>
+              </div>
+            )}
+
+            <p className="mt-1 text-xs text-text-muted">
+              @{user?.username ?? '—'}
+              {data?.groupName ? ` · ${data.groupName}` : ''}
+            </p>
+
+            {editingBio ? (
+              <div className="mt-3">
+                <textarea
+                  value={draftBio}
+                  onChange={(e) => setDraftBio(e.target.value)}
+                  rows={3}
+                  maxLength={1000}
+                  placeholder="一句话介绍自己，比如常玩的服、爱做什么"
+                  className="w-full resize-none rounded-md border border-ink/15 bg-transparent px-3 py-2
+                    text-sm leading-relaxed text-text-primary placeholder:text-text-muted
+                    focus:border-ochre/50 focus:outline-none"
+                />
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSaveBio}
+                    className="rounded-full bg-ochre/12 px-3 py-1 text-xs text-ochre hover:bg-ochre/20 disabled:opacity-50"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setEditingBio(false); setDraftBio(data?.bio ?? '') }}
+                    className="rounded-full border border-ink/15 px-3 py-1 text-xs text-text-secondary hover:border-ink/30"
+                  >
+                    取消
+                  </button>
+                  <span className="ml-auto text-[10px] text-text-muted">{draftBio.length} / 1000</span>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 max-w-[52ch] text-sm leading-relaxed text-text-secondary">
+                {data?.bio || <span className="text-text-muted">还没有写简介</span>}
+                <button
+                  type="button"
+                  onClick={() => setEditingBio(true)}
+                  className="ml-2 text-[11px] text-ochre underline-offset-4 hover:underline"
+                >
+                  {data?.bio ? '编辑' : '写一句'}
+                </button>
+              </p>
+            )}
           </div>
         </div>
+
         <input
           ref={fileRef}
           type="file"
@@ -198,49 +402,158 @@ export function ProfilePage() {
           className="hidden"
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
+        {msg && <p className="mt-3 text-xs text-cinnabar">{msg}</p>}
       </section>
 
-      {user && (
-        <section className="panel-ink mt-4 p-5">
-          <CardTitle>账号</CardTitle>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-text-muted">用户名</dt>
-              <dd className="font-display text-text-primary">{user.username}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-text-muted">角色</dt>
-              <dd className="text-text-primary">{user.role}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-text-muted">Minecraft</dt>
-              <dd>
-                {user.minecraftName
-                  ? <span className="text-indigo">{user.minecraftName}</span>
-                  : <span className="text-text-muted">未认领</span>}
-              </dd>
-            </div>
-            {data?.groupName && (
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-text-muted">成员组</dt>
-                <dd className="text-text-primary">{data.groupName}</dd>
-              </div>
-            )}
-            {!!data?.milestones?.length && (
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-text-muted">事迹</dt>
-                <dd className="text-text-primary">{data.milestones.length} 项</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-      )}
+      {/* 二、指标条：四个数字，再多就成报表了 */}
+      <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-ink/10 bg-ink/10 sm:grid-cols-4">
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] tracking-wider text-text-muted">总游玩</p>
+          <p className="mt-1 font-display text-xl text-text-primary">
+            {playsLoading ? '—' : fmtDuration(summary?.totalSeconds)}
+          </p>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] tracking-wider text-text-muted">累计上线</p>
+          <p className="mt-1 font-display text-xl text-text-primary">
+            {playsLoading ? '—' : `${summary?.sessionCount ?? 0} 次`}
+          </p>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] tracking-wider text-text-muted">最近一次</p>
+          <p className="mt-1 font-display text-xl text-text-primary">
+            {playsLoading ? '—' : (summary?.lastPlayedAt ? dayLabel(summary.lastPlayedAt) : '还没玩过')}
+          </p>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] tracking-wider text-text-muted">当前状态</p>
+          <p className="mt-1 font-display text-xl text-text-primary">
+            {summary?.playingNow ? <span className="text-jade">在线</span> : <span className="text-text-secondary">离线</span>}
+          </p>
+        </div>
+      </div>
 
-      {/* 联系方式 */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+        {/* 三、游玩记录 */}
+        <section className="panel-ink self-start p-5">
+          <div className="flex items-baseline justify-between">
+            <CardTitle>游玩记录</CardTitle>
+            {!!plays?.total && <span className="text-[10px] text-text-muted">共 {plays.total} 条</span>}
+          </div>
+
+          {playsLoading && <p className="mt-4 text-xs text-text-muted">正在读取…</p>}
+
+          {!playsLoading && !plays?.sessions?.length && (
+            <div className="mt-4 rounded-lg border border-dashed border-ink/15 px-4 py-6 text-center">
+              <p className="text-xs leading-relaxed text-text-secondary">
+                还没有游玩记录。
+                <br />
+                游戏服接上统计插件后，每次上线、下线都会自动记在这里。
+              </p>
+            </div>
+          )}
+
+          {!!dayGroups.length && (
+            <div className="mt-2">
+              {dayGroups.map(([day, sessions]) => {
+                const totalSeconds = sessions.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
+                return (
+                  <div key={day}>
+                    <div className="flex items-center gap-3 pt-3">
+                      <span className="text-[11px] text-text-muted">{day}</span>
+                      <span className="h-px flex-1 bg-ink/10" />
+                      {totalSeconds > 0 && (
+                        <span className="text-[10px] text-ochre">{fmtDuration(totalSeconds)}</span>
+                      )}
+                    </div>
+                    {sessions.map((session) => {
+                      const online = !session.leftAt
+                      return (
+                        <div
+                          key={session.sessionId}
+                          className="grid grid-cols-[1fr_auto] items-center gap-x-3 rounded-md px-1 py-2 sm:grid-cols-[1fr_auto_auto]"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 text-sm text-text-primary">
+                            <span className="truncate">{session.serverName}</span>
+                            {online && (
+                              <span className="shrink-0 rounded-full bg-jade/15 px-1.5 py-0.5 text-[9px] text-jade">
+                                在线中
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-right font-display text-[11px] tabular-nums text-text-muted sm:text-left">
+                            {fmtClock(session.joinedAt)} — {online ? '现在' : fmtClock(session.leftAt!)}
+                          </span>
+                          <span
+                            className={`col-span-2 text-right font-display text-xs sm:col-span-1 ${online ? 'text-jade' : 'text-text-secondary'}`}
+                          >
+                            {online ? '进行中' : fmtDuration(session.durationSeconds)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 四、账号信息 */}
+        <div className="flex flex-col gap-4">
+          <section className="panel-ink p-5">
+            <CardTitle>账号</CardTitle>
+            <dl className="mt-2 divide-y divide-ink/10">
+              <InfoRow label="用户名">{user?.username ?? '—'}</InfoRow>
+              <InfoRow label="身份">{roleLabel}</InfoRow>
+              <InfoRow label="账号 ID">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="truncate font-mono text-[10px] text-text-secondary"
+                    title={user?.userId ?? ''}
+                  >{user?.userId ?? '—'}</span>
+                  {!!user?.userId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(user.userId)
+                        setMsg('账号 ID 已复制')
+                      }}
+                      className="shrink-0 rounded-full border border-ink/15 px-1.5 py-0.5 text-[9px]
+                        text-text-muted transition-colors hover:border-ochre/45 hover:text-ochre"
+                    >
+                      复制
+                    </button>
+                  )}
+                </span>
+              </InfoRow>
+            </dl>
+          </section>
+
+          <section className="panel-ink p-5">
+            <CardTitle>游戏账号</CardTitle>
+            <dl className="mt-2 divide-y divide-ink/10">
+              <InfoRow label="Minecraft">
+                {user?.minecraftName
+                  ? <span className="text-indigo-ink">{user.minecraftName}</span>
+                  : <Link to="/me/security" className="text-ochre transition-colors hover:text-ochre/75">
+                      未认领，去认领 ›
+                    </Link>}
+              </InfoRow>
+              {data?.groupName && <InfoRow label="成员组">{data.groupName}</InfoRow>}
+            </dl>
+            <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
+              认领在「账号安全」页。认领不是验证——服务端只认你填的名字。
+            </p>
+          </section>
+        </div>
+      </div>
+
+      {/* 五、联系方式：保留原有的真实验证流程，位置下移 */}
       <section className="panel-ink mt-4 p-5">
         <CardTitle>联系方式</CardTitle>
         <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
-          用于找回账号、登录和接收通知。填 QQ 邮箱，收到验证码并验证后生效。
+          用于登录、找回账号和接收通知。填 QQ 邮箱，收到验证码并验证后生效。
         </p>
 
         <div className="mt-4 grid gap-3">
@@ -310,9 +623,26 @@ export function ProfilePage() {
         {msg && <p className="mt-3 text-xs text-cinnabar">{msg}</p>}
       </section>
 
-      <p className="mt-5 text-[11px] text-text-secondary">
-        Minecraft 认领与密码修改在「账号安全」页。
-      </p>
+      {/* 六、安全与偏好：只放入口，不在这页堆表单 */}
+      <section className="panel-ink mt-4 p-5">
+        <CardTitle>安全与偏好</CardTitle>
+        <div className="mt-2 divide-y divide-ink/10">
+          <a href="/me/security" className="flex items-center gap-3 py-3 text-sm text-text-primary hover:text-ochre">
+            <span className="min-w-0 flex-1">
+              <span className="block">密码与登录设备</span>
+              <span className="block text-[10px] text-text-muted">改密码、查看并退出其他设备的登录</span>
+            </span>
+            <span className="text-text-muted">›</span>
+          </a>
+          <a href="/me/notifications" className="flex items-center gap-3 py-3 text-sm text-text-primary hover:text-ochre">
+            <span className="min-w-0 flex-1">
+              <span className="block">通知</span>
+              <span className="block text-[10px] text-text-muted">白名单结果、考核提醒、社区回复</span>
+            </span>
+            <span className="text-text-muted">›</span>
+          </a>
+        </div>
+      </section>
     </PageLayout>
   )
 }
