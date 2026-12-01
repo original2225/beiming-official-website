@@ -949,3 +949,49 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 2. 「无档案账号」契约测试仍欠一条（11-30 夜那轮欠下的）。
 3. 找回密码 SMTP：需要真实发信 QQ 邮箱 + 授权码。
 4. 布局 D（滚动叙事）、首页 8 个同模板区块抽泛型 —— 单开一轮。
+
+---
+
+## 2026-12-02 第二段：后台补「待办中心」+「模块状态」
+
+### 背景（先查再动手）
+
+`GET /admin/overview` 显示 21 个模块全部 `AVAILABLE`、`notImplementedModules` 与 `degradedModules` 都是空的，
+但 `todoSummary` 有 22 条（1 严重 / 8 高 / 9 中 / 4 低）。后端早就有 `/admin/todos`、`/admin/modules`、
+`/admin/modules/{moduleKey}`、`/admin/modules` 详情，**前端一个页面都没有**——后台只能看见「22 条待办」这个数字，
+点不开、也不知道是谁的。
+
+### 做了什么
+
+- `/admin/todos`：严重度统计 + 严重度/模块双筛选 + 列表（标题、摘要、来源、目标 API、只读标记）。
+- `/admin/modules`：21 张卡片，`storageMode` / 降级 / 待办数直接摊在卡面上。
+- `/admin/modules/:moduleKey`：能力清单表 + 健康快照 + `productionGaps`。
+- 侧栏加「待办中心」「模块状态」两项；路由常量 `ADMIN_TODOS` / `ADMIN_MODULES` / `ADMIN_MODULE`。
+- 文档补三个接口的响应形状（含 `targetRoute` 可能不存在、`modules` 没有分页）。
+
+### 这轮摸出来的四个真问题
+
+1. **`targetRoute` 是个陷阱**：后端给的是自己模块结构的地址（`/admin/auth`、`/admin/alerting`、`/admin/community`），
+   这套前端根本没有这些路由——直接 `<Link>` 就是 404。处理：用 `ROUTES` 判断可达性，可达照用，
+   否则回落 `/admin/modules/{sourceModule}`。
+2. **模块 health 是 seed 静态快照**：21 个模块全是 `storageMode=IN_MEMORY`、`lastCheckedAt=2026-05-22`（193 天前），
+   而 `/admin/ops/summary` 同时报 `storageMode=POSTGRESQL_PRIMARY`、`admin_module_indexes` 25 行、`admin_todo_indexes` 26 行、
+   十张表全 ready。**这是两层口径**：汇总层确实走 PG，模块健康快照却从没刷新过。页面按天数标「已 N 天没更新，
+   不代表此刻的实际运行情况」，不标就成了假实时。真修需要后端加健康采集/刷新任务（未做）。
+3. **`pageSize` 上限 100**：传 200 回 `400/40002 invalid number range`。实测 100 通过、101 拒绝。
+4. **`AdminApprovalsPage` 既存 bug**：把 `todo.status`（`READ_ONLY`，处理状态）塞给 `StatusBadge`（内容状态枚举），
+   标签表里查不到，渲染出一个空徽标。已改成纯文本徽章，并删掉随之不用的 import。
+
+### 验收
+
+- `/admin/todos`：统计 22 / 1 / 8 / 9 / 4，模块下拉 20 项，「当前显示 22 条」，每条都有「去处理」。
+- `/admin/modules`：共 21 个模块，卡面 `IN_MEMORY`、`待办 1` 等如实显示。
+- `/admin/modules/AUTH`：状态/已实现/待运/待办、目标 API、可用角色、健康 7 项、`productionGaps` 两条、能力 3 条、
+  以及「这份健康快照已经 193 天没更新」的提示。
+- 前端 `vitest` 81/81（新增 5 条）；提交 `6b2d29f` 已推 origin/main。
+
+### 下一步
+
+1. 后端模块健康采集：`admin_module_indexes.health` 现在是 seed，需要定时（或按需）刷新，否则这页长期是历史快照。
+2. 后台还缺 `/admin/audit-logs`（`GET /admin/audit-logs` 已有）、`/admin/settings` 两个页面。
+3. 待办里的 `targetRoute` 建议后端改成指向真实可用的前端路由，或至少标注 `routeExists`。
