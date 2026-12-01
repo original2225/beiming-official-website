@@ -5,19 +5,28 @@
 import { useEffect } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
-import { DetailPanel } from '../../components/data-display/DetailPanel'
+import { EmptyState } from '../../components/feedback/EmptyState'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
-import { getAdminOverview, getAdminMetrics } from '../../api/modules/admin'
-import type { AdminOverviewView, MetricsView } from '../../types/view-models'
+import { getAdminOverview } from '../../api/modules/admin'
+import type { AdminOverviewView } from '../../types/view-models'
+
+/** 指标值：后端给 number | null；null 表示源模块降级、当前聚合值不可用，不能画成 0。 */
+function metricText(value: number | null | undefined, unit?: string) {
+  if (value === null || value === undefined) return '—'
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(1)
+  return unit && unit !== 'count' ? `${text} ${unit}` : text
+}
 
 export function AdminOverviewPage() {
   const { data: overview, loading, run } = useRequest<AdminOverviewView>()
-  const { data: metrics, run: runMetrics } = useRequest<MetricsView>()
+
+  const todo = overview?.todoSummary
+  const metrics = overview?.metrics ?? []
+  const modules = overview?.modules ?? []
 
   useEffect(() => { run(() => getAdminOverview()) }, [run])
-  useEffect(() => { runMetrics(() => getAdminMetrics()) }, [runMetrics])
 
   return (
     <PageLayout variant="admin">
@@ -30,23 +39,74 @@ export function AdminOverviewPage() {
       </div>
       {loading && <LoadingState />}
 
-      {metrics && (
-        <div className="grid grid-cols-3 gap-4 mb-6">
-          {Object.entries(metrics).map(([k, v]) => (
-            <div key={k} className="panel-ink p-4 text-center">
-              <p className="font-display text-2xl text-ochre">{String(v)}</p>
-              <p className="text-xs text-text-muted mt-1">{k}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
       {overview && (
-        <DetailPanel fields={[
-          { label: '待审核', value: overview.pendingApprovals ?? '—' },
-          { label: '活跃用户', value: overview.activeUsers ?? '—' },
-          { label: '系统版本', value: overview.version ?? '—' },
-        ]} />
+        <>
+          {todo && (
+            <div className="grid grid-cols-3 gap-4 mb-6">
+              <div className="panel-ink p-4 text-center">
+                <p className="font-display text-2xl text-ochre">{todo.total ?? 0}</p>
+                <p className="text-xs text-text-muted mt-1">待办总数</p>
+              </div>
+              <div className="panel-ink p-4 text-center">
+                <p className="font-display text-2xl text-red-400">{todo.critical ?? 0}</p>
+                <p className="text-xs text-text-muted mt-1">严重</p>
+              </div>
+              <div className="panel-ink p-4 text-center">
+                <p className="font-display text-2xl text-amber-400">{todo.high ?? 0}</p>
+                <p className="text-xs text-text-muted mt-1">高</p>
+              </div>
+            </div>
+          )}
+
+          {metrics.length > 0 && (
+            <section className="mb-6">
+              <h2 className="mb-3 text-sm font-medium text-text-secondary">指标</h2>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {metrics.slice(0, 8).map((m) => (
+                  <div key={m.metricKey} className={`panel-ink p-3 ${m.degraded ? 'opacity-60' : ''}`}>
+                    <p className="font-display text-lg text-ochre">
+                      {metricText(m.value, m.unit)}
+                    </p>
+                    <p className="mt-1 truncate text-[11px] text-text-muted" title={m.label}>
+                      {m.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h2 className="mb-3 text-sm font-medium text-text-secondary">
+              模块状态（{modules.length}）
+            </h2>
+            {modules.length === 0
+              ? <EmptyState text="暂无模块索引" />
+              : (
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                  {modules.map((m) => (
+                    <div key={m.moduleKey} className="flex items-center justify-between rounded-md border border-ink/10 px-3 py-2">
+                      <span className="truncate text-sm text-text-primary">{m.name}</span>
+                      <span className={`ml-2 shrink-0 text-[11px] ${
+                        m.status === 'AVAILABLE' ? 'text-emerald-400'
+                          : m.status === 'DEGRADED' ? 'text-amber-400'
+                            : 'text-text-muted'
+                      }`}>
+                        {m.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+          </section>
+
+          {overview.externalExecutorStatus && (
+            <p className="mt-6 text-[11px] text-text-muted">
+              外部执行器：{overview.externalExecutorStatus}
+              {overview.generatedAt ? ` · 生成于 ${overview.generatedAt}` : ''}
+            </p>
+          )}
+        </>
       )}
     </PageLayout>
   )

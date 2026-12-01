@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type { PageResult } from './api'
 import type { Status, Role } from './common'
 
@@ -77,12 +76,48 @@ export interface AdminUserView {
   lastLoginAt?: string
 }
 
-export type MetricsView = Record<string, ReactNode>
+/** 后台指标单项（`GET /admin/metrics/summary` 的 `items[]`）。 */
+export interface AdminMetricView {
+  metricKey: string
+  label: string
+  sourceModule?: string
+  /** null = 源模块降级、当前聚合值不可用；不能当 0 展示。 */
+  value: number | null
+  unit?: string
+  trend?: unknown
+  targetRoute?: string
+  degraded?: boolean
+  updatedAt?: string
+}
 
+/** `GET /admin/metrics/summary` 的完整响应体。 */
+export interface MetricsSummaryView {
+  items: AdminMetricView[]
+}
+
+/** 后台模块索引单项（`GET /admin/overview` 的 `modules[]`）。 */
+export interface AdminModuleSummary {
+  moduleKey: string
+  name: string
+  description?: string
+  status: string
+  implemented?: boolean
+  enabled?: boolean
+  badgeCount?: number
+  frontendRoute?: string
+}
+
+/** `GET /admin/overview` 响应（docs/api-reference.md「admin 模块接口」）。 */
 export interface AdminOverviewView {
-  pendingApprovals?: number
-  activeUsers?: number
-  version?: string
+  modules?: AdminModuleSummary[]
+  todoSummary?: { total?: number; critical?: number; high?: number; recent?: unknown[] }
+  metrics?: AdminMetricView[]
+  recentAudits?: unknown[]
+  degradedModules?: unknown[]
+  notImplementedModules?: unknown[]
+  externalExecutorStatus?: string
+  platformDependencies?: unknown[]
+  generatedAt?: string
 }
 
 export interface BoardView {

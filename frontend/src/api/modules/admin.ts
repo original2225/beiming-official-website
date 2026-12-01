@@ -9,14 +9,14 @@ import type {
   AdminOverviewView,
   AdminTodoPage,
   AdminUserPage,
-  MetricsView,
+  MetricsSummaryView,
 } from '../../types/view-models'
 
 // ── admin 聚合 ──
 export const getAdminOverview = () => get<AdminOverviewView>('/api/v1/admin/overview')
 export const getAdminModules = () => get<unknown>('/api/v1/admin/modules')
 export const getAdminTodos = () => get<AdminTodoPage>('/api/v1/admin/todos')
-export const getAdminMetrics = () => get<MetricsView>('/api/v1/admin/metrics/summary')
+export const getAdminMetrics = () => get<MetricsSummaryView>('/api/v1/admin/metrics/summary')
 export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/admin/audit-logs', { params })
 export const getAdminSettings = () => get<unknown>('/api/v1/admin/settings')
 export const updateAdminSettings = (body: unknown) => patch<unknown>('/api/v1/admin/settings', body)
