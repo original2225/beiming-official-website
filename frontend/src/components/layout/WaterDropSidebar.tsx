@@ -23,28 +23,39 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Settings, Server, Megaphone, BookOpen, Package, Users, Search, User,
-  Calendar, RefreshCw, MessagesSquare, Image, Bell, LogOut, ChevronRight,
+  Calendar, CalendarDays, RefreshCw, MessagesSquare, Image, Bell, LogOut, ChevronRight,
 } from 'lucide-react'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
 
 /**
- * 菜单项：顺序按「每天看 → 偶尔查 → 我的」排。
+ * 菜单项：**顺序按顶栏 NAV_GROUPS 的二级项对齐**（2026-12-02 花蝉：右侧栏的项目按钮要和顶部功能对齐）。
+ *
+ * 之前这 11 项是另一套顺序（状态/公告/活动/指南/资源/素材/社区/成员/更新/通知/设置），
+ * 还漏了「日历」—— 顶栏有的入口侧栏找不到，两边点起来是两套地图。
+ * 现在按 入服 → 社区 → 内容 → 资源 → 我的 五段排，逐项对上顶栏，不折叠、不加组标题
+ * （花蝉：初版那种平铺就很好，没必要改成折叠）。
  * 头像单独在最上面，不在这里；放大镜固定在底部。
  */
 const MENU = [
+  // 入服
   { label: '服务器状态', to: ROUTES.SERVER_STATUS, icon: Server, hint: '在线人数与延迟' },
+  { label: '新手指南', to: ROUTES.GUIDES, icon: BookOpen, hint: '玩法与规则' },
+  // 社区
+  { label: '社区板块', to: ROUTES.BOARDS, icon: MessagesSquare, hint: '讨论与提问' },
+  { label: '成员名录', to: ROUTES.MEMBERS, icon: Users, hint: '成员名单' },
+  // 内容
   { label: '公告', to: ROUTES.ANNOUNCEMENTS, icon: Megaphone, hint: '最新通知' },
-  { label: '活动', to: ROUTES.ACTIVITIES, icon: Calendar, hint: '报名与日程' },
-  { label: '指南', to: ROUTES.GUIDES, icon: BookOpen, hint: '玩法与规则' },
-  { label: '资源', to: ROUTES.RESOURCES, icon: Package, hint: '整合包与材质' },
-  { label: '素材', to: ROUTES.MATERIALS, icon: Image, hint: '精选图片素材' },
-  { label: '社区', to: ROUTES.BOARDS, icon: MessagesSquare, hint: '讨论与提问' },
-  { label: '成员', to: ROUTES.MEMBERS, icon: Users, hint: '成员名单' },
   { label: '更新日志', to: ROUTES.CHANGELOG, icon: RefreshCw, hint: '版本与改动' },
+  { label: '活动', to: ROUTES.ACTIVITIES, icon: CalendarDays, hint: '报名与日程' },
+  { label: '日历', to: ROUTES.CALENDAR, icon: Calendar, hint: '活动日历' },
+  // 资源
+  { label: '资源下载', to: ROUTES.RESOURCES, icon: Package, hint: '整合包与材质' },
+  { label: '素材库', to: ROUTES.MATERIALS, icon: Image, hint: '精选图片素材' },
+  // 我的
   { label: '通知', to: ROUTES.NOTIFICATIONS, icon: Bell, hint: '站内消息' },
-  { label: '设置', to: ROUTES.PROFILE, icon: Settings, hint: '账号与偏好' },
+  { label: '个人档案', to: ROUTES.PROFILE, icon: Settings, hint: '账号与偏好' },
 ]
 
 /** 展开/收起时长（ms）。所有部件共用同一时长，否则中途露缝。 */
