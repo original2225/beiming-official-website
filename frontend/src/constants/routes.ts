@@ -42,6 +42,9 @@ export const ROUTES = {
 
   // 后台
   ADMIN: '/admin',
+  ADMIN_TODOS: '/admin/todos',
+  ADMIN_MODULES: '/admin/modules',
+  ADMIN_MODULE: '/admin/modules/:moduleKey',
   ADMIN_USERS: '/admin/users',
   ADMIN_CONTENT: '/admin/content',
   ADMIN_APPROVALS: '/admin/approvals',

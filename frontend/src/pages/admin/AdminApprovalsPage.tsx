@@ -6,7 +6,6 @@ import { useEffect } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
-import { StatusBadge } from '../../components/data-display/StatusBadge'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Pagination } from '../../components/data-display/Pagination'
 import { Seal } from '../../components/common/Seal'
@@ -39,7 +38,11 @@ export function AdminApprovalsPage() {
             <p className="text-sm text-text-primary">{todo.title}</p>
             <p className="text-xs text-text-muted">{todo.type ?? '审核'} · <TimeDisplay iso={todo.createdAt} /></p>
           </div>
-          <StatusBadge status={todo.status ?? 'DRAFT'} />
+          {/* todo.status 是后端的处理状态（当前全是 READ_ONLY），不是内容状态枚举；
+              以前塞给 StatusBadge 会查不到标签、渲染出一个空徽标。 */}
+          <span className="shrink-0 rounded-sm bg-ink-700 px-2 py-0.5 text-[11px] text-text-muted">
+            {todo.status ?? '待处理'}
+          </span>
         </div>
       ))}
       {data && data.total > pageSize && <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />}

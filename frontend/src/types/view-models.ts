@@ -50,8 +50,20 @@ export interface WhitelistApplicationView {
 export interface AdminTodoView {
   todoId: string
   title: string
+  /** 后端给的是 todo 分类（SECURITY / HEALTH / REVIEW / FOLLOW_UP），不是内容状态枚举 */
   type?: string
-  status?: Status
+  /** 后端给的是处理状态（当前全是 READ_ONLY），同样不是内容状态枚举 */
+  status?: string
+  severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | string
+  sourceModule?: string
+  sourceType?: string
+  sourceId?: string
+  summary?: string
+  /** 后端建议的跳转地址，可能是前端并不存在的路由（如 /admin/alerting），用前要判可达 */
+  targetRoute?: string
+  targetApi?: string
+  readOnly?: boolean
+  updatedAt?: string
   createdAt: string
 }
 
@@ -105,6 +117,54 @@ export interface AdminModuleSummary {
   enabled?: boolean
   badgeCount?: number
   frontendRoute?: string
+}
+
+/** 模块能力项：后台「这个模块能干什么」的最小单元。readOnly 为 true 时前端只能展示，不能当按钮用。 */
+export interface AdminModuleCapability {
+  key: string
+  type?: string
+  label?: string
+  targetRoute?: string
+  targetApi?: string
+  requiredRoles?: string[]
+  requiredPermissions?: string[]
+  riskLevel?: string
+  available?: boolean
+  readOnly?: boolean
+}
+
+/**
+ * 模块健康快照。
+ *
+ * 这里的 `storageMode` / `productionGaps` / `degraded` 后端是老实给的，页面必须原样显示 ——
+ * 藏起来会让「后台一切正常」变成一句假话。
+ */
+export interface AdminModuleHealth {
+  port?: number
+  status?: string
+  service?: string
+  authMode?: string
+  degraded?: boolean
+  latencyMs?: number
+  storageMode?: string
+  degradeReason?: string | null
+  lastCheckedAt?: string
+  productionGaps?: string[]
+}
+
+export interface AdminModuleDetailView extends AdminModuleSummary {
+  requiredRoles?: string[]
+  requiredPermissions?: string[]
+  targetApiBase?: string
+  sortOrder?: number
+  capabilities?: AdminModuleCapability[]
+  health?: AdminModuleHealth
+  updatedAt?: string
+}
+
+/** `GET /admin/modules` 只返回 `{ items }`，没有 page/total —— 别当成分页接口补空字段。 */
+export interface AdminModuleListResponse {
+  items: AdminModuleSummary[]
 }
 
 /** `GET /admin/overview` 响应（docs/api-reference.md「admin 模块接口」）。 */

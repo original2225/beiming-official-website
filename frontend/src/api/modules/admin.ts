@@ -6,16 +6,25 @@
 import { get, post, put, patch } from '../client'
 import type {
   AdminContentPage,
+  AdminModuleDetailView,
+  AdminModuleListResponse,
   AdminOverviewView,
   AdminTodoPage,
+  AdminTodoView,
   AdminUserPage,
   MetricsSummaryView,
 } from '../../types/view-models'
 
 // ── admin 聚合 ──
 export const getAdminOverview = () => get<AdminOverviewView>('/api/v1/admin/overview')
-export const getAdminModules = () => get<unknown>('/api/v1/admin/modules')
-export const getAdminTodos = () => get<AdminTodoPage>('/api/v1/admin/todos')
+export const getAdminModules = () => get<AdminModuleListResponse>('/api/v1/admin/modules')
+/** 单模块详情：多返回 requiredRoles / targetApiBase / capabilities / health（含 storageMode、productionGaps）。 */
+export const getAdminModule = (moduleKey: string) =>
+  get<AdminModuleDetailView>(`/api/v1/admin/modules/${encodeURIComponent(moduleKey)}`)
+export const getAdminTodos = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<AdminTodoPage>('/api/v1/admin/todos', { params })
+export const getAdminTodo = (todoId: string) =>
+  get<AdminTodoView>(`/api/v1/admin/todos/${encodeURIComponent(todoId)}`)
 export const getAdminMetrics = () => get<MetricsSummaryView>('/api/v1/admin/metrics/summary')
 export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/admin/audit-logs', { params })
 export const getAdminSettings = () => get<unknown>('/api/v1/admin/settings')
