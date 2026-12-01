@@ -1007,3 +1007,45 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 2. 后台还缺 `/admin/settings` 页面（`GET` / `PATCH /admin/settings` 已有）。
 3. 待办里的 `targetRoute` 建议后端改成指向真实可用的前端路由，或至少标注 `routeExists`。
 4. 审计页现在把失败/风险都摊开了，但没有「按时间倒序确认」之外的告警联动——要不要在失败条数 > 0 时给概览页挂一个提醒，值得定。
+
+---
+
+## 2026-12-02 第三段：后台设置页 + 哑巴 500 修复
+
+### 做了什么
+
+- `/admin/settings`：`GET/PATCH /admin/settings` 一直只有后端，改刷新间隔/导航显隐只能进库。
+  现在设置项按 `valueType` 渲染（INTEGER 数字框 / BOOLEAN 开关）、只提交真正改动的项；
+  仪表盘卡片与 25 个模块的隐藏状态可勾选（AUTH/ADMIN 标黄并提示需 OWNER）；
+  保存必须填 `reason`（≤200）+ 自动生成 `idempotencyKey`；40001/42001/43710/43712 各有中文提示。
+  导航顺序与快捷入口只读展示（拖拽排序未做）。
+- `AdminExceptionHandler.handleUnexpected` 补 `log.error`：以前 500 连堆栈都不进日志。
+
+### 一个差点误判的假信号（重要教训）
+
+验收时用 curl PATCH 带中文 `reason`，连续三次 `500/51700 admin internal error`，一度判成
+「设置只能改一次」的后端 bug。补上异常日志后真相一眼可见：
+
+```
+Caused by: com.fasterxml.jackson.core.JsonParseException: Invalid UTF-8 middle byte 0xd0
+```
+
+**MSYS bash 把中文 body 按 GBK 发出去**（0xd0 是 GBK 首字节），服务端按 UTF-8 解析失败。
+用纯 ASCII 的 `reason` 重试立刻成功；浏览器保存（真 UTF-8）也一直成功。
+→ 以后 curl 验后端写接口，`reason` 之类字段一律用 ASCII，中文只在浏览器里验。
+
+### 验收
+
+- 浏览器把 `dashboard.refreshSeconds` 30→60 保存成功；`admin_settings` 落库且 `updated_by` 是我的账号；
+  `app_audit_logs` 167→168；验完用 ASCII 改回 30，库里现在是 `audit.retentionDays=90` /
+  `dashboard.refreshSeconds=30` / `navigation.showPlaceholders=true` 三行。
+- 幂等：同一 `idempotencyKey` 重复 PATCH 不重复写业务表。
+- 前端 vitest 86/86（15 文件）；后端 `mvn package` 通过。
+- 提交 `3a4d6af`（设置页）、`d22d638`（异常日志），已推 origin/main。
+
+### 已知遗留
+
+1. `admin_settings.updated_at` 写的是 `AdminStore.NOW` 常量（`2026-05-22T12:00:00Z`），
+   所以界面上「最后由 X 修改」的时间永远是那天 —— 后端该改成 `now()`。
+2. 模块健康快照仍是 seed（上节第 1 条），没做采集。
+3. `PATCH` 的 `layout` 只支持整份替换，前端没做拖拽排序。
