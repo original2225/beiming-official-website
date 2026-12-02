@@ -1,15 +1,20 @@
-/** 更新日志详情页 */
-import { useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
+/** 更新日志详情页 —— 版本元信息 + 正文排版 + 变更分组 + 相邻版本 */
+import { useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EmptyState } from '../../components/feedback/EmptyState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { Prose } from '../../components/content/Prose'
+import { AdjacentNav, ContentBreadcrumb } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
-import { getChangelogRelease } from '../../api/modules/public'
+import { getChangelogRelease, getChangelogReleases } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
+import { changelogTypeLabel, impactLabel } from '../../components/content/format'
+import type { PageResult } from '../../types/api'
 
 /** 后端返回的结构（只取页面要用的字段，避免为未知字段写死类型） */
 interface ChangelogReleaseDetail {
@@ -33,65 +38,153 @@ interface ChangelogReleaseDetail {
   compatibilityNotes?: string[]
 }
 
+interface ReleaseBrief {
+  releaseId: string
+  versionName: string
+  title: string
+}
+
+/** 分组类型是后端枚举（ADDED/CHANGED/...），直接显示英文对中文站点没有意义 */
+const GROUP_LABELS: Record<string, string> = {
+  ADDED: '新增',
+  CHANGED: '变更',
+  DEPRECATED: '弃用',
+  REMOVED: '移除',
+  FIXED: '修复',
+  SECURITY: '安全',
+  PERFORMANCE: '性能',
+  KNOWN_ISSUE: '已知问题',
+}
+
+const SEVERITY_LABELS: Record<string, string> = {
+  INFO: '提示',
+  MINOR: '次要',
+  MAJOR: '重要',
+  BREAKING: '破坏性',
+  SECURITY: '安全',
+}
+
 export function ChangelogDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<ChangelogReleaseDetail>()
+  const { data: list, run: runList } = useRequest<PageResult<ReleaseBrief>>()
 
-  useEffect(() => { if (id) run(() => getChangelogRelease(id) as Promise<ChangelogReleaseDetail>) }, [run, id])
+  useEffect(() => {
+    if (id) run(() => getChangelogRelease(id) as Promise<ChangelogReleaseDetail>)
+  }, [run, id, reloadKey])
+
+  // 相邻版本没有独立接口：取同一排序（发布时间倒序）的列表再定位当前版本
+  useEffect(() => {
+    runList(() => getChangelogReleases({ page: 1, pageSize: 100 }) as Promise<PageResult<ReleaseBrief>>)
+  }, [runList])
+
+  const index = list?.items.findIndex((item) => item.releaseId === id) ?? -1
+  const previous = index > 0 ? list?.items[index - 1] : undefined
+  const next = index >= 0 && list ? list.items[index + 1] : undefined
+  const hasBody = Boolean(data?.body)
+  const hasGroups = Boolean(data?.groups?.length)
 
   return (
     <PageLayout variant="public">
-      <Link to={ROUTES.CHANGELOG} className="text-xs text-ochre hover:text-indigo mb-4 inline-block">← 返回更新日志</Link>
-      {loading && <LoadingState />}
-      {error && <ErrorState message="更新日志加载失败" />}
-      {data && (
-        <article>
-          <h1 className="font-display text-2xl text-indigo mb-2 flex items-center gap-2">
-            <Seal text="版" />
-            {data.title}
-          </h1>
-          <InkStroke className="mb-4" />
-          <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted mb-4">
-            {data.versionName && <span className="font-display text-ochre">{data.versionName}</span>}
-            {data.type && <span>[{data.type}]</span>}
-            {data.impactLevel && <span>影响 {data.impactLevel}</span>}
-            {data.releasedAt && <span><TimeDisplay iso={data.releasedAt} /></span>}
-          </div>
-          {data.summary && <p className="text-sm text-text-secondary mb-4">{data.summary}</p>}
-          {data.body && <div className="text-text-secondary text-sm leading-relaxed whitespace-pre-wrap">{data.body}</div>}
-          {data.groups?.map((group, groupIndex) => (
-            <section key={group.title ?? groupIndex} className="mt-6">
-              <h2 className="font-display text-base text-indigo mb-2">{group.title ?? group.type ?? '变更'}</h2>
-              {group.description && <p className="text-xs text-text-muted mb-2">{group.description}</p>}
-              <ul className="space-y-1">
-                {group.items?.map((item, itemIndex) => (
-                  <li key={item.title ?? itemIndex} className="panel-ink p-2 text-sm">
-                    <span className="text-text-primary">{item.title}</span>
-                    {item.component && <span className="text-xs text-text-muted ml-2">[{item.component}]</span>}
-                    {item.description && <p className="text-xs text-text-muted mt-1">{item.description}</p>}
-                  </li>
+      <article className="mx-auto max-w-3xl">
+        <ContentBreadcrumb section="更新日志" to={ROUTES.CHANGELOG} current={data?.title} />
+
+        {loading && <LoadingState text="正在加载更新日志" />}
+        {!loading && error && (
+          <ErrorState message="更新日志加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
+        )}
+
+        {data && (
+          <>
+            <header>
+              <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl leading-snug text-indigo">
+                <Seal text="版" />
+                {data.versionName && <span className="text-ochre">{data.versionName}</span>}
+                {data.title}
+              </h1>
+              <InkStroke className="my-5" />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-muted">
+                {data.type && <span className="chip-ink">{changelogTypeLabel(data.type)}</span>}
+                {data.impactLevel && <span>影响等级 {impactLabel(data.impactLevel)}</span>}
+                {data.releasedAt && <span>发布于 <TimeDisplay iso={data.releasedAt} /></span>}
+                {data.effectiveAt && <span>生效于 <TimeDisplay iso={data.effectiveAt} /></span>}
+                {data.minecraftVersion && <span>适配 {data.minecraftVersion}</span>}
+              </div>
+            </header>
+
+            {data.summary && (
+              <p className="mt-8 border-l-2 border-indigo pl-4 text-sm leading-relaxed text-text-secondary">{data.summary}</p>
+            )}
+
+            {hasBody && (
+              <div className="mt-8">
+                <Prose text={data.body} />
+              </div>
+            )}
+
+            {!!data.groups?.length && (
+              <div className="mt-10 space-y-8">
+                {data.groups.map((group, groupIndex) => (
+                  <section key={group.title ?? group.type ?? groupIndex}>
+                    <h2 className="font-display text-lg text-text-primary">
+                      {group.title ?? (group.type ? GROUP_LABELS[group.type] ?? group.type : '变更')}
+                    </h2>
+                    {group.description && (
+                      <p className="mt-2 text-sm leading-relaxed text-text-muted">{group.description}</p>
+                    )}
+                    {!!group.items?.length && (
+                      <ul className="mt-3 space-y-2">
+                        {group.items.map((item, itemIndex) => (
+                          <li key={item.title ?? itemIndex} className="rounded-lg border border-rim p-3">
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                              <span className="text-sm text-text-primary">{item.title}</span>
+                              {item.component && <span className="text-xs text-text-muted">[{item.component}]</span>}
+                              {item.severity && (
+                                <span className="ml-auto text-xs text-ochre">{SEVERITY_LABELS[item.severity] ?? item.severity}</span>
+                              )}
+                            </div>
+                            {item.description && (
+                              <p className="mt-1 text-xs leading-relaxed text-text-muted">{item.description}</p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                 ))}
-              </ul>
-            </section>
-          ))}
-          {!!data.knownIssues?.length && (
-            <section className="mt-6">
-              <h2 className="font-display text-base text-cinnabar mb-2">已知问题</h2>
-              <ul className="text-sm text-text-secondary list-disc pl-5 space-y-1">
-                {data.knownIssues.map((issue) => <li key={issue}>{issue}</li>)}
-              </ul>
-            </section>
-          )}
-          {!!data.compatibilityNotes?.length && (
-            <section className="mt-6">
-              <h2 className="font-display text-base text-indigo mb-2">兼容说明</h2>
-              <ul className="text-sm text-text-secondary list-disc pl-5 space-y-1">
-                {data.compatibilityNotes.map((note) => <li key={note}>{note}</li>)}
-              </ul>
-            </section>
-          )}
-        </article>
-      )}
+              </div>
+            )}
+
+            {!!data.knownIssues?.length && (
+              <section className="mt-10">
+                <h2 className="font-display text-lg text-cinnabar">已知问题</h2>
+                <ul className="mt-3 list-disc space-y-1 pl-6 text-sm leading-relaxed text-text-secondary">
+                  {data.knownIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                </ul>
+              </section>
+            )}
+
+            {!!data.compatibilityNotes?.length && (
+              <section className="mt-10">
+                <h2 className="font-display text-lg text-text-primary">兼容说明</h2>
+                <ul className="mt-3 list-disc space-y-1 pl-6 text-sm leading-relaxed text-text-secondary">
+                  {data.compatibilityNotes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </section>
+            )}
+
+            {!hasBody && !hasGroups && !data.knownIssues?.length && !data.compatibilityNotes?.length && (
+              <EmptyState title="暂无更新说明" text="这个版本还没有填写正文与变更明细。" />
+            )}
+          </>
+        )}
+
+        <AdjacentNav
+          previous={previous && { to: `${ROUTES.CHANGELOG}/${previous.releaseId}`, title: `${previous.versionName} ${previous.title}` }}
+          next={next && { to: `${ROUTES.CHANGELOG}/${next.releaseId}`, title: `${next.versionName} ${next.title}` }}
+        />
+      </article>
     </PageLayout>
   )
 }

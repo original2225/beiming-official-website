@@ -1,31 +1,64 @@
 /**
  * 社区首页 — 板块列表
+ *
+ * 板块卡片需要「最新一帖标题」，但板块列表接口（GET /community/boards）
+ * 只给 postCount / lastPostAt，不含帖子内容；该字段只在板块详情
+ * （GET /community/boards/{id}）的 recentPosts 里。所以列表拿到板块后
+ * 再并发补一次详情：数量与板块数同阶，并且用 allSettled 保证单个板块
+ * 详情失败时不影响整页。
  */
 
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { LayoutGrid, Plus } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { LoadingState } from '../../components/feedback/LoadingState'
+import { ErrorState } from '../../components/feedback/ErrorState'
+import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
-import { getBoards } from '../../api/modules/community'
-import { BoardCard } from '../../components/community/BoardCard'
-import { SkeletonCard } from '../../components/community/SkeletonCard'
+import { getBoards, getBoard } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
-import type { BoardView } from '../../types/view-models'
+import { toBoard, toBoardDetail, type CommunityBoard } from './communityAdapters'
+
+async function loadBoards(): Promise<CommunityBoard[]> {
+  const raw = await getBoards()
+  const boards = raw
+    .map(toBoard)
+    .filter((board): board is CommunityBoard => board !== null)
+
+  const details = await Promise.allSettled(boards.map((board) => getBoard(board.boardId)))
+
+  return boards.map((board, index) => {
+    const result = details[index]
+    const detail = result && result.status === 'fulfilled' ? toBoardDetail(result.value) : null
+    return {
+      ...board,
+      lastPostAt: board.lastPostAt ?? detail?.lastPostAt,
+      latestPostTitle: detail?.latestPostTitle,
+      latestPostAt: detail?.latestPostAt,
+      tags: board.tags.length ? board.tags : (detail?.tags ?? []),
+    }
+  })
+}
 
 export function BoardListPage() {
-  const { data, loading, run } = useRequest<BoardView[]>()
+  const { data, loading, error, run } = useRequest<CommunityBoard[]>()
 
-  useEffect(() => { run(() => getBoards()) }, [run])
+  useEffect(() => {
+    run(loadBoards)
+  }, [run])
+
+  const boards = data ?? []
+  const totalPosts = boards.reduce((sum, board) => sum + board.postCount, 0)
 
   return (
     <PageLayout variant="public">
       <InkBanner
         title="社区"
         seal="社"
-        subtitle="探索板块，加入讨论，分享你的 Minecraft 故事。"
+        subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
         action={
           <Link
             to={ROUTES.NEW_POST}
@@ -37,16 +70,16 @@ export function BoardListPage() {
         }
       />
 
-      {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          <SkeletonCard variant="board" count={8} />
-        </div>
+      {loading && <LoadingState text="正在加载板块" />}
+
+      {!loading && error && (
+        <ErrorState message="板块加载失败，请稍后重试。" onRetry={() => run(loadBoards)} />
       )}
 
-      {!loading && !data?.length && (
+      {!loading && !error && boards.length === 0 && (
         <EmptyState
           title="暂无板块"
-          text="社区还在建设中，来做第一个发帖的人吧！"
+          text="社区尚未开放板块。"
           action={
             <Link
               to={ROUTES.NEW_POST}
@@ -59,12 +92,65 @@ export function BoardListPage() {
         />
       )}
 
-      {!!data?.length && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {data.map((b: BoardView) => (
-            <BoardCard key={b.boardId} board={b} />
-          ))}
-        </div>
+      {!loading && !error && boards.length > 0 && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {boards.map((board) => (
+              <Link
+                key={board.boardId}
+                to={ROUTES.BOARD.replace(':boardId', board.boardId)}
+                className="group flex flex-col gap-3 p-4 panel-glass rim-light border-l-4 border-l-indigo/30 hover:border-l-indigo transition-all"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-indigo/15 text-indigo rounded-md">
+                    <LayoutGrid size={20} strokeWidth={2.5} />
+                  </div>
+                  <h2 className="font-display text-base text-text-primary group-hover:text-indigo transition-colors truncate">
+                    {board.name}
+                  </h2>
+                </div>
+
+                <p className="text-xs text-text-secondary line-clamp-2 min-h-[2rem]">
+                  {board.description ?? '暂无简介'}
+                </p>
+
+                <div className="text-xs text-text-muted">
+                  <span className="text-text-muted">最新：</span>
+                  {board.latestPostTitle ? (
+                    <span className="text-text-secondary line-clamp-1">{board.latestPostTitle}</span>
+                  ) : (
+                    <span>暂无帖子</span>
+                  )}
+                </div>
+
+                <div className="mt-auto pt-2 border-t border-rim flex items-center justify-between text-xs text-text-muted">
+                  <span>帖子 {board.postCount}</span>
+                  <span className="flex items-center gap-1">
+                    {board.lastPostAt ? '最后活跃' : '最新发帖'}
+                    {board.lastPostAt ? (
+                      <TimeDisplay iso={board.lastPostAt} />
+                    ) : board.latestPostAt ? (
+                      <TimeDisplay iso={board.latestPostAt} />
+                    ) : (
+                      <span>暂无</span>
+                    )}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          {/* 社区数据：今日发帖没有对应接口，只展示能从板块列表如实汇总的总帖数。 */}
+          <section className="mt-8 panel-glass px-4 py-3 flex flex-wrap items-center gap-x-8 gap-y-2 text-xs text-text-muted">
+            <span className="font-display text-text-secondary tracking-wider">社区数据</span>
+            <span>
+              板块 <span className="text-text-primary">{boards.length}</span>
+            </span>
+            <span>
+              总帖数 <span className="text-text-primary">{totalPosts}</span>
+            </span>
+          </section>
+        </>
       )}
     </PageLayout>
   )

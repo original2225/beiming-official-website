@@ -5,7 +5,7 @@
  * 不该再逼他走「发码 → 注册 → 考 → 申请 → 等审核」那套流程。
  * 这里填完就当场生效，白名单和成员档案一起建好。
  *
- * 与「审核待办」的区别：那边是处理玩家自己提交的申请；
+ * 与「入服审核」的区别：那边是处理玩家自己提交的申请；
  * 这边是管理员主动录入，不需要考核记录，也不需要玩家先注册官网。
  *
  * 权限：后端 requireAny 只放行 ADMIN / OWNER，普通用户看不到入口。
@@ -69,7 +69,7 @@ export function AdminWhitelistDirectPage() {
       setOk(!blocked)
       setMsg(
         blocked
-          ? `白名单记录已创建（${created?.applicationId}），但成员档案建失败，已转入待处理，请到审核待办跟进`
+          ? `白名单记录已创建（${created?.applicationId}），但成员档案建失败，已转入待处理，请到入服审核跟进`
           : `已录入：${created?.applicationId}（${created?.status}），档案 ${created?.profileActivation?.status ?? '-'}`,
       )
       // 成功后清空玩家信息，方便连着录下一个

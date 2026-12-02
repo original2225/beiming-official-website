@@ -1,11 +1,24 @@
 /**
- * 帖子详情页 — 内容、评论区、点赞、收藏
+ * 帖子详情页 — 作者信息、楼层、引用回复、点赞、举报
+ *
+ * 楼层号由页面按顺序生成：楼主正文记 1 楼，评论从 2 楼起。
+ * 后端评论不带楼层字段，按 createdAt 升序排即是稳定顺序。
+ *
+ * 点赞状态后端不回传「我是否点过」，所以这里只展示总数，
+ * 点击后再以接口返回的 likeCount 为准，不在前端推测初始状态。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, MessageSquare, Send, Star, ThumbsUp } from 'lucide-react'
-import type { ComponentType } from 'react'
+import {
+  ChevronLeft,
+  Flag,
+  MessageSquare,
+  Quote,
+  Send,
+  ThumbsUp,
+  X,
+} from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -17,45 +30,214 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
-import { getPost, getComments, createComment, likePost, unlikePost, favoritePost, unfavoritePost } from '../../api/modules/community'
+import {
+  createComment,
+  getComments,
+  getPost,
+  likePost,
+  reportPost,
+  unlikePost,
+} from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
-import type { CommentView, PostDetailView } from '../../types/view-models'
+import { ApiError } from '../../types/api'
 import type { PageResult } from '../../types/api'
+import {
+  authorGroupLabel,
+  authorPublicId,
+  toComment,
+  toPost,
+  type CommunityAuthor,
+  type CommunityComment,
+} from './communityAdapters'
 
-interface ActionButtonProps {
-  active: boolean
-  onClick: () => void
-  icon: ComponentType<{ size?: number; className?: string }>
-  label: string
-  activeLabel: string
+const REPORT_REASONS = [
+  { value: 'SPAM', label: '垃圾信息' },
+  { value: 'HARASSMENT', label: '骚扰' },
+  { value: 'INAPPROPRIATE', label: '不当内容' },
+  { value: 'COPYRIGHT', label: '版权问题' },
+  { value: 'IMPERSONATION', label: '冒用身份' },
+  { value: 'GAME_VIOLATION', label: '违反游戏规则' },
+  { value: 'OTHER', label: '其他' },
+]
+
+/** 写接口要求 8~80 位幂等键；同一操作重复提交时后端按原响应回放 */
+function newIdempotencyKey(): string {
+  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function ActionButton({ active, onClick, icon: Icon, label, activeLabel }: ActionButtonProps) {
+interface Floor {
+  key: string
+  floorNo: number
+  author?: CommunityAuthor
+  name: string
+  createdAt?: string
+  body: string
+  isHost: boolean
+  accepted: boolean
+}
+
+function AuthorCard({ author, name }: { author?: CommunityAuthor; name: string }) {
+  const publicId = authorPublicId(author)
+  const group = authorGroupLabel(author)
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`btn-ink-ghost inline-flex items-center gap-2 text-xs ${active ? 'btn-ink-ghost-active' : ''}`}
-    >
-      <Icon size={16} className={active ? 'fill-current' : ''} />
-      {active ? activeLabel : label}
-    </button>
+    <div className="flex items-center gap-3">
+      <Avatar name={name} url={author?.avatarUrlSnapshot ?? undefined} size="md" />
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-text-primary truncate">{name}</span>
+          {group && (
+            <span className="shrink-0 text-[0.65rem] text-indigo border border-indigo/40 px-1.5 py-0.5">
+              {group}
+            </span>
+          )}
+        </div>
+        <span className="text-xs text-text-muted">
+          {publicId ? `ID ${publicId}` : '未公开站点 ID'}
+        </span>
+      </div>
+    </div>
   )
 }
 
-function CommentItem({ comment }: { comment: CommentView }) {
+function FloorBlock({
+  floor,
+  canQuote,
+  onQuote,
+}: {
+  floor: Floor
+  canQuote: boolean
+  onQuote: (floor: Floor) => void
+}) {
   return (
-    <div className="flex gap-3">
-      <div className="flex flex-col items-center gap-1">
-        <Avatar name={comment.authorName} size="sm" />
-        <div className="w-0.5 flex-1 bg-ink-600/30 min-h-[1rem]" />
-      </div>
-      <div className="flex-1 pb-4 border-b border-rim last:border-b-0">
-        <div className="flex items-center gap-3 text-xs text-text-muted mb-1">
-          <span className="text-text-secondary">{comment.authorName}</span>
-          <TimeDisplay iso={comment.createdAt} />
+    <article
+      id={`floor-${floor.floorNo}`}
+      className="panel-glass p-4 flex flex-col gap-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs text-text-muted">
+          <span className="text-text-secondary">{floor.name}</span>
+          {floor.isHost && (
+            <span className="text-[0.65rem] text-ochre border border-ochre/50 px-1.5 py-0.5">
+              楼主
+            </span>
+          )}
+          {floor.accepted && (
+            <span className="text-[0.65rem] text-indigo border border-indigo/50 px-1.5 py-0.5">
+              已采纳
+            </span>
+          )}
+          {floor.createdAt ? <TimeDisplay iso={floor.createdAt} /> : <span>时间未知</span>}
         </div>
-        <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap">{comment.body}</p>
+        <div className="flex items-center gap-3 text-xs text-text-muted">
+          <span>{floor.floorNo} 楼</span>
+          {canQuote && (
+            <button
+              type="button"
+              onClick={() => onQuote(floor)}
+              aria-label={`引用第 ${floor.floorNo} 楼`}
+              className="inline-flex items-center gap-1 text-ochre hover:text-indigo transition-colors"
+            >
+              <Quote size={12} />
+              引用
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="text-sm text-text-secondary leading-[1.8] whitespace-pre-wrap break-words">
+        {floor.body}
+      </div>
+    </article>
+  )
+}
+
+function ReportDialog({
+  open,
+  onClose,
+  onSubmit,
+  submitting,
+  error,
+  done,
+}: {
+  open: boolean
+  onClose: () => void
+  onSubmit: (reasonType: string, description: string) => void
+  submitting: boolean
+  error: string
+  done: boolean
+}) {
+  const [reasonType, setReasonType] = useState('OTHER')
+  const [description, setDescription] = useState('')
+
+  if (!open) return null
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="举报帖子"
+    >
+      <div className="panel-glass w-full max-w-md p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-base text-text-primary">举报本帖</h2>
+          <button type="button" onClick={onClose} aria-label="关闭举报弹窗" className="text-text-muted hover:text-text-primary">
+            <X size={16} />
+          </button>
+        </div>
+
+        {done ? (
+          <>
+            <p className="text-sm text-text-secondary">举报已提交，等待处理。</p>
+            <button type="button" onClick={onClose} className="btn-ink text-xs self-start">
+              关闭
+            </button>
+          </>
+        ) : (
+          <>
+            <label className="flex flex-col gap-1 text-xs text-text-muted">
+              举报原因
+              <select
+                value={reasonType}
+                onChange={(e) => setReasonType(e.target.value)}
+                className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
+              >
+                {REPORT_REASONS.map((reason) => (
+                  <option key={reason.value} value={reason.value}>
+                    {reason.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-text-muted">
+              情况说明
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={4}
+                aria-label="举报说明"
+                placeholder="请说明举报的具体情况，不少于 5 个字。"
+                className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo resize-y"
+              />
+            </label>
+
+            {error && <span className="text-xs text-cinnabar">{error}</span>}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => onSubmit(reasonType, description)}
+                className="btn-ink text-xs"
+              >
+                {submitting ? '提交中...' : '提交举报'}
+              </button>
+              <button type="button" onClick={onClose} className="btn-ink-ghost text-xs">
+                取消
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
@@ -64,62 +246,162 @@ function CommentItem({ comment }: { comment: CommentView }) {
 export function PostDetailPage() {
   const { postId } = useParams<{ postId: string }>()
   const { isAuthenticated } = useAuth()
-  const { data: post, loading, run } = useRequest<PostDetailView>()
-  const { data: comments, run: runComments } = useRequest<CommentView[]>()
+  const { data: rawPost, loading, error: postError, run } = useRequest<unknown>()
+  const {
+    data: rawComments,
+    loading: commentsLoading,
+    error: commentsError,
+    run: runComments,
+  } = useRequest<PageResult<unknown>>()
+
   const [comment, setComment] = useState('')
+  const [commentError, setCommentError] = useState('')
+  const [commentNotice, setCommentNotice] = useState('')
+  const [posting, setPosting] = useState(false)
   const [liked, setLiked] = useState(false)
-  const [favorited, setFavorited] = useState(false)
+  const [likeCount, setLikeCount] = useState(0)
+  const [actionError, setActionError] = useState('')
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportSubmitting, setReportSubmitting] = useState(false)
+  const [reportError, setReportError] = useState('')
+  const [reportDone, setReportDone] = useState(false)
+  const replyBoxRef = useRef<HTMLDivElement>(null)
+  const replyRef = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => {
-    if (postId) {
-      run(() => getPost(postId))
-      runComments(() =>
-        getComments(postId, {}).then(
-          (d) => (d as PageResult<CommentView> | null)?.items ?? []
-        )
-      )
-    }
-  }, [run, runComments, postId])
+  const post = rawPost ? toPost(rawPost) : null
 
-  const handleLike = async () => {
-    try {
-      if (liked) {
-        await unlikePost(postId!)
-      } else {
-        await likePost(postId!)
-      }
-      setLiked(!liked)
-    } catch {
-      /* ignore */
-    }
+  const loadComments = () => {
+    if (!postId) return Promise.resolve(undefined)
+    return runComments(() => getComments(postId, { pageSize: 100, sort: 'createdAt_asc' }))
   }
 
-  const handleFavorite = async () => {
+  useEffect(() => {
+    if (!postId) return
+    run(() => getPost(postId))
+    runComments(() => getComments(postId, { pageSize: 100, sort: 'createdAt_asc' }))
+  }, [run, runComments, postId])
+
+  // 依赖原始响应而不是适配后的 post 对象：后者每次渲染都是新引用，
+  // 会让这个 effect 每轮都跑并把点赞后的计数重置回详情接口的值。
+  useEffect(() => {
+    const current = rawPost ? toPost(rawPost) : null
+    if (current) setLikeCount(current.likeCount)
+  }, [rawPost])
+
+  const comments: CommunityComment[] = (rawComments?.items ?? [])
+    .map(toComment)
+    .filter((item): item is CommunityComment => item !== null)
+
+  const floors: Floor[] = post
+    ? [
+        {
+          key: 'host',
+          floorNo: 1,
+          author: post.author,
+          name: post.authorName,
+          createdAt: post.createdAt,
+          body: post.body ?? '暂无正文',
+          isHost: true,
+          accepted: false,
+        },
+        ...comments.map((item, index) => ({
+          key: item.commentId,
+          floorNo: index + 2,
+          author: item.author,
+          name: item.authorName,
+          createdAt: item.createdAt,
+          body: item.body,
+          isHost: false,
+          accepted: item.isAcceptedAnswer,
+        })),
+      ]
+    : []
+
+  const handleQuote = (floor: Floor) => {
+    if (!isAuthenticated) return
+    const quoted = floor.body
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n')
+    const block = `> ${floor.name}（${floor.floorNo} 楼）\n${quoted}\n\n`
+    setComment((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${block}` : block))
+    setCommentNotice('')
+    const textarea = replyRef.current
+    if (textarea) {
+      textarea.focus({ preventScroll: true })
+    }
+    replyBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  const handleLike = async () => {
+    if (!postId) return
+    setActionError('')
     try {
-      if (favorited) {
-        await unfavoritePost(postId!)
-      } else {
-        await favoritePost(postId!)
-      }
-      setFavorited(!favorited)
-    } catch {
-      /* ignore */
+      const result = (liked ? await unlikePost(postId) : await likePost(postId)) as {
+        likeCount?: unknown
+      } | null
+      const next = result && typeof result.likeCount === 'number' ? result.likeCount : undefined
+      if (typeof next === 'number') setLikeCount(next)
+      setLiked(!liked)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : '操作失败，请稍后重试。')
     }
   }
 
   const handleComment = async () => {
-    if (!comment.trim()) return
-    try {
-      await createComment(postId!, { body: comment })
-      setComment('')
-      runComments(() =>
-        getComments(postId!, {}).then(
-          (d) => (d as PageResult<CommentView> | null)?.items ?? []
-        )
-      )
-    } catch {
-      /* ignore */
+    if (!postId) return
+    const text = comment.trim()
+    if (!text) {
+      setCommentError('请填写评论内容后再发送。')
+      return
     }
+    setCommentError('')
+    setCommentNotice('')
+    setPosting(true)
+    try {
+      await createComment(postId, { body: text, idempotencyKey: newIdempotencyKey() })
+      setComment('')
+      setCommentNotice('评论已提交，审核通过后显示。')
+      await loadComments()
+    } catch (e) {
+      setCommentError(e instanceof Error ? e.message : '评论提交失败，请稍后重试。')
+    } finally {
+      setPosting(false)
+    }
+  }
+
+  const handleReport = async (reasonType: string, description: string) => {
+    if (!postId) return
+    if (description.trim().length < 5) {
+      setReportError('请填写不少于 5 个字的举报说明。')
+      return
+    }
+    setReportError('')
+    setReportSubmitting(true)
+    try {
+      await reportPost(postId, {
+        reasonType,
+        description: description.trim(),
+        idempotencyKey: newIdempotencyKey(),
+      })
+      setReportDone(true)
+    } catch (e) {
+      const message =
+        e instanceof ApiError && e.code === 49021
+          ? '你已提交过相同原因的举报，请等待处理。'
+          : e instanceof Error
+            ? e.message
+            : '举报提交失败，请稍后重试。'
+      setReportError(message)
+    } finally {
+      setReportSubmitting(false)
+    }
+  }
+
+  const openReport = () => {
+    setReportError('')
+    setReportDone(false)
+    setReportOpen(true)
   }
 
   return (
@@ -132,88 +414,151 @@ export function PostDetailPage() {
         返回社区
       </Link>
 
-      {loading && <LoadingState />}
-      {!loading && !post && <ErrorState message="帖子不存在" />}
+      {loading && <LoadingState text="正在加载帖子" />}
 
-      {post && (
-        <article>
+      {!loading && (postError || !post) && (
+        <ErrorState
+          message="帖子不存在或尚未公开。"
+          onRetry={postId ? () => run(() => getPost(postId)) : undefined}
+        />
+      )}
+
+      {!loading && post && (
+        <article className="flex flex-col gap-5">
           <InkBanner
             title={post.title}
             seal="文"
             subtitle={
-              <span className="flex items-center gap-2 text-sm text-text-secondary">
-                <Avatar name={post.authorName} size="sm" />
-                <span>{post.authorName}</span>
-                <TimeDisplay iso={post.createdAt} />
-              </span>
+              post.createdAt ? (
+                <span className="text-sm text-text-secondary">
+                  发布于 <TimeDisplay iso={post.createdAt} />
+                </span>
+              ) : undefined
             }
           />
 
-          <div className="panel-glass p-5 border-l-4 border-l-indigo mb-6">
-            <div className="text-base text-text-secondary leading-[1.7] whitespace-pre-wrap">
-              {post.body ?? post.content ?? '暂无内容'}
+          <div className="panel-glass p-4 flex flex-wrap items-center justify-between gap-4">
+            <AuthorCard author={post.author} name={post.authorName} />
+            <div className="flex items-center gap-3 text-xs text-text-muted">
+              <span className="flex items-center gap-1">
+                <MessageSquare size={13} />
+                {post.commentCount}
+              </span>
+              <span className="flex items-center gap-1">
+                <ThumbsUp size={13} />
+                {likeCount}
+              </span>
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={handleLike}
+                  className={`btn-ink-ghost inline-flex items-center gap-1 text-xs ${
+                    liked ? 'btn-ink-ghost-active text-indigo' : ''
+                  }`}
+                >
+                  <ThumbsUp size={13} className={liked ? 'fill-current' : ''} />
+                  {liked ? '已赞' : '点赞'}
+                </button>
+              ) : null}
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={openReport}
+                  className="btn-ink-ghost inline-flex items-center gap-1 text-xs"
+                >
+                  <Flag size={13} />
+                  举报
+                </button>
+              )}
             </div>
           </div>
 
-          {isAuthenticated && (
-            <div className="flex flex-wrap items-center gap-3 mb-6">
-              <ActionButton
-                active={liked}
-                onClick={handleLike}
-                icon={ThumbsUp}
-                label="点赞"
-                activeLabel="已赞"
-              />
-              <ActionButton
-                active={favorited}
-                onClick={handleFavorite}
-                icon={Star}
-                label="收藏"
-                activeLabel="已收藏"
-              />
-            </div>
-          )}
+          {actionError && <span className="text-xs text-cinnabar">{actionError}</span>}
 
-          <div className="flex items-center gap-3 mb-2">
+          <div className="flex items-center gap-3">
             <MessageSquare size={18} className="text-ochre" />
-            <h2 className="font-display text-lg text-ochre tracking-wider">评论</h2>
-            <Seal text="评" />
+            <h2 className="font-display text-lg text-ochre tracking-wider">讨论</h2>
+            <Seal text="论" />
           </div>
-          <InkStroke className="mb-6" />
+          <InkStroke />
 
-          {isAuthenticated && (
-            <div className="flex gap-2 mb-6">
-              <textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="写下你的评论..."
-                rows={2}
-                className="bg-surface border border-ink-600 text-text-primary px-3 py-2 text-sm flex-1 outline-none focus:border-indigo resize-none"
+          <div className="flex flex-col gap-4">
+            {floors.map((floor) => (
+              <FloorBlock
+                key={floor.key}
+                floor={floor}
+                canQuote={isAuthenticated}
+                onQuote={handleQuote}
               />
-              <button
-                onClick={handleComment}
-                className="btn-ink text-xs inline-flex items-center gap-2 self-stretch"
-              >
-                <Send size={14} />
-                发送
-              </button>
-            </div>
-          )}
+            ))}
+          </div>
 
-          {!comments?.length && (
+          {commentsLoading && <LoadingState text="正在加载评论" />}
+          {!commentsLoading && commentsError && (
+            <ErrorState message="评论加载失败，请稍后重试。" onRetry={() => void loadComments()} />
+          )}
+          {!commentsLoading && !commentsError && comments.length === 0 && (
             <EmptyState
               icon={<MessageSquare size={32} />}
               title="暂无评论"
-              text="还没有人发言，快来抢沙发吧！"
+              text="本帖尚未收到评论。"
             />
           )}
 
-          <div className="flex flex-col">
-            {comments?.map((c: CommentView) => (
-              <CommentItem key={c.commentId} comment={c} />
-            ))}
+          <div ref={replyBoxRef} className="panel-glass p-4 flex flex-col gap-3">
+            {isAuthenticated ? (
+              <>
+                <div className="flex items-center gap-2 text-sm text-text-secondary">
+                  <Send size={14} className="text-ochre" />
+                  回复本帖
+                </div>
+                <textarea
+                  ref={replyRef}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="写下你的回复"
+                  aria-label="回复内容"
+                  rows={4}
+                  className="bg-surface border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo resize-y"
+                />
+                {commentError && <span className="text-xs text-cinnabar">{commentError}</span>}
+                {commentNotice && <span className="text-xs text-indigo">{commentNotice}</span>}
+                <button
+                  type="button"
+                  onClick={handleComment}
+                  disabled={posting}
+                  className="btn-ink text-xs inline-flex items-center gap-2 self-start"
+                >
+                  <Send size={14} />
+                  {posting ? '发送中...' : '发送回复'}
+                </button>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm text-text-secondary">登录后参与讨论</span>
+                <Link
+                  to={ROUTES.LOGIN}
+                  state={{ from: ROUTES.POST.replace(':postId', postId ?? '') }}
+                  className="btn-ink text-xs inline-flex items-center gap-2"
+                >
+                  去登录
+                </Link>
+              </div>
+            )}
           </div>
         </article>
+      )}
+
+
+      {reportOpen && (
+        <ReportDialog
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          onSubmit={handleReport}
+          submitting={reportSubmitting}
+          error={reportError}
+          done={reportDone}
+        />
       )}
     </PageLayout>
   )

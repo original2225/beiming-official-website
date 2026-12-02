@@ -12,7 +12,7 @@ describe('describeApiError', () => {
   it('把邀请码相关的错误码翻译成具体原因', () => {
     expect(describeApiError(43114)).toContain('邀请码已用尽')
     expect(describeApiError(43101)).toContain('邀请码不存在')
-    expect(describeApiError(43112)).toContain('已被禁用')
+    expect(describeApiError(43112)).toContain('已被停用')
     expect(describeApiError(43113)).toContain('已过期')
   })
 

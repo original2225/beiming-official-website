@@ -1,47 +1,124 @@
-/** 活动详情页 */
-import { useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
+/** 活动详情页 —— 面包屑 + 活动信息 + 正文排版 + 相邻活动 */
+import { useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
-import { StatusBadge } from '../../components/data-display/StatusBadge'
+import { EmptyState } from '../../components/feedback/EmptyState'
 import { DetailPanel } from '../../components/data-display/DetailPanel'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { Prose } from '../../components/content/Prose'
+import { AdjacentNav, ContentBreadcrumb } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
-import { getActivityDetail } from '../../api/modules/public'
+import { getActivities, getActivityDetail } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
-import type { ActivityDetailView } from '../../types/view-models'
+import {
+  activityStatusLabel,
+  formatMoment,
+  formatRange,
+  isRegistrationOpen,
+  textOf,
+} from '../../components/content/format'
+import type { PageResult } from '../../types/api'
+
+/** 后端活动视图：时间字段是 startAt / endAt，没有前端声明里的 startTime / endTime */
+interface ActivityDetail {
+  activityId?: string
+  title: string
+  summary?: string
+  description?: string
+  status?: string
+  startAt?: string
+  endAt?: string
+  registrationOpenAt?: string
+  registrationCloseAt?: string
+  locationText?: string
+  capacity?: number | null
+  confirmedCount?: number
+}
+
+interface ActivityBrief {
+  activityId: string
+  title: string
+}
 
 export function ActivityDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { data, loading, error, run } = useRequest<ActivityDetailView>()
+  const [reloadKey, setReloadKey] = useState(0)
+  const { data, loading, error, run } = useRequest<ActivityDetail>()
+  const { data: list, run: runList } = useRequest<PageResult<ActivityBrief>>()
 
-  useEffect(() => { if (id) run(() => getActivityDetail(id)) }, [run, id])
+  useEffect(() => {
+    if (id) run(() => getActivityDetail(id) as unknown as Promise<ActivityDetail>)
+  }, [run, id, reloadKey])
+
+  // 相邻活动：取同一列表（后端按创建时间排序）再定位当前条，没有独立接口
+  useEffect(() => {
+    runList(() => getActivities({ page: 1, pageSize: 100 }) as unknown as Promise<PageResult<ActivityBrief>>)
+  }, [runList])
+
+  const index = list?.items.findIndex((item) => item.activityId === id) ?? -1
+  const previous = index > 0 ? list?.items[index - 1] : undefined
+  const next = index >= 0 && list ? list.items[index + 1] : undefined
+  const open = isRegistrationOpen(data?.registrationOpenAt, data?.registrationCloseAt)
+  const body = data?.description ?? data?.summary ?? ''
 
   return (
     <PageLayout variant="public">
-      <Link to={ROUTES.ACTIVITIES} className="text-xs text-ochre hover:text-indigo mb-4 inline-block">← 返回活动</Link>
-      {loading && <LoadingState />}
-      {error && <ErrorState message="活动加载失败" />}
-      {data && (
-        <article>
-          <h1 className="font-display text-2xl text-indigo mb-2 flex items-center gap-2">
-            <Seal text="详" />
-            {data.title}
-          </h1>
-          <InkStroke className="mb-4" />
-          <StatusBadge status={data.status} />
-          <div className="mt-4">
-            <DetailPanel fields={[
-              { label: '开始时间', value: data.startTime },
-              { label: '结束时间', value: data.endTime },
-              { label: '报名状态', value: data.registrationOpen ? <span className="text-jade">开放中</span> : <span className="text-text-muted">已关闭</span> },
-            ]} />
-          </div>
-          <div className="text-text-secondary text-sm leading-relaxed mt-4">{data.description ?? '暂无详情'}</div>
-        </article>
-      )}
+      <article className="mx-auto max-w-3xl">
+        <ContentBreadcrumb section="活动" to={ROUTES.ACTIVITIES} current={data?.title} />
+
+        {loading && <LoadingState text="正在加载活动" />}
+        {!loading && error && (
+          <ErrorState message="活动加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
+        )}
+
+        {data && (
+          <>
+            <header>
+              <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl leading-snug text-indigo">
+                <Seal text="动" />
+                {data.title}
+              </h1>
+              <InkStroke className="my-5" />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-muted">
+                <span className="chip-ink">{activityStatusLabel(data.status)}</span>
+                {open ? <span className="text-jade">报名开放中</span> : <span>报名已关闭</span>}
+                {formatRange(data.startAt, data.endAt) && <span>{formatRange(data.startAt, data.endAt)}</span>}
+                {textOf(data.locationText) && <span>{textOf(data.locationText)}</span>}
+              </div>
+            </header>
+
+            <div className="mt-8">
+              <DetailPanel fields={[
+                { label: '开始时间', value: formatMoment(data.startAt) || '待定' },
+                { label: '结束时间', value: formatMoment(data.endAt) || '待定' },
+                { label: '报名开放', value: formatMoment(data.registrationOpenAt) || '未设置' },
+                { label: '报名截止', value: formatMoment(data.registrationCloseAt) || '未设置' },
+                { label: '活动地点', value: textOf(data.locationText) || '未填写' },
+                {
+                  label: '名额',
+                  value: data.capacity == null ? '不限' : `${data.confirmedCount ?? 0} / ${data.capacity}`,
+                },
+              ]} />
+            </div>
+
+            <div className="mt-8">
+              {body ? (
+                <Prose text={body} />
+              ) : (
+                <EmptyState title="暂无活动说明" text="这个活动还没有填写详细介绍，报名信息以上方安排为准。" />
+              )}
+            </div>
+          </>
+        )}
+
+        <AdjacentNav
+          previous={previous && { to: `${ROUTES.ACTIVITIES}/${previous.activityId}`, title: previous.title }}
+          next={next && { to: `${ROUTES.ACTIVITIES}/${next.activityId}`, title: next.title }}
+        />
+      </article>
     </PageLayout>
   )
 }

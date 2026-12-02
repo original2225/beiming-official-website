@@ -165,7 +165,11 @@ export const getActivityCalendarSummary = () => get<unknown>(ep.activity.calenda
 
 // ── 日历 ──
 export const getCalendarEvents = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<CalendarEventSummary>>(ep.calendar.events(), { params })
-export const getCalendarMonth = (year: number, month: number) => get<unknown>(ep.calendar.month(), { params: { year, month } })
+/**
+ * 后端 `/calendar/month` 的必填参数是 `month=YYYY-MM`（YearMonth.parse），不是 year + month 两个数字。
+ * 原先这里传 `{ year, month }`，后端收不到 month 直接 400 / 40001；改成传字符串月份后与契约一致。
+ */
+export const getCalendarMonth = (month: string) => get<unknown>(ep.calendar.month(), { params: { month } })
 export const getCalendarUpcoming = () => get<unknown>(ep.calendar.upcoming())
 
 // ── 更新日志 ──

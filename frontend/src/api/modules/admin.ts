@@ -67,12 +67,14 @@ export const replyTicket = (ticketId: string, body: unknown) => post<unknown>(`/
 export const getAdminReports = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/reports', { params })
 
 // ── whitelist 后台 ──
+// 审核动作都要求请求体：后端从 body 里读 reason（审计）和 reviewComment / publicComment（用户可见）。
+// 只发空 PATCH 会稳定回 400/40001，按钮看上去点了、实际什么都没发生。
 export const getAdminWhitelistApplications = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/whitelist/admin/applications', { params })
 export const getAdminWhitelistApplication = (applicationId: string) => get<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}`)
-export const approveWhitelist = (applicationId: string) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/approve`)
-export const rejectWhitelist = (applicationId: string) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/reject`)
-export const requestSupplementWhitelist = (applicationId: string) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/request-supplement`)
-export const removeWhitelist = (applicationId: string) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/remove`)
+export const approveWhitelist = (applicationId: string, body: unknown) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/approve`, body)
+export const rejectWhitelist = (applicationId: string, body: unknown) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/reject`, body)
+export const requestSupplementWhitelist = (applicationId: string, body: unknown) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/request-supplement`, body)
+export const removeWhitelist = (applicationId: string, body: unknown) => patch<unknown>(`/api/v1/whitelist/admin/applications/${applicationId}/remove`, body)
 
 /**
  * 管理员直接把玩家录进白名单（花蝉 2026-11-27 定）。

@@ -1,16 +1,93 @@
 import type { PageResult } from './api'
 import type { Status, Role } from './common'
 
+/**
+ * 考核状态。
+ *
+ * 不能复用通用的 Status：那套只有 DRAFT/ACTIVE/PUBLISHED 等 7 个内容状态，
+ * 塞进考核状态会查不到标签、渲染成空徽标，也会把「待人工批阅」显示成「草稿」。
+ */
+export type ExamStatus =
+  | 'DRAFT'
+  | 'IN_PROGRESS'
+  | 'PENDING_MANUAL_REVIEW'
+  | 'NEEDS_SUPPLEMENT'
+  | 'SUPPLEMENT_SUBMITTED'
+  | 'AUTO_PASSED'
+  | 'AUTO_FAILED'
+  | 'MANUAL_PASSED'
+  | 'MANUAL_FAILED'
+  | 'EXPIRED'
+  | 'CANCELLED'
+
+/** 考核成绩摘要：客观题、主观题与及格线分开给，界面不自己算「过没过」。 */
+export interface ExamScoreSummaryView {
+  objectiveScore?: number | null
+  manualScore?: number | null
+  totalScore?: number | null
+  objectivePassed?: boolean | null
+  finalPassed?: boolean | null
+  passScore?: number | null
+  objectivePassScore?: number | null
+  manualRequired?: boolean
+  scoredAt?: string | null
+}
+
+export interface ExamQuestionView {
+  questionId: string
+  type?: string
+  stem?: string
+  options?: { optionId?: string; text?: string }[]
+  score?: number
+  /** 仅管理员视图返回：标准答案与正确选项 */
+  referenceAnswer?: string | null
+  correctOptionIds?: string[]
+  reviewDirection?: string
+}
+
+export interface ExamAnswerView {
+  questionId: string
+  /** 简答题答案 */
+  textAnswer?: string | null
+  /** 选择题所选选项 */
+  selectedOptionIds?: string[]
+}
+
+export interface ExamManualReviewView {
+  reviewerDisplayNameSnapshot?: string
+  publicComment?: string
+  result?: string
+  reviewedAt?: string
+  manualScores?: { questionId: string; score: number }[]
+}
+
 export interface ExamSessionView {
   sessionId: string
   title?: string
   direction?: string
-  status?: Status
+  status?: ExamStatus
   createdAt: string
   /** 阅卷人视图才有：考生昵称快照 */
   displayNameSnapshot?: string
   result?: string
   submittedAt?: string
+  reviewedAt?: string
+  scoreSummary?: ExamScoreSummaryView | null
+  manualReview?: ExamManualReviewView | null
+}
+
+/** 阅卷详情：比列表多整张卷子、考生作答和评分标准。 */
+export interface ExamSessionDetailView extends ExamSessionView {
+  paper?: {
+    questions?: ExamQuestionView[]
+    totalScore?: number
+    objectiveTotalScore?: number
+    manualTotalScore?: number
+  } | null
+  answerSheet?: {
+    answers?: ExamAnswerView[]
+    submittedAt?: string | null
+  } | null
 }
 
 export interface AttendanceAccountView {
@@ -45,18 +122,66 @@ export interface ProfileView {
   milestones?: unknown[]
 }
 
+export type WhitelistStatus =
+  | 'DRAFT'
+  | 'PENDING_REVIEW'
+  | 'UNDER_REVIEW'
+  | 'NEEDS_SUPPLEMENT'
+  | 'SUPPLEMENT_SUBMITTED'
+  | 'APPROVAL_BLOCKED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  | 'REMOVED'
+  | 'REAPPLYING'
+  | 'ARCHIVED'
+
+export interface WhitelistMaterialView {
+  materialId?: string
+  type?: 'TEXT' | 'LINK' | 'IMAGE' | 'OTHER' | string
+  title?: string
+  content?: string
+}
+
+/** 要求补材料时管理员留下的说明。 */
+export interface WhitelistSupplementView {
+  publicComment?: string
+  dueAt?: string | null
+  requestedAt?: string
+  submittedAt?: string | null
+  materials?: WhitelistMaterialView[]
+}
+
 export interface WhitelistApplicationView {
   applicationId: string
-  status?: Status
+  status?: WhitelistStatus
+  result?: string
   createdAt: string
+  updatedAt?: string
   /** 管理员视图才有的字段：申请人与审批人快照、审批时间 */
   displayNameSnapshot?: string
+  userId?: string
   minecraftBindingSnapshot?: { minecraftId?: string } | null
+  serverType?: 'SURVIVAL' | 'MODPACK' | string
+  qqGroupNickname?: string | null
+  reviewDirection?: string
+  attemptType?: string
+  /** 关联的考核会话；有它才能拉出这次申请的考核成绩 */
+  examSessionId?: string | null
+  materials?: WhitelistMaterialView[]
+  scoreSummary?: ExamScoreSummaryView | null
   reviewerUserId?: string | null
   reviewerDisplayNameSnapshot?: string | null
+  /** 审核意见：驳回理由、要求补材料的说明都落在这里 */
+  reviewComment?: string | null
+  supplementRequest?: WhitelistSupplementView | null
   submittedAt?: string | null
   reviewedAt?: string | null
   approvedAt?: string | null
+  rejectedAt?: string | null
+  withdrawnAt?: string | null
+  /** 仅管理员详情接口返回 */
+  internalNote?: string | null
 }
 
 export interface AdminTodoView {

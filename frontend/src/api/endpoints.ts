@@ -180,6 +180,10 @@ export const exam = {
   meSessionResult: (sessionId: string) => `${V1}/exams/me/sessions/${sessionId}/result`,
   /** 阅卷人视图：全体会话，可按 status 过滤（待批阅 = PENDING_MANUAL_REVIEW / SUPPLEMENT_SUBMITTED）。 */
   adminSessions: () => `${V1}/exams/admin/sessions`,
+  /** 阅卷详情：返回整张卷子、考生作答与评分标准，阅卷台靠它渲染。 */
+  adminSession: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}`,
+  /** 人工阅卷：提交 result / manualScores / publicComment；后端只允许 ADMIN、OWNER。 */
+  adminManualReview: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}/manual-review`,
 } as const
 
 // ── whitelist ──
@@ -193,6 +197,11 @@ export const whitelist = {
   meResult: (applicationId: string) => `${V1}/whitelist/me/applications/${applicationId}/result`,
   /** 管理员视图：全体申请，可按 status 过滤（待审 / 已通过）。 */
   adminApplications: () => `${V1}/whitelist/admin/applications`,
+  /** 管理员详情：比列表多 internalNote、补材料记录等审核用字段。 */
+  adminApplication: (applicationId: string) => `${V1}/whitelist/admin/applications/${applicationId}`,
+  adminApprove: (applicationId: string) => `${V1}/whitelist/admin/applications/${applicationId}/approve`,
+  adminReject: (applicationId: string) => `${V1}/whitelist/admin/applications/${applicationId}/reject`,
+  adminRequestSupplement: (applicationId: string) => `${V1}/whitelist/admin/applications/${applicationId}/request-supplement`,
 } as const
 
 // ── attendance ──

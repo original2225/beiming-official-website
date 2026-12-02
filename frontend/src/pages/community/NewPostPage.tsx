@@ -1,21 +1,47 @@
 /**
- * 发帖页 — 创建新帖子
+ * 发帖页 — 创建新帖
+ *
+ * 后端 POST /community/me/posts 只创建草稿（DRAFT），公开列表只显示
+ * APPROVED，所以创建成功后还要调用 submit 进入审核，否则帖子不会出现在
+ * 任何列表里。两步的失败分开提示，避免用户以为帖子丢了。
+ *
+ * 字段限制取自后端校验：标题 2~80 字，正文 1~20000 字；前端先校验并逐项
+ * 提示，不让用户提交后才收到一句笼统的失败。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Send } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
+import { LoadingState } from '../../components/feedback/LoadingState'
 import { TagChip } from '../../components/community/TagChip'
 import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
-import { createPost, getBoards } from '../../api/modules/community'
+import { createPost, getBoards, submitPost } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
-import type { BoardView } from '../../types/view-models'
+import { ApiError } from '../../types/api'
+import { toBoard, type CommunityBoard } from './communityAdapters'
 
-const EXAMPLE_TAGS = ['攻略', '建筑', '生存', '红石', '交易', '活动']
+const TITLE_MAX = 80
+const BODY_MAX = 20000
+
+interface FieldErrors {
+  boardId?: string
+  title?: string
+  body?: string
+}
+
+function newIdempotencyKey(): string {
+  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function readPostId(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const postId = (value as { postId?: unknown }).postId
+  return typeof postId === 'string' ? postId : undefined
+}
 
 export function NewPostPage() {
   const navigate = useNavigate()
@@ -23,118 +49,257 @@ export function NewPostPage() {
   const [body, setBody] = useState('')
   const [boardId, setBoardId] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const { data: boards, loading, run } = useRequest<BoardView[]>()
+  /** 创建成功但提交审核失败的草稿；有值时不再重复创建，避免生成重复草稿 */
+  const [draftPostId, setDraftPostId] = useState('')
+  const { data, loading, error, run } = useRequest<unknown[]>()
 
   useEffect(() => {
     run(() => getBoards())
   }, [run])
 
-  const toggleTag = (tag: string) => {
-    setTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    )
+  const boards = useMemo(
+    () =>
+      (data ?? [])
+        .map(toBoard)
+        .filter((board): board is CommunityBoard => board !== null),
+    [data],
+  )
+
+  const selectedBoard = boards.find((board) => board.boardId === boardId)
+  const boardTags = selectedBoard?.tags ?? []
+
+  const clearError = (field: keyof FieldErrors) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!title.trim() || !body.trim() || !boardId) return
+  const toggleTag = (tag: string) => {
+    setTags((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]))
+  }
+
+  const validate = (): FieldErrors => {
+    const errors: FieldErrors = {}
+    if (!boardId) errors.boardId = '请选择要发布到的板块。'
+
+    const trimmedTitle = title.trim()
+    if (!trimmedTitle) errors.title = '请填写帖子标题。'
+    else if (trimmedTitle.length < 2) errors.title = '标题至少需要 2 个字。'
+    else if (trimmedTitle.length > TITLE_MAX) errors.title = `标题不能超过 ${TITLE_MAX} 个字。`
+
+    const trimmedBody = body.trim()
+    if (!trimmedBody) errors.body = '请填写帖子正文。'
+    else if (trimmedBody.length > BODY_MAX) errors.body = `正文不能超过 ${BODY_MAX} 个字。`
+
+    return errors
+  }
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (submitting) return
+
+    const errors = validate()
+    setFieldErrors(errors)
+    setSubmitError('')
+    if (Object.keys(errors).length > 0) return
+
+    const retryingDraft = Boolean(draftPostId)
     setSubmitting(true)
     try {
-      await createPost({ title, body, boardId, tags })
-      navigate(ROUTES.BOARDS)
-    } catch {
-      setError('发帖失败')
+      let postId = draftPostId
+
+      if (!postId) {
+        const created = await createPost({
+          boardId,
+          type: 'DISCUSSION',
+          title: title.trim(),
+          body: body.trim(),
+          tags,
+          idempotencyKey: newIdempotencyKey(),
+        })
+        postId = readPostId(created) ?? ''
+        if (postId) setDraftPostId(postId)
+      }
+
+      if (postId) {
+        try {
+          await submitPost(postId)
+        } catch {
+          setSubmitError(
+            retryingDraft
+              ? '提交审核失败，请稍后重试。'
+              : '帖子已保存为草稿，但提交审核失败。可点击「重新提交审核」重试。',
+          )
+          return
+        }
+      }
+
+      navigate(ROUTES.BOARD.replace(':boardId', boardId), {
+        state: { notice: '帖子已提交，审核通过后会出现在版块列表中。' },
+      })
+    } catch (e) {
+      const message =
+        e instanceof ApiError && (e.code === 41000 || e.code === 41001)
+          ? '请先登录后再发帖。'
+          : e instanceof ApiError && e.code === 40001
+            ? '提交内容不符合要求，请检查标题与正文的长度。'
+            : e instanceof Error
+              ? e.message
+              : '发布失败，请稍后重试。'
+      setSubmitError(message)
+    } finally {
+      setSubmitting(false)
     }
-    setSubmitting(false)
   }
 
   return (
     <PageLayout variant="account">
-      <InkBanner
-        title="发布新帖"
-        seal="帖"
-        subtitle="分享想法、提问或展示你的作品。"
-      />
+      <InkBanner title="发布新帖" seal="帖" subtitle="分享想法、提出问题或展示作品。" />
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <form onSubmit={handleSubmit} className="max-w-3xl flex flex-col gap-4" noValidate>
+        {draftPostId && (
+          <div className="border border-ochre/50 bg-ochre/10 px-3 py-2 text-sm text-text-secondary">
+            帖子已保存为草稿。修改内容请到「我的帖子」编辑，此处可直接重新提交审核。
+          </div>
+        )}
+
+        {submitError && (
+          <div className="bg-cinnabar/20 border border-cinnabar p-2 text-sm text-cinnabar">
+            {submitError}
+          </div>
+        )}
+
         <div className="panel-glass p-4 flex flex-col gap-4">
-          {error && (
-            <div className="bg-cinnabar/20 border border-cinnabar p-2 text-sm text-cinnabar text-center">
-              {error}
-            </div>
-          )}
-
-          <FormField label="标题">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="给你的帖子起个标题"
-              className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full"
-              required
-            />
-          </FormField>
-
-          <FormField label="板块">
+          <FormField label="板块" error={fieldErrors.boardId}>
             <select
               value={boardId}
-              onChange={(e) => setBoardId(e.target.value)}
+              onChange={(event) => {
+                setBoardId(event.target.value)
+                setTags([])
+                clearError('boardId')
+              }}
+              aria-label="板块"
               className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full"
-              disabled={loading || !boards?.length}
-              required
+              disabled={loading || Boolean(draftPostId)}
             >
-              <option value="" disabled>
-                选择板块
-              </option>
-              {boards?.map((b: BoardView) => (
-                <option key={b.boardId} value={b.boardId}>
-                  {b.name}
+              <option value="">选择板块</option>
+              {boards.map((board) => (
+                <option key={board.boardId} value={board.boardId}>
+                  {board.name}
                 </option>
               ))}
-              {!boards?.length && <option value="">暂无板块</option>}
             </select>
           </FormField>
 
-          <div>
-            <label className="text-xs text-text-muted font-display uppercase tracking-wider">
-              标签
-            </label>
-            <div className="flex flex-wrap gap-2 mt-1">
-              {EXAMPLE_TAGS.map((tag) => (
-                <TagChip
-                  key={tag}
-                  label={tag}
-                  active={tags.includes(tag)}
-                  onClick={() => toggleTag(tag)}
-                />
-              ))}
-            </div>
-          </div>
+          {loading && <LoadingState text="正在加载板块" />}
+          {!loading && error && <span className="text-xs text-cinnabar">板块加载失败，请刷新页面重试。</span>}
+          {!loading && !error && boards.length === 0 && (
+            <span className="text-xs text-text-muted">当前没有可发帖的板块。</span>
+          )}
 
-          <FormField label="内容">
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="支持 Markdown 格式..."
-              rows={12}
-              className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full resize-y"
-              required
+          <FormField label="标题" error={fieldErrors.title}>
+            <input
+              type="text"
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value)
+                clearError('title')
+              }}
+              placeholder="请输入帖子标题"
+              aria-label="帖子标题"
+              maxLength={TITLE_MAX}
+              disabled={Boolean(draftPostId)}
+              className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full"
             />
+            <span className="text-xs text-text-muted self-end">
+              {title.length} / {TITLE_MAX}
+            </span>
           </FormField>
+
+          {boardTags.length > 0 && !draftPostId && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-text-muted font-display uppercase tracking-wider">标签</span>
+              <div className="flex flex-wrap gap-2 mt-1">
+                {boardTags.map((tag) => (
+                  <TagChip
+                    key={tag}
+                    label={tag}
+                    active={tags.includes(tag)}
+                    onClick={() => toggleTag(tag)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-text-muted font-display uppercase tracking-wider">正文</span>
+              <div className="flex items-center gap-1" role="group" aria-label="正文视图">
+                <button
+                  type="button"
+                  onClick={() => setMode('edit')}
+                  aria-pressed={mode === 'edit'}
+                  className={`text-xs px-3 py-1 border transition-colors ${
+                    mode === 'edit'
+                      ? 'border-indigo text-indigo bg-indigo/15'
+                      : 'border-rim text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('preview')}
+                  aria-pressed={mode === 'preview'}
+                  className={`text-xs px-3 py-1 border transition-colors ${
+                    mode === 'preview'
+                      ? 'border-indigo text-indigo bg-indigo/15'
+                      : 'border-rim text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  预览
+                </button>
+              </div>
+            </div>
+
+            {mode === 'edit' ? (
+              <>
+                <textarea
+                  value={body}
+                  onChange={(event) => {
+                    setBody(event.target.value)
+                    clearError('body')
+                  }}
+                  placeholder="支持 Markdown 格式，请输入正文。"
+                  aria-label="帖子正文"
+                  rows={14}
+                  maxLength={BODY_MAX}
+                  disabled={Boolean(draftPostId)}
+                  className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full resize-y"
+                />
+                <span className="text-xs text-text-muted self-end">
+                  {body.length} / {BODY_MAX}
+                </span>
+              </>
+            ) : (
+              <MarkdownPreview title={title} body={body} />
+            )}
+
+            {fieldErrors.body && <span className="text-xs text-cinnabar">{fieldErrors.body}</span>}
+          </div>
 
           <button
             type="submit"
-            disabled={submitting || !boardId}
+            disabled={submitting}
             className="btn-ink text-sm inline-flex items-center gap-2 self-start"
           >
             <Send size={14} />
-            {submitting ? '发布中...' : '发布'}
+            {submitting ? '提交中...' : draftPostId ? '重新提交审核' : '发布'}
           </button>
         </div>
-
-        <MarkdownPreview title={title} body={body} />
       </form>
     </PageLayout>
   )

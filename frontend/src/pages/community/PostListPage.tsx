@@ -1,37 +1,174 @@
 /**
  * 板块帖子列表
+ *
+ * 排序只用后端支持的两种：最新 = createdAt_desc，最热 = likeCount_desc。
+ * 置顶分组依赖帖子响应里的置顶标记；后端当前没有该字段，分组只在数据
+ * 显式带 pinned=true 时出现，不自行推断。
  */
 
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, Edit3, Grid3X3, List } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { LoadingState } from '../../components/feedback/LoadingState'
+import { ErrorState } from '../../components/feedback/ErrorState'
 import { Pagination } from '../../components/data-display/Pagination'
+import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { InkBanner } from '../../components/community/InkBanner'
+import { TagChip } from '../../components/community/TagChip'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { getBoard, getPosts } from '../../api/modules/community'
-import { PostCard } from '../../components/community/PostCard'
-import { SkeletonCard } from '../../components/community/SkeletonCard'
 import { ROUTES } from '../../constants/routes'
-import type { PostSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
-import type { BoardDetailView } from '../../types/view-models'
+import {
+  toBoardDetail,
+  toPost,
+  postTypeLabel,
+  type CommunityBoardDetail,
+  type CommunityPost,
+} from './communityAdapters'
+
+type SortMode = 'latest' | 'hot'
+
+const SORT_LABELS: Record<SortMode, string> = {
+  latest: '最新',
+  hot: '最热',
+}
+
+function PostRow({ post }: { post: CommunityPost }) {
+  return (
+    <div className="flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo rim-light transition-all">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {post.pinned && (
+            <span className="shrink-0 inline-flex items-center gap-1 text-[0.65rem] text-cinnabar border border-cinnabar/50 px-1.5 py-0.5">
+              <Pin size={10} />
+              置顶
+            </span>
+          )}
+          {postTypeLabel(post.type) && (
+            <span className="shrink-0 text-[0.65rem] text-indigo border border-indigo/40 px-1.5 py-0.5">
+              {postTypeLabel(post.type)}
+            </span>
+          )}
+          <Link
+            to={ROUTES.POST.replace(':postId', post.postId)}
+            className="text-sm text-text-primary hover:text-indigo transition-colors truncate"
+          >
+            {post.title}
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-text-muted">
+          <span className="text-text-secondary">{post.authorName}</span>
+          <span className="flex items-center gap-1">
+            <MessageSquare size={12} />
+            回复 {post.commentCount}
+          </span>
+          <span className="flex items-center gap-1">
+            <ThumbsUp size={12} />
+            {post.likeCount}
+          </span>
+          <span className="flex items-center gap-1">
+            <Eye size={12} />
+            {post.viewCount}
+          </span>
+          <span className="flex items-center gap-1">
+            最后回复
+            {post.lastCommentAt ? <TimeDisplay iso={post.lastCommentAt} /> : <span>暂无</span>}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PostGroup({ title, posts }: { title?: string; posts: CommunityPost[] }) {
+  if (posts.length === 0) return null
+  return (
+    <section className="flex flex-col gap-3">
+      {title && (
+        <h2 className="font-display text-sm text-text-secondary tracking-wider">{title}</h2>
+      )}
+      {posts.map((post) => (
+        <PostRow key={post.postId} post={post} />
+      ))}
+    </section>
+  )
+}
 
 export function PostListPage() {
   const { boardId } = useParams<{ boardId: string }>()
   const { page, pageSize, goTo } = usePagination()
-  const { data, loading, run } = useRequest<PageResult<PostSummary>>()
-  const { data: board, run: runBoard } = useRequest<BoardDetailView>()
-  const [compact, setCompact] = useState(false)
+  const { data, loading, error, run } = useRequest<PageResult<unknown>>()
+  const [board, setBoard] = useState<CommunityBoardDetail | null>(null)
+  const [sort, setSort] = useState<SortMode>('latest')
+  const [tag, setTag] = useState('')
+  const location = useLocation()
+
+  const notice = (location.state as { notice?: string } | null)?.notice
 
   useEffect(() => {
-    if (boardId) {
-      run(() => getPosts({ boardId, page, pageSize }))
-      runBoard(() => getBoard(boardId))
+    if (!boardId) return
+    let alive = true
+    getBoard(boardId)
+      .then((value) => {
+        if (alive) setBoard(toBoardDetail(value))
+      })
+      .catch(() => {
+        // 板块详情失败只影响标题与标签筛选，帖子列表仍可正常展示。
+        if (alive) setBoard(null)
+      })
+    return () => {
+      alive = false
     }
-  }, [run, runBoard, boardId, page, pageSize])
+  }, [boardId])
+
+  const apiSort = sort === 'hot' ? 'likeCount_desc' : 'createdAt_desc'
+
+  useEffect(() => {
+    if (!boardId) return
+    run(() =>
+      getPosts({
+        boardId,
+        page,
+        pageSize,
+        sort: apiSort,
+        tag: tag || undefined,
+      }),
+    )
+  }, [run, boardId, page, pageSize, apiSort, tag])
+
+  const posts = useMemo(
+    () =>
+      (data?.items ?? [])
+        .map(toPost)
+        .filter((post): post is CommunityPost => post !== null),
+    [data],
+  )
+
+  const availableTags = useMemo(() => {
+    const tags = new Set<string>(board?.tags ?? [])
+    posts.forEach((post) => post.tags.forEach((item) => tags.add(item)))
+    return Array.from(tags)
+  }, [board, posts])
+
+  const pinnedPosts = posts.filter((post) => post.pinned)
+  const normalPosts = posts.filter((post) => !post.pinned)
+  const total = data?.total ?? 0
+
+  const changeSort = (next: SortMode) => {
+    if (next === sort) return
+    setSort(next)
+    goTo(1)
+  }
+
+  const changeTag = (next: string) => {
+    setTag(next === tag ? '' : next)
+    goTo(1)
+  }
 
   return (
     <PageLayout variant="public">
@@ -46,59 +183,106 @@ export function PostListPage() {
       <InkBanner
         title={board?.name ?? '帖子'}
         seal="帖"
+        subtitle={board?.description}
         action={
-          <div className="flex items-center gap-2 self-start">
-            <button
-              type="button"
-              onClick={() => setCompact(!compact)}
-              className="btn-ink-ghost p-2"
-              title={compact ? '切换列表视图' : '切换紧凑视图'}
-            >
-              {compact ? <List size={16} /> : <Grid3X3 size={16} />}
-            </button>
-            <Link
-              to={ROUTES.NEW_POST}
-              className="btn-ink text-xs inline-flex items-center gap-2"
-            >
-              <Edit3 size={14} />
-              发帖
-            </Link>
-          </div>
+          <Link
+            to={ROUTES.NEW_POST}
+            className="btn-ink text-xs inline-flex items-center gap-2 self-start"
+          >
+            <Edit3 size={14} />
+            发帖
+          </Link>
         }
       />
 
-      {loading && (
-        <div className="flex flex-col gap-3">
-          <SkeletonCard variant="post" count={5} />
+      {notice && (
+        <div className="mb-4 border border-indigo/50 bg-indigo/10 px-4 py-2 text-sm text-text-secondary">
+          {notice}
         </div>
       )}
 
-      {!loading && !data?.items.length && (
-        <EmptyState
-          title="暂无帖子"
-          text="这个板块还没有内容，来发布第一条讨论吧。"
-          action={
-            <Link
-              to={ROUTES.NEW_POST}
-              className="btn-ink text-xs inline-flex items-center gap-2 mt-2"
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
+        <div className="flex items-center gap-1" role="group" aria-label="帖子排序">
+          {(Object.keys(SORT_LABELS) as SortMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => changeSort(mode)}
+              aria-pressed={sort === mode}
+              className={`text-xs px-3 py-1 border transition-colors ${
+                sort === mode
+                  ? 'border-indigo text-indigo bg-indigo/15'
+                  : 'border-rim text-text-muted hover:text-text-secondary'
+              }`}
             >
-              <Edit3 size={14} />
-              发布帖子
-            </Link>
+              {SORT_LABELS[mode]}
+            </button>
+          ))}
+        </div>
+
+        {availableTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-text-muted">标签</span>
+            {availableTags.map((item) => (
+              <TagChip
+                key={item}
+                label={item}
+                active={tag === item}
+                onClick={() => changeTag(item)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {loading && <LoadingState text="正在加载帖子" />}
+
+      {!loading && error && (
+        <ErrorState
+          message="帖子加载失败，请稍后重试。"
+          onRetry={() => {
+            if (!boardId) return
+            run(() => getPosts({ boardId, page, pageSize, sort: apiSort, tag: tag || undefined }))
+          }}
+        />
+      )}
+
+      {!loading && !error && posts.length === 0 && (
+        <EmptyState
+          icon={<MessageSquare size={32} />}
+          title={tag ? '该标签下暂无帖子' : '这个版块还没有帖子'}
+          text={tag ? '当前标签没有匹配的帖子，可以清除筛选查看全部。' : '版块内还没有公开的讨论。'}
+          action={
+            tag ? (
+              <button
+                type="button"
+                onClick={() => changeTag(tag)}
+                className="btn-ink-ghost text-xs mt-2"
+              >
+                清除筛选
+              </button>
+            ) : (
+              <Link
+                to={ROUTES.NEW_POST}
+                className="btn-ink text-xs inline-flex items-center gap-2 mt-2"
+              >
+                <Edit3 size={14} />
+                去发第一帖
+              </Link>
+            )
           }
         />
       )}
 
-      {!!data?.items.length && (
-        <div className={compact ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
-          {data.items.map((p: PostSummary) => (
-            <PostCard key={p.postId} post={p} compact={compact} />
-          ))}
+      {!loading && !error && posts.length > 0 && (
+        <div className="flex flex-col gap-6">
+          <PostGroup title="置顶" posts={pinnedPosts} />
+          <PostGroup title={pinnedPosts.length ? '全部帖子' : ''} posts={normalPosts} />
         </div>
       )}
 
-      {data && data.total > pageSize && (
-        <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
+      {!loading && !error && total > pageSize && (
+        <Pagination page={page} pageSize={pageSize} total={total} onChange={goTo} />
       )}
     </PageLayout>
   )

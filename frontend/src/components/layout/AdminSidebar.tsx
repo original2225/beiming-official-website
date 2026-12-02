@@ -13,7 +13,7 @@ const ITEMS = [
   { label: '用户管理', to: ROUTES.ADMIN_USERS },
   { label: '邀请码', to: ROUTES.ADMIN_INVITATIONS },
   { label: '内容管理', to: ROUTES.ADMIN_CONTENT },
-  { label: '审核待办', to: ROUTES.ADMIN_APPROVALS },
+  { label: '入服审核', to: ROUTES.ADMIN_APPROVALS },
   { label: '白名单录入', to: ROUTES.ADMIN_WHITELIST_DIRECT },
   { label: '后台设置', to: ROUTES.ADMIN_SETTINGS },
 ]

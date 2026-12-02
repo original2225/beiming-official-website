@@ -4,10 +4,25 @@
  *   - 普通玩家：看到申请表单，不调管理员接口
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, within, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type { ExamSessionView, WhitelistApplicationView } from '../../types/view-models'
 
-const pendingPage = {
+interface FakePage {
+  items: WhitelistApplicationView[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+interface FakeExamPage {
+  items: ExamSessionView[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+const pendingPage: FakePage = {
   items: [{
     applicationId: 'app-1',
     displayNameSnapshot: '新人甲',
@@ -19,7 +34,7 @@ const pendingPage = {
   page: 1, pageSize: 20, total: 1,
 }
 
-const approvedPage = {
+const approvedPage: FakePage = {
   items: [{
     applicationId: 'app-2',
     displayNameSnapshot: '老玩家乙',
@@ -33,16 +48,38 @@ const approvedPage = {
   page: 1, pageSize: 20, total: 1,
 }
 
-const emptyPage = { items: [], page: 1, pageSize: 20, total: 0 }
+const emptyPage: FakePage = { items: [], page: 1, pageSize: 20, total: 0 }
 
-const getMyWhitelistApplications = vi.fn(async () => emptyPage)
+/** 普通玩家自己的一条已通过申请，用来验时间轴。 */
+const myApprovedPage: FakePage = {
+  items: [{
+    applicationId: 'app-mine-1',
+    status: 'APPROVED',
+    createdAt: '2026-12-01T08:00:00Z',
+    submittedAt: '2026-12-01T09:00:00Z',
+    reviewedAt: '2026-12-01T12:00:00Z',
+    approvedAt: '2026-12-01T12:00:00Z',
+  }],
+  page: 1, pageSize: 20, total: 1,
+}
+
+const getMyWhitelistApplications = vi.fn(async (): Promise<FakePage> => emptyPage)
+const getMyExamSessions = vi.fn(async (): Promise<FakeExamPage> => ({ items: [], page: 1, pageSize: 20, total: 0 }))
+const supplementWhitelist = vi.fn(async (_applicationId: string, _body: unknown) => ({}))
+const createWhitelistApplication = vi.fn(async (_body: unknown) => ({ status: 'PENDING_REVIEW' }))
 const getAdminWhitelistApplications = vi.fn(async (params?: Record<string, unknown>) =>
-  params?.status === 'APPROVED' ? approvedPage : pendingPage)
+  params?.status === 'APPROVED'
+    ? approvedPage
+    : params?.status === 'PENDING_REVIEW'
+      ? pendingPage
+      : emptyPage)
 
 vi.mock('../../api/modules/account', () => ({
   getMyWhitelistApplications: () => getMyWhitelistApplications(),
   getAdminWhitelistApplications: (params?: Record<string, unknown>) => getAdminWhitelistApplications(params),
-  createWhitelistApplication: vi.fn(async () => ({ status: 'PENDING_REVIEW' })),
+  getMyExamSessions: () => getMyExamSessions(),
+  createWhitelistApplication: (body: unknown) => createWhitelistApplication(body),
+  supplementWhitelist: (applicationId: string, body: unknown) => supplementWhitelist(applicationId, body),
 }))
 
 let currentUser: { role: string } | null = { role: 'USER' }
@@ -75,5 +112,45 @@ describe('WhitelistPage 双视图', () => {
     expect(await screen.findByText(/老玩家乙/)).toBeTruthy()
     expect(screen.getByText(/审批人 白玖/)).toBeTruthy()
     expect(getAdminWhitelistApplications).toHaveBeenCalled()
+  })
+
+  it('普通玩家的申请进度按状态渲染「提交 → 审核 → 补材料 → 结果」四步', async () => {
+    currentUser = { role: 'USER' }
+    getMyWhitelistApplications.mockResolvedValueOnce(myApprovedPage)
+    render(<MemoryRouter><WhitelistPage /></MemoryRouter>)
+
+    expect(await screen.findByText('申请进度')).toBeTruthy()
+    // 「提交申请」同时是表单按钮，断言必须限定在时间轴这个列表里。
+    const timeline = screen.getByRole('list')
+    expect(within(timeline).getByText('提交申请')).toBeTruthy()
+    expect(within(timeline).getByText('审核中')).toBeTruthy()
+    expect(within(timeline).getByText('补充材料')).toBeTruthy()
+    expect(within(timeline).getByText('审核结果')).toBeTruthy()
+    expect(within(timeline).getByText('审核完成')).toBeTruthy()
+    // 没有补材料记录时该节点必须标成「未涉及」，不能凭空编一步。
+    expect(within(timeline).getByText('未涉及')).toBeTruthy()
+  })
+
+  it('提交申请时带上最近一次已通过的考核 sessionId', async () => {
+    currentUser = { role: 'USER' }
+    getMyExamSessions.mockResolvedValueOnce({
+      items: [{
+        sessionId: 'sess-passed-1',
+        status: 'AUTO_PASSED',
+        result: 'PASSED',
+        createdAt: '2026-12-01T10:00:00Z',
+      }],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    })
+    render(<MemoryRouter><WhitelistPage /></MemoryRouter>)
+
+    expect(await screen.findByText('服规考核已通过，可以提交申请。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '提交申请' }))
+
+    await waitFor(() => expect(createWhitelistApplication).toHaveBeenCalled())
+    const body = createWhitelistApplication.mock.calls[0][0] as Record<string, unknown>
+    expect(body.examSessionId).toBe('sess-passed-1')
   })
 })

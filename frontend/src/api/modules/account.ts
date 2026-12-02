@@ -11,12 +11,14 @@ import type { OpsCapability, Role } from '../../types/common'
 import type { NotificationSummary } from '../../types/domain'
 import type {
   AttendanceAccountView,
+  ExamSessionDetailView,
   ExamSessionPage,
   NextActionView,
   OnboardingProgressView,
   ProfileView,
   RankingView,
   WhitelistApplicationPage,
+  WhitelistApplicationView,
 } from '../../types/view-models'
 
 const ROLE_PRIORITY: Role[] = ['OWNER', 'ADMIN', 'HELPER', 'USER']
@@ -246,9 +248,36 @@ export const getWhitelistResult = (applicationId: string) => get<unknown>(ep.whi
 /** 阅卷人视图：需要我批阅的会话（按状态过滤）。 */
 export const getAdminExamSessions = (params?: Record<string, string | number | undefined>) =>
   get<ExamSessionPage>(ep.exam.adminSessions(), { params })
+/** 阅卷详情：整张卷子 + 考生作答 + 标准答案，只有 ADMIN / OWNER 能提交阅卷。 */
+export const getAdminExamSession = (sessionId: string) =>
+  get<ExamSessionDetailView>(ep.exam.adminSession(sessionId))
+/**
+ * 人工阅卷。
+ *
+ * 后端 manualReview 的硬性要求：result 只能是 PASSED / FAILED、publicComment 必填、
+ * manualScores 至少一条且每题分数不得超过该题满分；另外还要一个 reason 写审计日志。
+ * 这些字段由调用方显式传入，不在这一层替用户猜默认值。
+ */
+export const manualReviewExam = (sessionId: string, body: unknown) =>
+  patch<ExamSessionDetailView>(ep.exam.adminManualReview(sessionId), body)
 /** 管理员视图：全体白名单申请（按状态过滤，用于「待审」「已通过」两段）。 */
 export const getAdminWhitelistApplications = (params?: Record<string, string | number | undefined>) =>
   get<WhitelistApplicationPage>(ep.whitelist.adminApplications(), { params })
+/** 管理员详情：比列表多审核意见、补材料记录与内部备注。 */
+export const getAdminWhitelistApplication = (applicationId: string) =>
+  get<WhitelistApplicationView>(ep.whitelist.adminApplication(applicationId))
+/**
+ * 通过 / 驳回 / 要求补材料。
+ *
+ * 三条都是 PATCH 且都要求 reason（写审计日志）；通过和驳回另有用户可见的
+ * reviewComment，要求补材料用的是 publicComment。少传任何一个后端都回 400/40001。
+ */
+export const approveWhitelistApplication = (applicationId: string, body: unknown) =>
+  patch<WhitelistApplicationView>(ep.whitelist.adminApprove(applicationId), body)
+export const rejectWhitelistApplication = (applicationId: string, body: unknown) =>
+  patch<WhitelistApplicationView>(ep.whitelist.adminReject(applicationId), body)
+export const requestWhitelistSupplement = (applicationId: string, body: unknown) =>
+  patch<WhitelistApplicationView>(ep.whitelist.adminRequestSupplement(applicationId), body)
 
 // ── attendance ──
 export const getLeaderboard = () => get<unknown>(ep.attendance.leaderboard())
