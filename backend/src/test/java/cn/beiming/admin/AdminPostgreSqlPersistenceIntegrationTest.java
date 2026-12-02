@@ -19,6 +19,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.time.Duration;
+import java.time.Instant;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
@@ -90,6 +92,8 @@ class AdminPostgreSqlPersistenceIntegrationTest {
 
         try (Connection connection = openConnection()) {
             assertSingleValue(connection, "SELECT setting_value FROM admin_settings WHERE setting_key = 'dashboard.refreshSeconds'", "54");
+            assertSingleValue(connection, "SELECT COUNT(*) FROM admin_settings WHERE setting_key = 'dashboard.refreshSeconds' AND updated_at > now() - interval '5 minutes'", 1L);
+            assertSingleValue(connection, "SELECT COUNT(*) FROM admin_settings WHERE updated_at = TIMESTAMPTZ '2026-05-22T12:00:00Z'", 0L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM admin_layouts WHERE layout_key = 'default' AND jsonb_exists(hidden_modules, 'OPS_CONTROL')", 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM admin_audit_indexes WHERE request_id = ? AND action = 'ADMIN_SETTINGS_UPDATED'", requestId, 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM app_audit_logs WHERE request_id = ? AND action = 'ADMIN_SETTINGS_UPDATED' AND target_id = 'settings'", requestId, 1L);
@@ -175,6 +179,20 @@ class AdminPostgreSqlPersistenceIntegrationTest {
         assertThat(ops.at("/data/storageMode").asText()).isEqualTo("POSTGRESQL_PRIMARY");
         assertThat(ops.at("/data/postgresTablesReady/admin_settings").asBoolean()).isTrue();
         assertThat(ops.at("/data/postgresCounts/settingsTotal").asLong()).isGreaterThanOrEqualTo(3L);
+
+        // 把索引里的健康快照改成历史时间，模拟「旧库行」：响应里的 lastCheckedAt 必须由本次请求覆盖，不能沿用旧值。
+        try (Connection connection = openConnection();
+             PreparedStatement stale = connection.prepareStatement(
+                     "UPDATE admin_module_indexes SET health_summary = jsonb_set(health_summary, '{lastCheckedAt}', '\"2026-05-22T12:00:00Z\"') WHERE module_key = 'AUTH'")) {
+            stale.executeUpdate();
+        }
+        JsonNode module = exchangeGet("/api/v1/admin/modules/AUTH", "admin-token", requestId("module-read"), 200);
+        Instant observedAt = Instant.now();
+        assertThat(Duration.between(Instant.parse(module.at("/data/health/lastCheckedAt").asText()), observedAt).abs())
+                .as("主读走 PostgreSQL 时，模块 health.lastCheckedAt 也必须是本次请求时刻，不能沿用索引里的旧值")
+                .isLessThan(Duration.ofMinutes(1));
+        assertThat(module.at("/data/health/latencyMs").isNull()).as("没有真实适配器时 latencyMs 必须是 null").isTrue();
+
         try (Connection connection = openConnection()) {
             assertSingleValue(connection, "SELECT COUNT(*) FROM admin_audit_indexes WHERE request_id = ?", requestId, 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM app_audit_logs WHERE request_id = ?", requestId, 1L);

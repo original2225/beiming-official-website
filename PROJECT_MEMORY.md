@@ -1052,3 +1052,89 @@ Caused by: com.fasterxml.jackson.core.JsonParseException: Invalid UTF-8 middle b
    所以界面上「最后由 X 修改」的时间永远是那天 —— 后端该改成 `now()`。
 2. 模块健康快照仍是 seed（上节第 1 条），没做采集。
 3. `PATCH` 的 `layout` 只支持整份替换，前端没做拖拽排序。
+
+## 2026-12-02｜admin 时间戳与延迟去写死（闭环完成）
+
+### 主题
+
+上一节「已知遗留」第 1、2 条：`health().lastCheckedAt`、`latencyMs`、`insertSetting/insertLayout`、设置项 `updatedAt`、
+`ops().lastAggregatedAt` 全是写死常量，界面永远停在 `2026-05-22T12:00:00Z`。
+
+### 知识与发现
+
+**1. 「模块健康是静态快照」是误判，真因是时间戳写死**
+
+`status` / `degraded` 每次请求都实时算（由 `NOT_IMPLEMENTED` 与 `moduleModes(request)` 决定），只有
+`lastCheckedAt` 是常量、`latencyMs` 是硬编码 `3`。所谓「该加个定时采集任务」的伪需求并不存在，真修只是
+换 `now()` + 把没有上游适配器的延迟置 `null`（没有真实测量就不该报毫秒）。
+
+**2. 同一事实有两层：内存路径 vs 主读路径（本轮最大的坑）**
+
+`health()` 改 `now()` 之后，单测全绿、容器里 `/admin/modules/AUTH` 仍显示 `2026-05-22`。
+线索是同一响应里 `latencyMs` 已经变成 `null` 而 `lastCheckedAt` 没变 —— 两个字段一个变了、一个没变。
+根因在 `AdminStore.mergeHealth`：主读走 PostgreSQL 时只覆盖 `status/degraded/degradeReason/latencyMs` 四个键，
+**`lastCheckedAt` 原样保留 `admin_module_indexes.health_summary` 里的历史值**。补一句
+`merged.put("lastCheckedAt", runtime.get("lastCheckedAt"))` 才真正闭合。
+
+**3. PG 测试的假绿陷阱**
+
+新库 `seed()` 用新代码写入，索引里的 health 本来就是刚刚 —— 直接断言「1 分钟内」永远绿。
+必须在 GET 前先造旧行才真红：
+
+```sql
+UPDATE admin_module_indexes
+   SET health_summary = jsonb_set(health_summary, '{lastCheckedAt}', '"2026-05-22T12:00:00Z"')
+ WHERE module_key = 'AUTH';
+```
+
+列名是 `health_summary`（不是 `health`）。
+
+**4. 环境：Docker Desktop 掉线 + Windows 保留端口重新分配**
+
+机器睡眠后 Docker Desktop 退出，三个容器集体 `Exited (255)`。重新拉起 engine 后，`8135`、`8080` 都落进了
+新分配的 Windows 保留段（`8113-8212`、`7993-8092`），映射直接报
+`bind: An attempt was made to access a socket in a way forbidden by its access permissions`。
+没有管理员权限改排除段，按保留段外取值：**宿主机 18135 → 容器 8135、18080 → 容器 5173**
+（容器内探测和 nginx 代理都不用动）。保留段会随 Hyper-V/WinNAT 重新分配，别再往相邻数字挪。
+
+**5. 换端口会丢登录态，但会话 token 在库里**
+
+前端 localStorage 按 origin 隔离，8080→18080 等于重新登录。`auth_sessions.token_value` 存的是明文 token，
+取一条未过期、未撤销的直接注入新 origin 的 `beiming-auth`（`{state:{token,user,isAuthenticated},version:0}`）即可。
+
+**6. 「PATCH 挂起」是假象**
+
+验收时设置页点保存一直卡在「保存中…」、浏览器 fetch 既不 resolve 也不 reject、后端零日志、PG 零活动查询。
+真因是 Docker Desktop 正在退出的那段时间前端容器已经不转发，不是新代码的问题。环境恢复后同一操作秒回。
+
+### 已完成
+
+- 后端 `AdminModule.java`：新增 `nowIso()`；`overview.generatedAt`、`ops.lastAggregatedAt`、
+  `health.lastCheckedAt`、`platformDependencies.lastCheckedAt`、设置项与模块行默认 `updatedAt`、
+  `insertSetting/insertLayout/insertModule/insertAuditIndex` 全部改为运行时时间；`latencyMs` 改 `null`；
+  `mergeHealth` 覆盖 `lastCheckedAt`。`AdminStore.NOW` 保留，仅作 seed 演示数据。
+- 契约与测试：`docs/api-reference.md` 补 `/ops/summary` 时间戳要求与「时间戳验收口径」；
+  `BusinessCoreAdminContractCases` 加 `assertRecent`（与 `Instant.now()` 相差 < 1 分钟）与
+  「不等于 2026-05-22T12:00:00Z」断言；`AdminPostgreSqlPersistenceIntegrationTest` 加
+  `admin_settings.updated_at > now() - interval '5 minutes'`、「无 2026-05-22 行」和造旧 health 行的回归用例。
+- 前端 `AdminModuleDetailPage.tsx`：删掉「后端目前只给索引里的静态快照，没有定时采集」的错误说法。
+- `docker-compose.yml`：宿主机端口 8135→18135、8080→18080，注释写明保留段原因。
+- 测试与构建：后端全量 746/746、admin 四类 22/22；前端 86/86（15 文件）、`npm run build` 通过；
+  `mvn package` + `docker compose build backend` + `up -d` 完成。
+
+### 验收（真容器）
+
+- `curl http://127.0.0.1:18135/api/v1/unified-backend/health` → 200。
+- 浏览器 `/admin/modules/AUTH`：`上次检查 2026-12-02T12:55:40Z`、`延迟 —`、「停在 193 天前」提示消失。
+- 浏览器 `/admin/settings`：把 `dashboard.refreshSeconds` 30→45 保存，页面时间戳变为 `2026-12-02 20:54`，
+  `admin_settings.updated_at = 2026-12-02 12:54:49Z`（`fresh=t`）；验完改回 30，库里恢复三行默认值。
+
+### 已知遗留
+
+1. 设置页那句「（快照来自后端索引，不一定是刚刚）」在保存后已经不准了 —— 现在保存完就是实时值，下轮顺手改文案。
+2. `audit.retentionDays`、`navigation.showPlaceholders` 两行 `updated_at` 仍是 seed 的 `2026-05-22`，
+   因为从来没有被真正改过；这是数据状态不是代码问题，改一次自然就新了。
+3. `PATCH` 的 `layout` 仍只支持整份替换，前端没做拖拽排序（沿用上节）。
+4. 空窗期 Docker Desktop 会自己退出导致容器 `Exited (255)`，恢复顺序见 KB 卡
+   `2026-11-26-2152-docker_ps_报_npipe...`：先起 Docker Desktop.exe → 轮询 daemon 就绪 → `compose up -d`
+   → 单独一轮确认 healthy 再探活。

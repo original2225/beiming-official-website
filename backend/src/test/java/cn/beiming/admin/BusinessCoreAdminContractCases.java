@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -362,6 +364,17 @@ abstract class BusinessCoreAdminContractCases {
 
         Map<String, Object> body = settingsPatchBody("settings-idem-1", "update navigation", List.of("AUTH", "CONTENT", "RESOURCE", "ADMIN"), List.of("OPS_CONTROL"));
         JsonNode updated = performJson(patch("/api/v1/admin/settings").header("Authorization", bearer("admin-token")), body, 200);
+        Instant settingsPatchedAt = Instant.now();
+        assertRecent(updated.at("/data/updatedAt").asText(), settingsPatchedAt, "settings.updatedAt");
+        JsonNode patchedSetting = null;
+        for (JsonNode item : updated.at("/data/items")) {
+            if ("dashboard.refreshSeconds".equals(item.at("/key").asText())) {
+                patchedSetting = item;
+            }
+        }
+        assertThat(patchedSetting).as("dashboard.refreshSeconds 必须出现在 PATCH 响应 items 里").isNotNull();
+        assertRecent(patchedSetting.at("/updatedAt").asText(), settingsPatchedAt, "dashboard.refreshSeconds.updatedAt");
+        assertThat(patchedSetting.at("/updatedAt").asText()).isNotEqualTo("2026-05-22T12:00:00Z");
         assertThat(updated.at("/data/layout/navigationModuleOrder").toString()).contains("AUTH", "CONTENT", "RESOURCE");
 
         JsonNode replay = performJson(patch("/api/v1/admin/settings").header("Authorization", bearer("admin-token")), body, 200);
@@ -431,6 +444,15 @@ abstract class BusinessCoreAdminContractCases {
         assertThat(ops.at("/data/notImplementedModulesTotal").asInt()).isZero();
         assertThat(ops.at("/data/platformDependencies").toString()).contains("API_GATEWAY", "/api/v1/gateway/admin", "\"port\":8125");
         assertThat(ops.toString()).contains("IN_MEMORY", "TEST_STUB", "productionGaps", "moduleHealth");
+        Instant observedAt = Instant.now();
+        assertRecent(ops.at("/data/lastAggregatedAt").asText(), observedAt, "lastAggregatedAt");
+        for (JsonNode health : ops.at("/data/moduleHealth")) {
+            String moduleKey = health.at("/moduleKey").asText();
+            assertRecent(health.at("/lastCheckedAt").asText(), observedAt, "moduleHealth[" + moduleKey + "].lastCheckedAt");
+            assertThat(health.at("/latencyMs").isNull())
+                    .as("moduleHealth[%s].latencyMs 没有真实上游适配器时必须是 null，不能写死 3", moduleKey)
+                    .isTrue();
+        }
         assertNoSecrets(ops);
 
         JsonNode authModule = performJson(get("/api/v1/admin/modules/AUTH").header("Authorization", bearer("owner-token")), 200);
@@ -544,6 +566,14 @@ abstract class BusinessCoreAdminContractCases {
         for (int i = start; i <= end; i++) {
             ids.add("%s-%03d".formatted(prefix, i));
         }
+    }
+
+    /** 时间戳必须是真实请求时刻：既不能是历史常量，也不能和当前时间差超过 1 分钟。 */
+    private void assertRecent(String isoInstant, Instant reference, String field) {
+        assertThat(isoInstant).as("%s 不能是写死的历史常量", field).isNotEqualTo("2026-05-22T12:00:00Z");
+        assertThat(Duration.between(Instant.parse(isoInstant), reference).abs())
+                .as("%s 必须落在最近 1 分钟内", field)
+                .isLessThan(Duration.ofMinutes(1));
     }
 
     private List<String> expectedImplementedModules() {

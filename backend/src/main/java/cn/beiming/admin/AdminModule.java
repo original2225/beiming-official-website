@@ -179,7 +179,13 @@ class AdminController {
 }
 
 class AdminStore {
+    /** 仅用于 seed 演示数据的固定时间；任何运行时字段都必须用 nowIso()，不得引用这个常量。 */
     static final String NOW = "2026-05-22T12:00:00Z";
+
+    /** 运行时真实时间戳（ISO-8601 UTC，带 Z）。健康检查、聚合、设置写入一律用它。 */
+    static String nowIso() {
+        return Instant.now().toString();
+    }
     private static final List<String> MODULE_KEYS = List.of(
             "AUTH", "PROFILE", "NOTIFICATION", "CONTENT", "SERVER_STATUS", "RESOURCE", "ADMIN",
             "ONBOARDING", "EXAM", "WHITELIST", "ATTENDANCE", "COMMUNITY", "ACTIVITY", "CALENDAR",
@@ -271,7 +277,7 @@ class AdminStore {
         data.put("notImplementedModules", new ArrayList<>(NOT_IMPLEMENTED));
         data.put("externalExecutorStatus", "EXTERNAL_EXECUTOR_NOT_CONNECTED");
         data.put("platformDependencies", platformDependencies(request));
-        data.put("generatedAt", NOW);
+        data.put("generatedAt", nowIso());
         return data;
     }
 
@@ -473,7 +479,7 @@ class AdminStore {
         data.put("auditIndexesTotal", auditSeeds.size());
         data.put("settingsTotal", settings.size());
         data.put("idempotencyRecordsTotal", idempotency.size());
-        data.put("lastAggregatedAt", NOW);
+        data.put("lastAggregatedAt", nowIso());
         data.put("externalExecutorStatus", "EXTERNAL_EXECUTOR_NOT_CONNECTED");
         data.put("productionGaps", List.of("persistent storage not enabled", "real auth adapter not enabled", "real module HTTP adapters not enabled", "real audit index sync not enabled", "scheduled aggregation not enabled", "EXTERNAL_EXECUTOR_NOT_CONNECTED"));
         data.put("moduleHealth", health);
@@ -501,7 +507,7 @@ class AdminStore {
                 Setting setting = new Setting(text(item, "key"), text(item, "scope"), text(item, "valueType"), item.get("value"),
                         Boolean.TRUE.equals(item.get("sensitive")), Boolean.TRUE.equals(item.get("highImpact")), text(item, "description"));
                 setting.updatedBy = textOrDefault(item, "updatedBy", "system");
-                setting.updatedAt = textOrDefault(item, "updatedAt", NOW);
+                setting.updatedAt = textOrDefault(item, "updatedAt", nowIso());
                 settings.put(setting.key, setting);
             }
         }
@@ -622,7 +628,7 @@ class AdminStore {
         row.put("badgeCount", badgeCount(moduleKey));
         row.put("capabilities", capabilities(actor, moduleKey, health));
         row.put("health", health);
-        row.put("updatedAt", NOW);
+        row.put("updatedAt", nowIso());
         return row;
     }
 
@@ -645,7 +651,7 @@ class AdminStore {
         row.put("badgeCount", source.get("badgeCount"));
         row.put("capabilities", capabilities(actor, moduleKey, health));
         row.put("health", sourceHealth.isEmpty() ? health : mergeHealth(sourceHealth, health));
-        row.put("updatedAt", source.getOrDefault("updatedAt", NOW));
+        row.put("updatedAt", source.getOrDefault("updatedAt", nowIso()));
         return row;
     }
 
@@ -691,8 +697,9 @@ class AdminStore {
         row.put("port", port(moduleKey));
         row.put("storageMode", IMPLEMENTED.contains(moduleKey) ? "IN_MEMORY" : null);
         row.put("authMode", IMPLEMENTED.contains(moduleKey) ? (testMode ? "TEST_STUB" : "TRUSTED_GATEWAY_CONTEXT") : null);
-        row.put("lastCheckedAt", NOW);
-        row.put("latencyMs", "UNAVAILABLE".equals(status) ? null : 3);
+        row.put("lastCheckedAt", nowIso());
+        // 当前没有真实上游适配器可测，宁可留空也不假装 3ms（见 docs/api-reference.md admin 章节）。
+        row.put("latencyMs", null);
         row.put("degraded", "DEGRADED".equals(status) || "UNAVAILABLE".equals(status));
         row.put("degradeReason", row.get("degraded").equals(Boolean.TRUE) ? moduleKey + " adapter degraded" : null);
         row.put("productionGaps", IMPLEMENTED.contains(moduleKey) ? List.of("real persistence not enabled", "real module adapter not enabled") : List.of("module not implemented"));
@@ -705,6 +712,9 @@ class AdminStore {
         merged.put("degraded", runtime.get("degraded"));
         merged.put("degradeReason", runtime.get("degradeReason"));
         merged.put("latencyMs", runtime.get("latencyMs"));
+        // 主读走 PostgreSQL 时，索引里的 health_summary 带着写入当时的 lastCheckedAt；
+        // 这个字段语义是「本次检查的时刻」，必须由运行时覆盖，否则页面永远显示索引写入那天。
+        merged.put("lastCheckedAt", runtime.get("lastCheckedAt"));
         return merged;
     }
 
@@ -775,7 +785,7 @@ class AdminStore {
         data.put("items", items);
         data.put("layout", writeResponse ? memoryLayoutSnapshot(actor) : layoutSnapshot(actor));
         data.put("modules", writeResponse ? moduleIndexSnapshot() : modules(actor, Map.of("includeNotImplemented", "true"), currentRequest()));
-        data.put("updatedAt", NOW);
+        data.put("updatedAt", nowIso());
         if (idem != null) {
             data.put("idempotency", idem);
         }
@@ -829,7 +839,7 @@ class AdminStore {
                 }
                 setting.value = value;
                 setting.updatedBy = actor.userId();
-                setting.updatedAt = NOW;
+                setting.updatedAt = nowIso();
             }
         }
         Object layoutObj = body.get("layout");
@@ -958,7 +968,7 @@ class AdminStore {
         row.put("trend", null);
         row.put("targetRoute", route);
         row.put("degraded", degraded);
-        row.put("updatedAt", NOW);
+        row.put("updatedAt", nowIso());
         rows.add(row);
     }
 
@@ -1244,7 +1254,7 @@ class AdminStore {
         row.put("targetApiBase", "/api/v1/gateway/admin");
         row.put("frontendRoute", "/admin/platform/api-gateway");
         row.put("routeCount", degraded ? 0 : 25);
-        row.put("lastCheckedAt", NOW);
+        row.put("lastCheckedAt", nowIso());
         row.put("degraded", degraded);
         row.put("degradeReason", degraded ? "api gateway adapter degraded" : null);
         row.put("productionGaps", List.of("gateway internal signature not enabled", "real upstream health polling not enabled"));
@@ -1580,7 +1590,7 @@ class Setting {
     final boolean highImpact;
     final String description;
     String updatedBy;
-    String updatedAt = "2026-05-22T12:00:00Z";
+    String updatedAt = AdminStore.nowIso();
 
     Setting(String key, String scope, String valueType, Object value, boolean sensitive, boolean highImpact, String description) {
         this.key = key;
@@ -1990,15 +2000,16 @@ class AdminPostgresPersistence implements AdminPersistence {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), text(setting, "key"), text(setting, "scope"), text(setting, "valueType"), Objects.toString(setting.get("value"), ""),
                 bool(setting.get("sensitive")), bool(setting.get("highImpact")), text(setting, "description"), textOrDefault(setting, "updatedBy", "system"),
-                timestamp(AdminStore.NOW), timestamp(text(setting, "updatedAt")));
+                timestamp(AdminStore.nowIso()), timestamp(textOrDefault(setting, "updatedAt", AdminStore.nowIso())));
     }
 
     private void insertLayout(Map<String, Object> layout) {
+        String writtenAt = AdminStore.nowIso();
         jdbc.update("""
                 INSERT INTO admin_layouts(id, layout_key, dashboard_cards, navigation_module_order, hidden_modules, quick_actions, updated_by, created_at, updated_at)
                 VALUES (?, 'default', CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), 'system', ?, ?)
                 """, UUID.randomUUID(), json(layout.get("dashboardCards")), json(layout.get("navigationModuleOrder")),
-                json(layout.get("hiddenModules")), json(layout.get("quickActions")), timestamp(AdminStore.NOW), timestamp(AdminStore.NOW));
+                json(layout.get("hiddenModules")), json(layout.get("quickActions")), timestamp(writtenAt), timestamp(writtenAt));
     }
 
     private void insertModule(Map<String, Object> module) {
@@ -2007,7 +2018,7 @@ class AdminPostgresPersistence implements AdminPersistence {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
                 """, UUID.randomUUID(), text(module, "moduleKey"), text(module, "status"), bool(module.get("implemented")), bool(module.get("enabled")),
                 intValue(module.get("sortOrder")), intValue(module.get("badgeCount")), text(module, "targetApiBase"), text(module, "frontendRoute"),
-                json(module.get("health")), timestamp(AdminStore.NOW), timestamp(text(module, "updatedAt")));
+                json(module.get("health")), timestamp(AdminStore.nowIso()), timestamp(textOrDefault(module, "updatedAt", AdminStore.nowIso())));
     }
 
     private void insertTodo(Map<String, Object> todo) {
@@ -2068,8 +2079,8 @@ class AdminPostgresPersistence implements AdminPersistence {
         audit.put("reasonSummary", "sanitized reason");
         audit.put("failureReason", null);
         audit.put("targetRoute", "/admin");
-        audit.put("indexedAt", AdminStore.NOW);
-        audit.put("createdAt", AdminStore.NOW);
+        audit.put("indexedAt", AdminStore.nowIso());
+        audit.put("createdAt", AdminStore.nowIso());
         insertAuditIndex(audit);
     }
 

@@ -27,8 +27,10 @@ const RISK_TONE: Record<string, string> = {
 /**
  * 健康快照是不是过期了。
  *
- * 后端这份 health 目前来自 seed 索引（`lastCheckedAt` 停在 2026-05-22），并没有真的定时采集。
- * 页面必须把「这是半年前的快照」说出来，否则「存储 IN_MEMORY / 端口 8101」看起来像是此刻实测的。
+ * 后端 `health` 的 status 每次请求都实时算，`lastCheckedAt` 也回填本次请求时刻（2026-12-02 起；
+ * 之前写死成常量 `2026-05-22T12:00:00Z`）。所以正常情况下这里永远不该判过期 ——
+ * 一旦判成过期，说明后端返回的是历史索引快照，页面必须把这一点说出来，
+ * 否则「存储 IN_MEMORY / 端口 8101」看起来像是此刻实测的。
  */
 function snapshotStale(lastCheckedAt?: string): { stale: boolean; days: number } {
   if (!lastCheckedAt) return { stale: true, days: -1 }
@@ -148,9 +150,10 @@ export function AdminModuleDetailPage() {
                   if (!snapshot.stale) return null
                   return (
                     <p className="mt-3 text-xs text-amber-400">
-                      这份健康快照已经
-                      {snapshot.days >= 0 ? ` ${snapshot.days} 天` : '很久'}没更新
-                      （后端目前只给索引里的静态快照，没有定时采集），
+                      这份健康快照
+                      {snapshot.days >= 0 ? `停在 ${snapshot.days} 天前` : '没有可用的检查时间'}
+                      ，不是本次请求的时刻。后端每次请求都会实时计算模块状态、并把这次请求的时刻写进
+                      lastCheckedAt，所以这里出现旧值说明返回的是历史索引快照 ——
                       上面的端口 / 存储状态不代表此刻的实际运行情况。
                     </p>
                   )

@@ -27,7 +27,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/beiming
       SPRING_FLYWAY_ENABLED: "true"
     ports:
-      - "8135:8135"
+      # 8135 在 2026-12-02 重启后落进了 Windows 保留段 8113-8212，映射报
+      # "bind: An attempt was made to access a socket in a way forbidden by its access permissions"。
+      # 拿不到管理员权限改排除段，按保留段外取值：宿主机 18135 → 容器内 8135（容器内探测不变）。
+      - "18135:8135"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8135/api/v1/unified-backend/health | grep -q '\"code\":0'"]
       interval: 20s
@@ -44,12 +47,11 @@ services:
       backend:
         condition: service_healthy
     ports:
-      # 5173 落在 Windows 的动态端口保留段 5111-5610 里，映射时报
-      # "bind: An attempt was made to access a socket in a way forbidden by its
-      #  access permissions"，前端容器一启动就被 SIGTERM（退出码 143）。
-      # 要腾出 5173 得用管理员权限跑 netsh int ipv4 add excludedportrange，
-      # 所以直接换到保留段外的 8080。容器内部仍监听 5173，Dockerfile 不动。
-      - "8080:5173"
+      # 5173 原来落在 Windows 保留段 5111-5610，改成 8080；2026-12-02 重启后
+      # 8080 又落进新的保留段 7993-8092，同样报 bind forbidden。
+      # 保留段会随 Hyper-V/WinNAT 重新分配，直接取段外的 18080：
+      # 宿主机 18080 → 容器内 5173（容器内仍监听 5173，Dockerfile 不动）。
+      - "18080:5173"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:5173/ | grep -q '<!doctype html>'"]
       interval: 20s
