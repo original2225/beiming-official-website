@@ -101,6 +101,8 @@ export function ProfilePage() {
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [editingBio, setEditingBio] = useState(false)
+  /** 游玩记录默认只铺 10 场，多了折起来 —— 老玩家几十场会把页面拖成一条长带。 */
+  const [showAllPlays, setShowAllPlays] = useState(false)
   const [draftBio, setDraftBio] = useState('')
 
   useEffect(() => { run(() => getMyProfile()) }, [run])
@@ -272,6 +274,19 @@ export function ProfilePage() {
     }
     return [...groups.entries()]
   }, [plays?.sessions])
+
+  const playTotal = dayGroups.reduce((n, [, list]) => n + list.length, 0)
+  const visibleDayGroups = useMemo(() => {
+    if (showAllPlays || playTotal <= 10) return dayGroups
+    const out: typeof dayGroups = []
+    let kept = 0
+    for (const [day, list] of dayGroups) {
+      if (kept >= 10) break
+      out.push([day, list.slice(0, 10 - kept)])
+      kept += list.length
+    }
+    return out
+  }, [dayGroups, playTotal, showAllPlays])
 
   return (
     <PageLayout variant="account">
@@ -484,7 +499,7 @@ export function ProfilePage() {
 
           {!!dayGroups.length && (
             <div className="mt-4 space-y-5">
-              {dayGroups.map(([day, sessions]) => {
+              {visibleDayGroups.map(([day, sessions]) => {
                 const totalSeconds = sessions.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
                 return (
                   <div key={day}>
@@ -536,6 +551,17 @@ export function ProfilePage() {
                   </div>
                 )
               })}
+              {playTotal > 10 && (
+                <div className="pt-1 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPlays((v) => !v)}
+                    className="text-xs text-ochre hover:underline underline-offset-4"
+                  >
+                    {showAllPlays ? '收起' : `显示全部 ${playTotal} 场`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

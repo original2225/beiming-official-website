@@ -65,6 +65,8 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
   /** 账户下拉里要显示昵称，同样取自 /profile/me；取不到就退回 username。 */
   const [displayName, setDisplayName] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  /** 移动端抽屉（2026-12-02）：六项在手机屏上要靠横滑才看得全，收进汉堡里。 */
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
   useEffect(() => {
     if (!isAuthenticated) { setAvatarUrl(null); setDisplayName(null); setMenuOpen(false); return undefined }
@@ -88,6 +90,11 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
   }, [isAuthenticated])
 
   const openLogin = () => { setAuthPage('login'); setAuthOpen(true) }
+
+  // 换页就收抽屉，否则点完链接弹层还挂在新页面上。
+  useEffect(() => {
+    setDrawerOpen(false)
+  }, [location.pathname])
 
   // 账户下拉：点面板以外的任何地方都收起，否则展开后会一直挂在那儿挡导航。
   useEffect(() => {
@@ -173,6 +180,33 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
           </Link>
 
           <div className="flex items-center gap-1 bm-nav-links">
+            {/* 移动端入口：≤1023px 六项收进抽屉，顶栏只留品牌 + 汉堡 + 账户。 */}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((v) => !v)}
+              aria-label={drawerOpen ? '关闭导航菜单' : '打开导航菜单'}
+              aria-expanded={drawerOpen}
+              aria-controls="bm-mobile-drawer"
+              className="lg:hidden inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-lg
+                text-text-secondary hover:text-text-primary hover:bg-ink/10 transition-colors"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                {drawerOpen ? (
+                  <>
+                    <path d="M6 6l12 12" />
+                    <path d="M18 6L6 18" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M4 7h16" />
+                    <path d="M4 12h16" />
+                    <path d="M4 17h16" />
+                  </>
+                )}
+              </svg>
+            </button>
+
+            <div className="hidden lg:flex items-center gap-1">
             {NAV_LINKS.map((item) => {
               const active = isActive(item.to)
               return (
@@ -190,10 +224,11 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                 </Link>
               )
             })}
+            </div>
 
             {/* 账户区。原来这里还有个橙色「进入服务器」按钮，2026-12-02 花蝉说没必要——
                 服务器状态已经在导航里，CTA 重复；未登录时它还会把人引到需要登录的页面。 */}
-            <div className="bm-nav-divider ml-5 pl-5 border-l border-ink/10 flex items-center gap-3">
+            <div className="bm-nav-divider ml-5 pl-5 max-lg:ml-2 max-lg:pl-2 border-l border-ink/10 flex items-center gap-3">
               {isAuthenticated ? (
                 // 点头像不再直接跳个人页：先出账户下拉，信息一眼看全，
                 // 想改资料再点进去。花蝉 2026-12-01 提的。
@@ -327,6 +362,40 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
           </div>
         </div>
       </nav>
+
+      {/* 移动端导航抽屉：整宽浮层贴在顶栏下沿，六项竖排、字号放大到能点准。 */}
+      {drawerOpen && (
+        <>
+          <div
+            className="lg:hidden fixed inset-0 z-30 bg-black/40"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            id="bm-mobile-drawer"
+            className="lg:hidden fixed left-0 right-0 top-[72px] z-40 panel-ink border-b border-ink/10 shadow-2xl"
+          >
+            <nav className="px-3 py-2 flex flex-col">
+              {NAV_LINKS.map((item) => {
+                const active = isActive(item.to)
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setDrawerOpen(false)}
+                    className={`flex items-center justify-between rounded-lg px-3 py-3 text-sm transition-colors ${
+                      active ? 'bg-ink/[0.06] text-text-primary' : 'text-text-secondary hover:bg-ink/[0.04]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-text-muted" aria-hidden="true">→</span>
+                  </Link>
+                )
+              })}
+            </nav>
+          </div>
+        </>
+      )}
 
       <AuthBook
         open={authOpen}

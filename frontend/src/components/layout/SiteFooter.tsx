@@ -46,7 +46,7 @@ const COLUMNS: { title: string; items: { label: string; to: string }[] }[] = [
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t border-ink/10">
-      <div className="max-w-7xl mx-auto w-full px-6 py-10 grid gap-8 grid-cols-2 lg:grid-cols-4">
+      <div className="max-w-7xl mx-auto w-full px-4 py-10 grid gap-8 grid-cols-2 lg:grid-cols-4">
         {COLUMNS.map((column) => (
           <div key={column.title}>
             <p className="font-display text-xs tracking-[0.18em] text-ochre">{column.title}</p>
@@ -66,7 +66,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-ink/10">
-        <div className="max-w-7xl mx-auto w-full px-6 py-4 flex items-center justify-between text-[11px] text-text-muted">
+        <div className="max-w-7xl mx-auto w-full px-4 py-4 flex items-center justify-between text-[11px] text-text-muted">
           <span className="font-calligraphy tracking-[0.22em] text-text-secondary">北冥</span>
           <span>山水之间，自有江湖</span>
         </div>
