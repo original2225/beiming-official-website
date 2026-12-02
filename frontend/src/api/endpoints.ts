@@ -178,6 +178,8 @@ export const exam = {
   meSessionSubmit: (sessionId: string) => `${V1}/exams/me/sessions/${sessionId}/submit`,
   meSessionSupplement: (sessionId: string) => `${V1}/exams/me/sessions/${sessionId}/supplement`,
   meSessionResult: (sessionId: string) => `${V1}/exams/me/sessions/${sessionId}/result`,
+  /** 阅卷人视图：全体会话，可按 status 过滤（待批阅 = PENDING_MANUAL_REVIEW / SUPPLEMENT_SUBMITTED）。 */
+  adminSessions: () => `${V1}/exams/admin/sessions`,
 } as const
 
 // ── whitelist ──
@@ -189,6 +191,8 @@ export const whitelist = {
   meSupplement: (applicationId: string) => `${V1}/whitelist/me/applications/${applicationId}/supplement`,
   meWithdraw: (applicationId: string) => `${V1}/whitelist/me/applications/${applicationId}/withdraw`,
   meResult: (applicationId: string) => `${V1}/whitelist/me/applications/${applicationId}/result`,
+  /** 管理员视图：全体申请，可按 status 过滤（待审 / 已通过）。 */
+  adminApplications: () => `${V1}/whitelist/admin/applications`,
 } as const
 
 // ── attendance ──

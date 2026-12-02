@@ -33,6 +33,10 @@ export interface AuditSummary {
 /** 当前登录用户摘要，登录成功后写入 authStore */
 export interface CurrentUser {
   userId: string
+  /** 对外展示 ID：干支年 + 4 位序号（丙午-0001）。账号卡展示它，userId 只做内部引用。 */
+  publicId?: string | null
+  /** 注册时间（ISO）。考核页的「注册记录」直接读它。 */
+  createdAt?: string
   username: string
   role: Role
   permissions: OpsCapability[]

@@ -44,6 +44,8 @@ describe('account api adapters', () => {
       token: 'ses_123',
       user: {
         userId: 'usr_1',
+        publicId: null,
+        createdAt: undefined,
         username: 'steve',
         role: 'ADMIN',
         permissions: ['NODE_READ'],

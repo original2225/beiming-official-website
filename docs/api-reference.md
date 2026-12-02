@@ -123,6 +123,14 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 
 `auth` 由 `business-core` 承载，路径前缀为 `/api/v1/auth`，负责登录、注册、当前用户、会话、邀请码、角色权限和 Minecraft 绑定，共 20 个路由。除 `POST /register`、`POST /login`、`POST /password-reset/request` 和 `POST /password-reset/confirm` 外，其余接口都要求 `Authorization: Bearer <token>` 或可信网关身份头。前台自身接口（`/me`、`/me/sessions`、`/me/password`、`/me/minecraft-binding`）要求已登录；后台读取接口（`GET /admin/users`、`GET /admin/users/{userId}`、`GET /admin/invitations`、`GET /admin/invitations/{invitationId}/usage-records`）要求 `ADMIN` 或 `OWNER`；`PATCH /admin/users/{userId}`、`POST /admin/invitations` 和 `PATCH /admin/invitations/{invitationId}/disable` 要求 `ADMIN` 或 `OWNER`；`PUT /admin/users/{userId}/roles` 只允许 `OWNER`。其他模块不得自行实现登录逻辑，只能通过 `auth` 的正式接口或后端入口提供的认证上下文取得当前用户、角色、能力点和 Minecraft 绑定快照。
 
+**账号展示 ID（`publicId`，2026-12-02 定）**
+
+- 每个账号除了内部主键 `user_id`（`usr_<uuid>`），还有一个对外展示 ID：**干支年 + 4 位序号**，2026 年第一个注册的账号是 `丙午-0001`，同年内按 `created_at` 递增。
+- 干支按甲子表公式推（天干 = `(年-4) mod 10`，地支 = `(年-4) mod 12`），**不得写死「2026=丙午」**；迁移 `V25` 的回填与运行时 `nextPublicId()` 必须同一套算法，否则老号与新号会重号。
+- 序号按**公历年**分组；农历年边界（春节前后归属）尚未处理，见 PROJECT_MEMORY 遗留。
+- `user_id` 是外键与各种快照的锚点，**不随展示 ID 变化**；所有接口的 `id`/`userId` 仍是 `usr_<uuid>`，`publicId` 只供展示与复制。
+- `GET /me`、登录响应里的 `user` 都要带 `publicId`；`auth_users.public_id` 有唯一索引，写库层兜住并发重号。
+
 基础角色固定为 `OWNER`、`ADMIN`、`HELPER`、`USER`，运维能力点固定为 `NODE_READ`、`NODE_WRITE`、`CONTAINER_OPERATE`、`VM_OPERATE`、`FILE_MANAGE`、`TERMINAL_ACCESS`、`HIGH_RISK_APPROVE`。基础角色不自动等于全部运维能力，能力点必须单独授予。用户状态包括 `PENDING_PROFILE`、`ACTIVE`、`DISABLED`、`BANNED` 和 `DELETED`，注册成功后为 `PENDING_PROFILE`；只有 `ACTIVE` 用户能正常登录和操作，`DISABLED` 和 `BANNED` 用户被拒绝，`DELETED` 为终态。邀请码类型包括 `PLAYER` 和 `ADMIN`，`ADMIN` 类型邀请码只能由 `OWNER` 创建；邀请码状态包括 `ACTIVE`、`DISABLED`、`EXPIRED` 和 `EXHAUSTED`。
 
 字段校验规则固定为：`username` 匹配 `[A-Za-z0-9_]{3,32}`；`displayName` 长度 2 到 24；`password` 长度 6 到 128，且必须包含至少两类字符（大写字母、小写字母、数字、符号中任取两类），不得命中常见弱口令表。校验不通过统一返回 `400/40001`，并在 `errors` 中给出 `field` 和 `reason`。

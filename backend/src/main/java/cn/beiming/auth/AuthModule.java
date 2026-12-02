@@ -852,7 +852,7 @@ class AuthPostgresPersistence implements AuthPersistence {
         Map<String, MinecraftBinding> bindingsByUserId = loadBindings();
         jdbc.query("""
                 SELECT user_id, username, display_name, password_hash, roles::text, permissions::text, status,
-                       created_at, updated_at, last_login_at, qq_number, qq_verified, email, email_verified
+                       created_at, updated_at, last_login_at, qq_number, qq_verified, email, email_verified, public_id
                 FROM auth_users
                 """, result -> {
             UserAccount account = new UserAccount(
@@ -874,6 +874,7 @@ class AuthPostgresPersistence implements AuthPersistence {
             account.qqVerified = result.getBoolean("qq_verified");
             account.email = result.getString("email");
             account.emailVerified = result.getBoolean("email_verified");
+            account.publicId = result.getString("public_id");
             // MC 绑定必须一起读回来。原来这里只查 auth_users，不碰
             // auth_minecraft_bindings —— 结果绑定写进库了，但后端一重启
             // 所有人绑定集体消失（2026-11-27 实测：库里数据在、/me 返回 null）。
@@ -989,13 +990,13 @@ class AuthPostgresPersistence implements AuthPersistence {
     @Transactional
     public void seedUser(UserAccount user) {
         jdbc.update("""
-                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?)
+                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at, public_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?)
                 ON CONFLICT (user_id) DO NOTHING
                 """,
                 UUID.randomUUID(), user.id, user.username, normalize(user.username), user.displayName, normalize(user.displayName),
                 user.passwordHash, json(new ArrayList<>(user.roles)), json(new ArrayList<>(user.permissions)), user.status,
-                timestamp(user.createdAt), timestamp(user.updatedAt), timestamp(user.lastLoginAt));
+                timestamp(user.createdAt), timestamp(user.updatedAt), timestamp(user.lastLoginAt), user.publicId);
     }
 
     @Override
@@ -1135,14 +1136,14 @@ class AuthPostgresPersistence implements AuthPersistence {
 
     private void upsertUser(UserAccount user) {
         jdbc.update("""
-                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at, email, email_verified)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name, display_name_normalized = EXCLUDED.display_name_normalized, password_hash = EXCLUDED.password_hash, roles = EXCLUDED.roles, permissions = EXCLUDED.permissions, status = EXCLUDED.status, updated_at = EXCLUDED.updated_at, last_login_at = EXCLUDED.last_login_at, email = EXCLUDED.email, email_verified = EXCLUDED.email_verified
+                INSERT INTO auth_users(id, user_id, username, username_normalized, display_name, display_name_normalized, password_hash, roles, permissions, status, created_at, updated_at, last_login_at, email, email_verified, public_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name, display_name_normalized = EXCLUDED.display_name_normalized, password_hash = EXCLUDED.password_hash, roles = EXCLUDED.roles, permissions = EXCLUDED.permissions, status = EXCLUDED.status, updated_at = EXCLUDED.updated_at, last_login_at = EXCLUDED.last_login_at, email = EXCLUDED.email, email_verified = EXCLUDED.email_verified, public_id = COALESCE(auth_users.public_id, EXCLUDED.public_id)
                 """,
                 UUID.randomUUID(), user.id, user.username, normalize(user.username), user.displayName, normalize(user.displayName),
                 user.passwordHash, json(new ArrayList<>(user.roles)), json(new ArrayList<>(user.permissions)), user.status,
                 timestamp(user.createdAt), timestamp(user.updatedAt), timestamp(user.lastLoginAt),
-                user.email, user.emailVerified);
+                user.email, user.emailVerified, user.publicId);
     }
 
     private void upsertInvitation(InvitationRecord invitation) {
@@ -1373,6 +1374,7 @@ class AuthStore implements AuthSessionResolver {
     synchronized void seedUser(String username, String password, Set<String> roles, Set<String> permissions, String status) {
         String id = "usr_" + UUID.randomUUID();
         UserAccount user = new UserAccount(id, username, username, encoder.encode(password), roles, permissions, status, Instant.now(), Instant.now());
+        user.publicId = nextPublicId(user);
         usersById.put(id, user);
         userIdByUsername.put(username.toLowerCase(Locale.ROOT), id);
         persistence.seedUser(user);
@@ -1626,6 +1628,7 @@ class AuthStore implements AuthSessionResolver {
         if (minecraftIdentity != null) {
             user.minecraftBinding = new MinecraftBinding(minecraftIdentity.name(), minecraftIdentity.uuid(), Instant.now(), minecraftIdentity.platform().name());
         }
+        user.publicId = nextPublicId(user);
         try {
             usersById.put(id, user);
             userIdByUsername.put(username.toLowerCase(Locale.ROOT), id);
@@ -2439,9 +2442,42 @@ class AuthStore implements AuthSessionResolver {
         }
     }
 
+    /**
+     * 下一个对外展示 ID：干支年 + 4 位序号（2026 年第一号 = {@code 丙午-0001}）。
+     *
+     * <p>序号按公历年分组，与迁移 {@code V25} 的回填口径**必须一致**：迁移先把存量账号
+     * 按 {@code created_at} 排好并写进 {@code public_id}，这里再取当年最大号 +1，
+     * 两边对不上就会出现重号（撞唯一索引）或断层。
+     *
+     * <p>农历年边界（春节前后归属哪一年）暂按公历年处理，见 PROJECT_MEMORY 遗留。
+     */
+    synchronized String nextPublicId(UserAccount candidate) {
+        int year = candidate.createdAt.atZone(java.time.ZoneOffset.UTC).getYear();
+        String prefix = ganzhiYear(year) + "-";
+        int next = 1;
+        for (UserAccount user : usersById.values()) {
+            if (user.publicId == null || !user.publicId.startsWith(prefix)) continue;
+            try {
+                next = Math.max(next, Integer.parseInt(user.publicId.substring(prefix.length())) + 1);
+            } catch (NumberFormatException ignored) {
+                // 手工改过的脏号不参与推算，交给唯一索引兜底
+            }
+        }
+        return prefix + String.format(Locale.ROOT, "%04d", next);
+    }
+
+    /** 公历年 → 干支。用甲子表公式推算，不维护「某年=某干支」的硬编码表。 */
+    static String ganzhiYear(int year) {
+        String stems = "甲乙丙丁戊己庚辛壬癸";
+        String branches = "子丑寅卯辰巳午未申酉戌亥";
+        return String.valueOf(stems.charAt(Math.floorMod(year - 4, 10)))
+                + branches.charAt(Math.floorMod(year - 4, 12));
+    }
+
     Map<String, Object> userSummary(UserAccount user) {
         return AuthController.mapOf(
                 "id", user.id,
+                "publicId", user.publicId,
                 "username", user.username,
                 "displayName", user.displayName,
                 "roles", new ArrayList<>(user.roles),
@@ -2684,6 +2720,11 @@ class UserAccount {
      * <p>两个 verified 标志**恒为 false**：腾讯没有开放「验证某个 QQ 号属于谁」的接口，
      * 仓库也没有 SMTP 通道。没有真发出并回收验证码就把它们置 true 是纯造假。
      */
+    /**
+     * 对外展示 ID（2026-12-02）：干支年 + 4 位序号，如 {@code 丙午-0001}。
+     * 与内部主键 {@code usr_<uuid>} 解耦——改展示编号不能让已有引用失效。
+     */
+    String publicId;
     String qqNumber;
     boolean qqVerified;
     String email;

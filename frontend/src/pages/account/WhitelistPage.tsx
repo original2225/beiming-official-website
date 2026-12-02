@@ -17,7 +17,9 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuthStore } from '../../store/authStore'
-import { createWhitelistApplication, getMyWhitelistApplications } from '../../api/modules/account'
+import {
+  createWhitelistApplication, getAdminWhitelistApplications, getMyWhitelistApplications,
+} from '../../api/modules/account'
 import type { WhitelistApplicationPage, WhitelistApplicationView } from '../../types/view-models'
 
 /** 服型：决定考核内容与绑定是否强制。 */
@@ -46,8 +48,43 @@ const SERVER_TYPES: { value: ServerType; title: string; hint: string }[] = [
   },
 ]
 
+/**
+ * 管理员列表中的一行：申请人 + 提交时间 +（已通过段）审批人与审批时间。
+ * 字段来自 `/whitelist/admin/applications`，不给就退回短 ID，不编造名字。
+ */
+function AdminApplicationRow({ application, showReviewer }: {
+  application: WhitelistApplicationView
+  showReviewer?: boolean
+}) {
+  const approvedAt = application.approvedAt ?? application.reviewedAt ?? null
+  return (
+    <div className="panel-ink p-3 mb-2 flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="truncate text-sm text-text-primary">
+          {application.displayNameSnapshot || `申请 #${application.applicationId?.slice(0, 8)}`}
+          {application.minecraftBindingSnapshot?.minecraftId
+            ? ` · ${application.minecraftBindingSnapshot.minecraftId}`
+            : ''}
+        </p>
+        <p className="text-xs text-text-muted">
+          提交 <TimeDisplay iso={application.submittedAt ?? application.createdAt} />
+          {showReviewer && application.reviewerDisplayNameSnapshot
+            ? ` · 审批人 ${application.reviewerDisplayNameSnapshot}`
+            : ''}
+          {showReviewer && approvedAt ? <> · <TimeDisplay iso={approvedAt} /></> : null}
+        </p>
+      </div>
+      <StatusBadge status={application.status ?? 'DRAFT'} />
+    </div>
+  )
+}
+
 export function WhitelistPage() {
+  // user 要放在最前面：下面的管理员数据 useEffect 依赖它（原先在 130 行后才取，会报 TDZ）。
+  const { user } = useAuthStore()
   const { data: applications, loading: listLoading, run } = useRequest<WhitelistApplicationPage>()
+  const { data: pendingApps, loading: pendingLoading, run: runPending } = useRequest<WhitelistApplicationPage>()
+  const { data: approvedApps, loading: approvedLoading, run: runApproved } = useRequest<WhitelistApplicationPage>()
   const [serverType, setServerType] = useState<ServerType>('MODPACK')
   const [platform, setPlatform] = useState<string>('MOJANG')
   const [mcName, setMcName] = useState('')
@@ -56,6 +93,20 @@ export function WhitelistPage() {
   const [msg, setMsg] = useState('')
 
   useEffect(() => { run(() => getMyWhitelistApplications()) }, [run])
+
+  // 管理员视图：待审（三个在审状态）与已通过两段，各自走一次真接口。
+  useEffect(() => {
+    if (!user || (user.role !== 'OWNER' && user.role !== 'ADMIN' && user.role !== 'HELPER')) return
+    runPending(async () => {
+      const pages = await Promise.all(
+        ['PENDING_REVIEW', 'UNDER_REVIEW', 'SUPPLEMENT_SUBMITTED'].map(
+          (status) => getAdminWhitelistApplications({ status, pageSize: 20 }),
+        ),
+      )
+      return { ...(pages[0] as WhitelistApplicationPage), items: pages.flatMap((p) => p?.items ?? []) }
+    })
+    runApproved(() => getAdminWhitelistApplications({ status: 'APPROVED', pageSize: 20 }))
+  }, [user, runPending, runApproved])
 
   const isSurvival = serverType === 'SURVIVAL'
   // 生电服必须填游戏昵称；整合包可以不填
@@ -84,7 +135,6 @@ export function WhitelistPage() {
   }
 
   const hint = useMemo(() => SERVER_TYPES.find((t) => t.value === serverType)?.hint ?? '', [serverType])
-  const { user } = useAuthStore()
 
   // 服主 / 超管 / 管理员都不该看到「新建申请」：
   // OWNER 是花蝉本人，ADMIN 是服主直接指派的超管（免审核），
@@ -102,10 +152,33 @@ export function WhitelistPage() {
       </div>
 
       {isStaff ? (
-        <p className="panel-ink mb-6 px-4 py-3 text-xs text-text-secondary">
-          管理员账号不需要申请白名单 —— 后台录入的账号本来就是放行的。
-          给玩家录入白名单请走「后台 → 白名单录入」。
-        </p>
+        <>
+          <p className="panel-ink mb-6 px-4 py-3 text-xs text-text-secondary">
+            管理员账号本身就在白名单里，不需要申请。给玩家录入白名单请走「后台 → 白名单录入」。
+          </p>
+
+          <section className="mb-6">
+            <h2 className="mb-2 font-display text-sm text-ochre">
+              待审核的申请{pendingApps?.items?.length ? `（${pendingApps.items.length}）` : ''}
+            </h2>
+            {pendingLoading && <LoadingState />}
+            {!pendingLoading && !pendingApps?.items?.length && <EmptyState text="没有待审核的申请" />}
+            {pendingApps?.items?.map((a) => (
+              <AdminApplicationRow key={a.applicationId} application={a} />
+            ))}
+          </section>
+
+          <section>
+            <h2 className="mb-2 font-display text-sm text-ochre">
+              已通过的申请{approvedApps?.items?.length ? `（${approvedApps.items.length}）` : ''}
+            </h2>
+            {approvedLoading && <LoadingState />}
+            {!approvedLoading && !approvedApps?.items?.length && <EmptyState text="还没有通过的申请" />}
+            {approvedApps?.items?.map((a) => (
+              <AdminApplicationRow key={a.applicationId} application={a} showReviewer />
+            ))}
+          </section>
+        </>
       ) : (
       <div className="panel-ink p-4 mb-6 space-y-4">
         <h2 className="font-display text-sm text-ochre">新建申请</h2>
@@ -175,9 +248,9 @@ export function WhitelistPage() {
       </div>
       )}
 
-      {listLoading && <LoadingState />}
-      {!listLoading && !applications?.items?.length && <EmptyState text="暂无申请记录" />}
-      {applications?.items?.map((a: WhitelistApplicationView) => (
+      {!isStaff && listLoading && <LoadingState />}
+      {!isStaff && !listLoading && !applications?.items?.length && <EmptyState text="暂无申请记录" />}
+      {!isStaff && applications?.items?.map((a: WhitelistApplicationView) => (
         <div key={a.applicationId} className="panel-ink p-3 mb-2 flex items-center justify-between">
           <div>
             <p className="text-sm text-text-primary">申请 #{a.applicationId?.slice(0, 8)}</p>

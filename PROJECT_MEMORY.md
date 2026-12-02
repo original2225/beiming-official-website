@@ -1167,3 +1167,46 @@ UPDATE admin_module_indexes
 1. 账号 ID（`丙午-0001` 形态）—— 要改 auth 的建号与历史回填，单独一轮做，需先核实干支与农历边界。
 2. 考核页双视图（自己记录 + 待批阅试卷）、白名单「待审 + 已通过」两段、游玩记录只留接口 —— 均未开始。
 3. 顶栏圆形头像只显示首字母，不读 `avatarUrl`（本轮未动，属账户菜单范围）。
+
+## 2026-12-02｜个人中心 A 轮：账号 ID、考核双视图、白名单两段
+
+### 主题
+
+花蝉六条需求的第 3–6 条，按他点的「A 方案」做：只补视图与展示 ID，不碰农历边界，不做重复的工作台。
+
+### 已完成
+
+- **账号展示 ID**：新增迁移 `V25__add_public_id_to_auth_users.sql`，`auth_users.public_id`
+  按 `created_at` 回填、按注册公历年分组，干支用甲子公式（`(年-4) mod 10/12`）推，并在列上建唯一索引。
+  `AuthStore` 新增 `nextPublicId()` / `ganzhiYear()`，seed 与注册两条建号路径都分配；`userSummary` 增加 `publicId`；
+  读写 SQL（insert / upsert / loadUsers）同步补列，避免重启后丢失。
+- **考核页**（`/me/exams`）：所有人看「注册记录」（账号 ID、注册时间、身份）+「我的考核记录」；
+  阅卷人（OWNER/ADMIN/HELPER）多一段「待批阅的新人试卷」，走 `/exams/admin/sessions` 按
+  `PENDING_MANUAL_REVIEW`、`SUPPLEMENT_SUBMITTED` 两个状态拉取并合并。
+- **白名单页**（`/me/whitelist`）：管理员视图改成两段——「待审核的申请」（PENDING_REVIEW / UNDER_REVIEW /
+  SUPPLEMENT_SUBMITTED）与「已通过的申请」，后者带审批人与审批时间（`reviewerDisplayNameSnapshot`、
+  `approvedAt ?? reviewedAt`）。
+- **游玩记录**：维持真接口，空状态文案改成「生存服的游玩时长由游戏内 fzsd 数据包上报，官网只负责接收与展示」。
+- 前端 `CurrentUser` / 类型补 `publicId`、`createdAt`，账号卡显示 `publicId`（回落 `userId`），复制也复制它。
+
+### 测试
+
+- 后端新增 `AuthPublicIdContractTest`（4 条，Testcontainers PG）：干支公式、同年序号递增、
+  迁移回填无 NULL/无重号、`/me` 返回的 `publicId` 与库里一致。
+- 前端新增 `ExamPage.test.tsx`（3 条：普通用户不调阅卷人接口、阅卷人看到待批阅段、注册记录显示对外 ID）
+  与 `WhitelistPage.test.tsx`（2 条：普通用户只见表单、管理员两段且带审批人）。
+- 全量：后端 750/750、前端 95/95，`npm run build` 通过。
+
+### 真容器验收
+
+- 迁移实跑：`auth_users` 14 行全部回填（`丙午-0001` … `丙午-0014`），`public_id` 无空、无重号。
+- 浏览器 `/me/profile`：账号 ID 显示 `丙午-0014`，复制按钮复制的是它。
+- 浏览器 `/me/exams`：注册记录（`丙午-0014`、注册时间、身份 ADMIN）、我的考核记录、待批阅段都在。
+- 浏览器 `/me/whitelist`：待审段「没有待审核的申请」，已通过段 3 条，每条带审批人 admin 与时间。
+
+### 已知遗留（B 轮）
+
+1. 序号与干支仍按**公历年**分组，春节前后的账号归属会偏一年；B 轮按农历春节边界重算。
+2. `nextPublicId()` 是内存 max+1，并发注册靠 `public_id` 唯一索引兜底（会 500，不会重号）；
+   B 轮改成按年计数序列 + 冲突重试。
+3. B 轮补一个可重跑的回填脚本（按农历年重算存量编号）。

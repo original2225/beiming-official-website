@@ -28,6 +28,9 @@ interface BackendMinecraftBinding {
 
 interface BackendUserSummary {
   id: string
+  /** 后端 2026-12-02 起返回；老响应没有这一列时前端回落到 userId。 */
+  publicId?: string | null
+  createdAt?: string
   username: string
   roles?: string[]
   permissions?: string[]
@@ -55,6 +58,8 @@ function mapBackendUser(user: BackendUserSummary): CurrentUser {
 
   return {
     userId: user.id,
+    publicId: user.publicId ?? null,
+    createdAt: user.createdAt,
     username: user.username,
     role,
     permissions: (user.permissions ?? []) as OpsCapability[],
@@ -238,6 +243,12 @@ export const submitWhitelist = (applicationId: string) => post<unknown>(ep.white
 export const supplementWhitelist = (applicationId: string, body: unknown) => patch<unknown>(ep.whitelist.meSupplement(applicationId), body)
 export const withdrawWhitelist = (applicationId: string) => patch<unknown>(ep.whitelist.meWithdraw(applicationId))
 export const getWhitelistResult = (applicationId: string) => get<unknown>(ep.whitelist.meResult(applicationId))
+/** 阅卷人视图：需要我批阅的会话（按状态过滤）。 */
+export const getAdminExamSessions = (params?: Record<string, string | number | undefined>) =>
+  get<ExamSessionPage>(ep.exam.adminSessions(), { params })
+/** 管理员视图：全体白名单申请（按状态过滤，用于「待审」「已通过」两段）。 */
+export const getAdminWhitelistApplications = (params?: Record<string, string | number | undefined>) =>
+  get<WhitelistApplicationPage>(ep.whitelist.adminApplications(), { params })
 
 // ── attendance ──
 export const getLeaderboard = () => get<unknown>(ep.attendance.leaderboard())

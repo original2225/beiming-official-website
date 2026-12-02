@@ -258,6 +258,8 @@ export function ProfilePage() {
   const avatarUrl = data?.avatarUrl ?? null
   const displayName = data?.displayName || user?.username || '未命名'
   const roleLabel = user?.role ? (ROLE_LABEL[user.role] ?? user.role) : '成员'
+  /** 对外展示 ID（丙午-0001）；老账号没有 publicId 时回落到内部 usr_ 主键。 */
+  const accountId = user?.publicId || user?.userId || ''
   const summary = plays?.summary
   /** 按天分组：同一天的多场会话收在一个日子里，读起来像时间轴。 */
   const dayGroups = useMemo(() => {
@@ -475,7 +477,7 @@ export function ProfilePage() {
               <p className="text-xs leading-relaxed text-text-secondary">
                 还没有游玩记录。
                 <br />
-                游戏服接上统计插件后，每次上线、下线都会自动记在这里。
+                生存服的游玩时长由游戏内 fzsd 数据包上报，官网只负责接收与展示。
               </p>
             </div>
           )}
@@ -536,14 +538,14 @@ export function ProfilePage() {
               <InfoRow label="账号 ID">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span
-                    className="truncate font-mono text-[10px] text-text-secondary"
+                    className="truncate font-mono text-xs text-text-primary"
                     title={user?.userId ?? ''}
-                  >{user?.userId ?? '—'}</span>
-                  {!!user?.userId && (
+                  >{accountId || '—'}</span>
+                  {!!accountId && (
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(user.userId)
+                        void navigator.clipboard?.writeText(accountId)
                         setMsg('账号 ID 已复制')
                       }}
                       className="shrink-0 rounded-full border border-ink/15 px-1.5 py-0.5 text-[9px]

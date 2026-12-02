@@ -7,6 +7,10 @@ export interface ExamSessionView {
   direction?: string
   status?: Status
   createdAt: string
+  /** 阅卷人视图才有：考生昵称快照 */
+  displayNameSnapshot?: string
+  result?: string
+  submittedAt?: string
 }
 
 export interface AttendanceAccountView {
@@ -45,6 +49,14 @@ export interface WhitelistApplicationView {
   applicationId: string
   status?: Status
   createdAt: string
+  /** 管理员视图才有的字段：申请人与审批人快照、审批时间 */
+  displayNameSnapshot?: string
+  minecraftBindingSnapshot?: { minecraftId?: string } | null
+  reviewerUserId?: string | null
+  reviewerDisplayNameSnapshot?: string | null
+  submittedAt?: string | null
+  reviewedAt?: string | null
+  approvedAt?: string | null
 }
 
 export interface AdminTodoView {
