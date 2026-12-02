@@ -347,6 +347,17 @@
   .bm-nav-drop > div {
     min-width: 0;
   }
+  /* 账户下拉同理（2026-12-02 花蝉报「面板该浮在最上方」）：
+     .bm-nav-inner 的 overflow-x:auto 会把 overflow-y 也变成 auto，
+     面板虽写着 z-50 却整块被裁掉，鼠标点下去命中的是页面内容。
+     抬高 z-index 没用（实测 nav 200 / 面板 9999 都无效），必须逃出裁剪容器。 */
+  .bm-account-panel {
+    position: fixed !important;
+    top: 72px !important;
+    left: auto !important;
+    right: 12px !important;
+    width: min(19rem, calc(100vw - 24px)) !important;
+  }
 }
 /* 导航项整块靠右，和左侧「北冥」拉开距离。
    原先只有 flex:1 而没有对齐方式，块被撑满后内容从左端开始排，

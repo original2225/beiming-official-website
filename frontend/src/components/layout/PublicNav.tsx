@@ -341,7 +341,7 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                   {menuOpen && (
                     <div
                       role="menu"
-                      className="absolute right-0 top-full mt-2 w-[19rem] rounded-xl z-50 overflow-hidden
+                      className="bm-account-panel absolute right-0 top-full mt-2 w-[19rem] rounded-xl z-50 overflow-hidden
                         panel-ink shadow-2xl border border-ink/15"
                     >
                       <div className="flex items-center gap-3 px-4 py-3.5 border-b border-ink/10">
