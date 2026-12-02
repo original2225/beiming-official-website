@@ -13,6 +13,11 @@
   --color-ink-700: #3D3D3D;
   --color-ink-600: #4A4A4A;
   --color-ink-wash: #8A8A8A;
+  /* 通用 ink：`border-ink/10`、`bg-ink/5` 这类写法靠它生成工具类。
+     Tailwind v4 只为 @theme 里声明过的令牌生成类，缺了它这些类会被整体丢弃，
+     border 宽度还在、颜色回落 currentColor —— 纸色主题下就是一道近黑硬边。
+     深色主题的 ink 取纸白：在墨底上勾淡边要浅色；纸色主题在 .paper-light 里改回墨黑。 */
+  --color-ink: #F7F5F0;
 
   /* 宣纸 */
   --color-rice-50: #F7F5F0;
@@ -242,6 +247,10 @@
   --color-surface-dark: #E0D8C8;     /* 页面底色（比纸面略深一档） */
   --color-surface-glass: #F7F5F0B8;
   --color-surface-elevated: #FFFFFF; /* 浮起卡片，纯白 */
+
+  /* 纸面上的「墨」：边框、分隔线的基色。@theme 里给的是纸白（供深色主题），
+     这里换回墨黑，`border-ink/10` 才是一道真正的淡墨线（2026-12-03 修）。 */
+  --color-ink: #1A1A1A;
 
   /* 文字 */
   --color-text-primary: #1A1A1A;
