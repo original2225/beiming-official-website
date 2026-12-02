@@ -1750,3 +1750,13 @@
     }
   }
 }
+
+/* 键盘可见性（2026-12-03）：项目里各处写了 `focus:outline-none`，鼠标点击时干净，
+   但纯键盘用户会完全看不到焦点在哪。`:focus-visible` 只在键盘/读屏聚焦时生效，
+   不影响鼠标点击，正好补上这一层。 */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-ochre, #B08948);
+    outline-offset: 2px;
+  }
+}
