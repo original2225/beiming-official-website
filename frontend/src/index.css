@@ -306,10 +306,16 @@
 }
 
 /* 墨迹层是 z-0 的定位元素，会盖住**非定位**的 static 元素（顶栏就是）。
-   所以顶栏必须自己也定位并给 z-index，否则纸纹和水墨会糊在导航文字上面。 */
-.paper-light nav {
-  position: relative;
-  z-index: 10;
+   所以顶栏必须自己也定位并给 z-index，否则纸纹和水墨会糊在导航文字上面。
+
+   ⚠ 这里是 `position: sticky` 不是 `relative`（2026-12-02 改）：
+   登录后整片公开区都是 .paper-light，这条规则优先级压过 Tailwind 的 `.sticky`，
+   写成 relative 就把顶栏变回文档流、滚动时整条滚走（花蝉报的「顶部栏跟着动」就是这个）。
+   sticky 同时满足「定位 + z-index」和「滚到顶就黏住」两个要求。 */
+.paper-light nav.bm-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
 }
 
 /* 顶栏横向排版：11 项在 768–900px 会被挤成一字一行，这里默认允许滑动而不是折行。

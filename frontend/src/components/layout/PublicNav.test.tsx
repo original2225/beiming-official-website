@@ -180,3 +180,35 @@ describe('账户区', () => {
     expect(menu.textContent).toContain('切换账号')
   })
 })
+
+/**
+ * 顶栏定位（2026-12-02 花蝉：登录态滚动时顶栏跟着滚走，要和未登录首页一致）。
+ *
+ * jsdom 不做布局，验不到「滚动后 top 是不是 0」，所以断言的是决定定位的类名：
+ * sticky 变体必须是 sticky + top-0，且不能再带 relative（position 只能有一个来源）。
+ */
+describe('PublicNav 定位口径', () => {
+  it('sticky 变体会把顶栏钉在顶部', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <PublicNav sticky />
+      </MemoryRouter>,
+    )
+    const nav = container.querySelector('nav.bm-nav')!
+    expect(nav.className).toContain('sticky')
+    expect(nav.className).toContain('top-0')
+    expect(nav.className).not.toContain('relative')
+    expect(nav.className).not.toContain('fixed')
+  })
+
+  it('默认变体保持文档流里的 relative，不受 sticky 影响', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <PublicNav />
+      </MemoryRouter>,
+    )
+    const nav = container.querySelector('nav.bm-nav')!
+    expect(nav.className).toContain('relative')
+    expect(nav.className).not.toContain('sticky')
+  })
+})

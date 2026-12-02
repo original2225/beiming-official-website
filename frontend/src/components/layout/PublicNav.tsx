@@ -70,7 +70,15 @@ const ROLE_LABEL: Record<string, string> = {
  * 唯一出口是点自己的名字。给首页一个「完整路由 + 悬浮」的顶栏，
  * 就不必为了导航把自己塞进 AppShell（那会把 hero 的整屏打散）。
  */
-export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay' } = {}) {
+export function PublicNav({ variant = 'solid', sticky = false }: {
+  variant?: 'solid' | 'overlay'
+  /**
+   * 登录后的页面上「跟着滚」的顶栏（2026-12-02 花蝉：登录态滚动时顶栏滚走了，
+   * 未登录首页是固定的，两边不一致）。用 sticky 而不是 fixed：顶栏仍在文档流里，
+   * 内容自然让位、不用给 <main> 补 padding，滚到顶就黏住。
+   */
+  sticky?: boolean
+} = {}) {
   const location = useLocation()
   const navigate = useNavigate()
   const { isAuthenticated, user, clearAuth } = useAuthStore()
@@ -180,8 +188,13 @@ export function PublicNav({ variant = 'solid' }: { variant?: 'solid' | 'overlay'
           // 呆在根层叠的 auto 档 —— 正文 <main> 在 DOM 里排在后面，就把面板整片盖住了。
           // 真实鼠标点「资源 → 资源下载」时命中的是 main，导航根本不触发，表现为「按钮点不了」
           // （2026-12-02 实测 elementFromPoint 返回 MAIN）。overlay 变体自带 fixed z-50 才没这问题。
-          'bm-nav bg-ink-900/75 backdrop-blur-xl border-b border-ink/10 relative z-40',
-          variant === 'overlay' && 'fixed top-0 left-0 right-0 z-50 bm-nav-overlay',
+          'bm-nav bg-ink-900/75 backdrop-blur-xl border-b border-ink/10',
+          // position 只能有一个来源：三个变体互斥，别叠着写（同属性后写的类不一定赢）
+          variant === 'overlay'
+            ? 'fixed top-0 left-0 right-0 z-50 bm-nav-overlay'
+            : sticky
+              ? 'sticky top-0 z-40'
+              : 'relative z-40',
         )}
       >
         {/* h-14 + overflow-x-auto：11 个导航项在 768–900px 视口下会被挤到「一个字一行」，
