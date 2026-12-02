@@ -483,49 +483,62 @@ export function ProfilePage() {
           )}
 
           {!!dayGroups.length && (
-            <div className="mt-2">
+            <div className="mt-4 space-y-5">
               {dayGroups.map(([day, sessions]) => {
                 const totalSeconds = sessions.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
                 return (
                   <div key={day}>
-                    <div className="flex items-center gap-3 pt-3">
-                      <span className="text-[11px] text-text-muted">{day}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[11px] font-medium tracking-wider text-text-secondary">
+                        {day}
+                      </span>
                       <span className="h-px flex-1 bg-ink/10" />
                       {totalSeconds > 0 && (
-                        <span className="text-[10px] text-ochre">{fmtDuration(totalSeconds)}</span>
+                        <span className="font-display text-xs tabular-nums text-ochre">
+                          {fmtDuration(totalSeconds)}
+                        </span>
                       )}
                     </div>
-                    {sessions.map((session) => {
-                      const online = !session.leftAt
-                      return (
-                        <div
-                          key={session.sessionId}
-                          className="grid grid-cols-[1fr_auto] items-center gap-x-3 rounded-md px-1 py-2 sm:grid-cols-[1fr_auto_auto]"
-                        >
-                          <span className="flex min-w-0 items-center gap-2 text-sm text-text-primary">
-                            <span className="truncate">{session.serverName}</span>
-                            {online && (
-                              <span className="shrink-0 rounded-full bg-jade/15 px-1.5 py-0.5 text-[9px] text-jade">
-                                在线中
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-right font-display text-[11px] tabular-nums text-text-muted sm:text-left">
-                            {fmtClock(session.joinedAt)} — {online ? '现在' : fmtClock(session.leftAt!)}
-                          </span>
-                          <span
-                            className={`col-span-2 text-right font-display text-xs sm:col-span-1 ${online ? 'text-jade' : 'text-text-secondary'}`}
+                    <div className="mt-2 space-y-1.5">
+                      {sessions.map((session) => {
+                        const online = !session.leftAt
+                        return (
+                          // 一场一行：左侧状态点、中间服务器与时间段、右侧时长。
+                          // 不用边框（纸上画线太硬），靠极浅底色区分；在线那场淡绿底。
+                          // 状态点用 mt 对齐首行文字，而不是整行垂直居中 —— 两行文字时点会显得下沉。
+                          <div
+                            key={session.sessionId}
+                            className={`flex items-start gap-3 rounded-lg px-3.5 py-3 transition-colors ${
+                              online ? 'bg-jade/[0.08]' : 'bg-ink/[0.035] hover:bg-ink/[0.06]'
+                            }`}
                           >
-                            {online ? '进行中' : fmtDuration(session.durationSeconds)}
-                          </span>
-                        </div>
-                      )
-                    })}
+                            <span
+                              className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${online ? 'bg-jade' : 'bg-text-muted/40'}`}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm text-text-primary">{session.serverName}</p>
+                              <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+                                {fmtClock(session.joinedAt)} — {online ? '现在' : fmtClock(session.leftAt!)}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 self-center font-display text-sm tabular-nums ${
+                                online ? 'text-jade' : 'text-text-secondary'
+                              }`}
+                            >
+                              {online ? '进行中' : fmtDuration(session.durationSeconds)}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 )
               })}
             </div>
           )}
+
         </section>
 
         {/* 四、账号信息 */}
