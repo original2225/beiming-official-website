@@ -32,6 +32,7 @@ export const ROUTES = {
   ONBOARDING: '/me/onboarding',
   MY_EXAMS: '/me/exams',
   MY_WHITELIST: '/me/whitelist',
+  MY_INVITATIONS: '/me/invitations',
   MY_ATTENDANCE: '/me/attendance',
 
   // 社区

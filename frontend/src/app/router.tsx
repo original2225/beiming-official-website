@@ -37,6 +37,7 @@ import { SecurityPage } from '../pages/account/SecurityPage'
 import { OnboardingPage } from '../pages/account/OnboardingPage'
 import { ExamPage } from '../pages/account/ExamPage'
 import { WhitelistPage } from '../pages/account/WhitelistPage'
+import { InvitationsPage } from '../pages/account/InvitationsPage'
 import { AttendancePage } from '../pages/account/AttendancePage'
 
 // 社区
@@ -175,6 +176,7 @@ export function AppRouter() {
       {shell(ROUTES.ONBOARDING, <ProtectedRoute><OnboardingPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.MY_INVITATIONS, <ProtectedRoute><InvitationsPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}
 
       {/* 后台 */}

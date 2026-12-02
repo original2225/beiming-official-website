@@ -1,0 +1,138 @@
+/**
+ * 我的邀请码页：列表渲染、分角色空态、展开使用记录。
+ * 数据层整模块 mock，只验页面行为，不打真接口。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import type {
+  InvitationPage,
+  InvitationUsageRecordPage,
+  InvitationView,
+} from '../../types/view-models'
+
+const activeInvitation: InvitationView = {
+  id: 'inv-active',
+  code: 'BM-7K2Q-9XPD',
+  codePrefix: 'BM-7K2Q',
+  type: 'PLAYER',
+  status: 'ACTIVE',
+  maxUses: 10,
+  usedCount: 3,
+  remainingUses: 7,
+  createdAt: '2026-11-20T08:00:00Z',
+  expiresAt: null,
+}
+
+/** 老码：没有明文，只有前缀，且额度已用尽。 */
+const legacyInvitation: InvitationView = {
+  id: 'inv-old',
+  code: null,
+  codePrefix: 'BM-OLD-PREFIX',
+  type: 'PLAYER',
+  status: 'EXHAUSTED',
+  maxUses: 5,
+  usedCount: 5,
+  remainingUses: 0,
+  createdAt: '2026-10-01T08:00:00Z',
+  expiresAt: '2026-12-31T00:00:00Z',
+}
+
+const filledPage: InvitationPage = {
+  items: [activeInvitation, legacyInvitation],
+  page: 1,
+  pageSize: 20,
+  total: 2,
+}
+
+const emptyPage: InvitationPage = { items: [], page: 1, pageSize: 20, total: 0 }
+
+const emptyRecords: InvitationUsageRecordPage = { items: [], page: 1, pageSize: 10, total: 0 }
+
+const getMyInvitations = vi.fn(
+  async (_page?: number, _pageSize?: number): Promise<InvitationPage> => filledPage,
+)
+const getMyInvitationUsageRecords = vi.fn(
+  async (_invitationId: string, _page?: number, _pageSize?: number): Promise<InvitationUsageRecordPage> => emptyRecords,
+)
+
+vi.mock('../../api/modules/account', () => ({
+  getMyInvitations: (page?: number, pageSize?: number) => getMyInvitations(page, pageSize),
+  getMyInvitationUsageRecords: (invitationId: string, page?: number, pageSize?: number) =>
+    getMyInvitationUsageRecords(invitationId, page, pageSize),
+}))
+
+let currentUser: { role: string } | null = { role: 'ADMIN' }
+vi.mock('../../store/authStore', () => ({
+  useAuthStore: () => ({ user: currentUser }),
+}))
+
+import { InvitationsPage } from './InvitationsPage'
+
+describe('InvitationsPage', () => {
+  beforeEach(() => {
+    cleanup()
+    getMyInvitations.mockClear()
+    getMyInvitationUsageRecords.mockClear()
+    currentUser = { role: 'ADMIN' }
+  })
+
+  it('列表渲染明文码、无明文码的前缀、四种状态与额度', async () => {
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('BM-7K2Q-9XPD')).toBeTruthy()
+    expect(screen.getByText('BM-OLD-PREFIX')).toBeTruthy()
+    expect(screen.getByText('完整码不可见')).toBeTruthy()
+    expect(screen.getByText('可用')).toBeTruthy()
+    expect(screen.getByText('已用尽')).toBeTruthy()
+    expect(screen.getByText('已用 3 / 10')).toBeTruthy()
+    // expiresAt 为空的码必须写「长期有效」，不能显示空白或占位符。
+    expect(screen.getByText('长期有效')).toBeTruthy()
+    expect(getMyInvitations).toHaveBeenCalledWith(1, 20)
+  })
+
+  it('空列表按角色给不同文案', async () => {
+    currentUser = { role: 'USER' }
+    getMyInvitations.mockResolvedValueOnce(emptyPage)
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('邀请码由管理员发放，你还没有可用的码。')).toBeTruthy()
+    expect(screen.queryByText('还没有发放过邀请码')).toBeNull()
+
+    cleanup()
+    currentUser = { role: 'OWNER' }
+    getMyInvitations.mockResolvedValueOnce(emptyPage)
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('还没有发放过邀请码')).toBeTruthy()
+    expect(screen.queryByText('邀请码由管理员发放，你还没有可用的码。')).toBeNull()
+  })
+
+  it('点开某张码后调用 usage-records 并显示注册者', async () => {
+    currentUser = { role: 'ADMIN' }
+    getMyInvitations.mockResolvedValueOnce({ ...filledPage, items: [activeInvitation], total: 1 })
+    getMyInvitationUsageRecords.mockResolvedValueOnce({
+      items: [{ publicId: 'u_pub_001', registeredAt: '2026-11-21T10:00:00Z', status: 'ACTIVE' }],
+      page: 1,
+      pageSize: 10,
+      total: 1,
+    })
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /使用记录/ }))
+
+    await waitFor(() =>
+      expect(getMyInvitationUsageRecords).toHaveBeenCalledWith('inv-active', 1, 10),
+    )
+    expect(await screen.findByText('u_pub_001')).toBeTruthy()
+  })
+
+  it('没有使用记录时写「还没有人使用这个码」', async () => {
+    getMyInvitations.mockResolvedValueOnce({ ...filledPage, items: [activeInvitation], total: 1 })
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /使用记录/ }))
+
+    expect(await screen.findByText('还没有人使用这个码')).toBeTruthy()
+  })
+})

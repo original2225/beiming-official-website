@@ -13,6 +13,8 @@ import type {
   AttendanceAccountView,
   ExamSessionDetailView,
   ExamSessionPage,
+  InvitationPage,
+  InvitationUsageRecordPage,
   NextActionView,
   OnboardingProgressView,
   ProfileView,
@@ -278,6 +280,21 @@ export const rejectWhitelistApplication = (applicationId: string, body: unknown)
   patch<WhitelistApplicationView>(ep.whitelist.adminReject(applicationId), body)
 export const requestWhitelistSupplement = (applicationId: string, body: unknown) =>
   patch<WhitelistApplicationView>(ep.whitelist.adminRequestSupplement(applicationId), body)
+
+// ── invitation（用户侧，只读） ──
+/**
+ * 我发出的邀请码。普通 USER 调用恒为空 —— 发码仍只允许 ADMIN / OWNER，
+ * 页面必须把这件事写清楚，不能让玩家以为这里能发码。
+ */
+export const getMyInvitations = (page = 1, pageSize = 20) =>
+  get<InvitationPage>(ep.auth.meInvitations(), { params: { page, pageSize } })
+
+/**
+ * 某张码的使用记录。别人的码与不存在的码后端一律回 404/43101（防枚举），
+ * 页面只对列表里自己的码调用，不做 id 猜测。
+ */
+export const getMyInvitationUsageRecords = (invitationId: string, page = 1, pageSize = 10) =>
+  get<InvitationUsageRecordPage>(ep.auth.meInvitationUsageRecords(invitationId), { params: { page, pageSize } })
 
 // ── attendance ──
 export const getLeaderboard = () => get<unknown>(ep.attendance.leaderboard())

@@ -20,6 +20,9 @@ export const auth = {
   minecraftBinding: () => `${V1}/auth/me/minecraft-binding`,
   meContacts: () => `${V1}/auth/me/contacts`,
   meProfile: () => `${V1}/auth/me/profile`,
+  /** 用户侧邀请码列表：只返回本人发出的码，普通 USER 恒为空。 */
+  meInvitations: () => `${V1}/auth/me/invitations`,
+  meInvitationUsageRecords: (invitationId: string) => `${V1}/auth/me/invitations/${invitationId}/usage-records`,
   adminUsers: () => `${V1}/auth/admin/users`,
   adminUser: (userId: string) => `${V1}/auth/admin/users/${userId}`,
   adminUserRoles: (userId: string) => `${V1}/auth/admin/users/${userId}/roles`,

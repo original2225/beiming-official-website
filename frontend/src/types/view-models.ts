@@ -440,3 +440,43 @@ export type WhitelistApplicationPage = PageResult<WhitelistApplicationView>
 export type AdminTodoPage = PageResult<AdminTodoView>
 export type AdminContentPage = PageResult<AdminContentView>
 export type AdminUserPage = PageResult<AdminUserView>
+
+/**
+ * 邀请码状态。后端只有这四种，没有 USED：
+ * 用尽（EXHAUSTED）、过期（EXPIRED）、被停用（DISABLED）各自独立。
+ */
+export type InvitationStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED' | 'EXHAUSTED'
+
+/** 一张邀请码的使用记录。publicId 是注册者对外 ID，不含用户名或邮箱。 */
+export interface InvitationUsageView {
+  publicId: string
+  registeredAt: string
+  /** 注册者当前状态（后端透传，可能为空）。 */
+  status?: string | null
+}
+
+/**
+ * 用户侧邀请码（`GET /auth/me/invitations`）。
+ *
+ * `code` 是明文，但**早期发放的码可能为 null**，此时只有 codePrefix；
+ * 界面不能把前缀拼成完整码，也不能用「已隐藏」冒充可复制。
+ */
+export interface InvitationView {
+  id: string
+  code: string | null
+  codePrefix: string
+  type: string
+  status: InvitationStatus
+  maxUses: number
+  usedCount: number
+  /** 后端算好的剩余次数；缺失时前端按 maxUses - usedCount 兜底。 */
+  remainingUses?: number
+  createdAt: string
+  expiresAt: string | null
+  disabledAt?: string | null
+  /** 列表接口附带的最近使用记录；展开时仍以 usage-records 接口为准。 */
+  usedBy?: InvitationUsageView[]
+}
+
+export type InvitationPage = PageResult<InvitationView>
+export type InvitationUsageRecordPage = PageResult<InvitationUsageView>
