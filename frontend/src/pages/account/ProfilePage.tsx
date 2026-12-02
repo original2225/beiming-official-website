@@ -89,6 +89,8 @@ export function ProfilePage() {
   const { data: plays, loading: playsLoading, run: runPlays } = useRequest<PlaySessionsView>()
 
   const fileRef = useRef<HTMLInputElement>(null)
+  /** 头像格式提示：只在打开选择器那一刻出现，选完/取消后收起。 */
+  const [avatarHint, setAvatarHint] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [email, setEmail] = useState('')
@@ -123,8 +125,17 @@ export function ProfilePage() {
     setUser(await getMe())
   }
 
+  /**
+   * 打开头像选择器。点开这一下才显示格式要求：选择器本身用 accept 过滤类型，
+   * 页面上的提示只是补一句大小上限（服务端仍按魔术字节和 2 MB 复核）。
+   */
+  const openAvatarPicker = () => {
+    setAvatarHint(true)
+    fileRef.current?.click()
+  }
+
   const handleFile = async (file?: File) => {
-    if (!file) return
+    if (!file) { setAvatarHint(false); return }
     if (file.size > MAX_AVATAR_BYTES) {
       setMsg('头像不能超过 2 MB')
       if (fileRef.current) fileRef.current.value = ''
@@ -147,6 +158,7 @@ export function ProfilePage() {
       fail(e, '上传失败')
     } finally {
       setBusy(false)
+      setAvatarHint(false)
       if (fileRef.current) fileRef.current.value = ''
     }
   }
@@ -263,7 +275,7 @@ export function ProfilePage() {
     <PageLayout variant="account">
       <div className="mb-5">
         <h1 className="font-display text-xl text-text-primary">个人档案</h1>
-        <p className="mt-1 text-xs text-text-secondary">别人看到的你，和只有你能改的设置</p>
+        <p className="mt-1 text-xs text-text-secondary">这是其他玩家在成员名录和社区里看到的你。</p>
       </div>
 
       {loading && <LoadingState />}
@@ -272,26 +284,41 @@ export function ProfilePage() {
       <section className="panel-ink p-5">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <div className="flex flex-col items-center gap-2 sm:items-start">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt="我的头像"
-                className="h-20 w-20 rounded-full border border-ink/15 object-cover"
-              />
-            ) : (
-              <div className="grid h-20 w-20 place-items-center rounded-full border border-dashed border-ink/25 text-[11px] text-text-muted">
-                暂无头像
-              </div>
-            )}
+            {/* 整张头像就是热区：点图和点按钮走同一条路（2026-12-02 花蝉定）。 */}
             <button
               type="button"
               disabled={busy}
-              onClick={() => fileRef.current?.click()}
+              onClick={openAvatarPicker}
+              aria-label={avatarUrl ? '更换头像' : '上传头像'}
+              title={avatarUrl ? '更换头像' : '上传头像'}
+              className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre/50 disabled:opacity-60"
+            >
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt="我的头像"
+                  className="h-20 w-20 rounded-full border border-ink/15 object-cover"
+                />
+              ) : (
+                <span className="grid h-20 w-20 place-items-center rounded-full border border-dashed border-ink/25 text-[11px] text-text-muted">
+                  点击上传
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={openAvatarPicker}
               className="text-[11px] text-ochre underline-offset-4 hover:underline disabled:opacity-50"
             >
               {avatarUrl ? '更换头像' : '上传头像'}
             </button>
-            <span className="text-[10px] text-text-muted">PNG / JPG / GIF / WebP，≤ 2 MB</span>
+            {/* 格式说明只在打开选择器那一刻出现，不在页面上常驻（他嫌丑）。 */}
+            {avatarHint && (
+              <span className="text-[10px] text-text-muted">
+                支持 PNG、JPG、GIF、WebP，单个不超过 2 MB
+              </span>
+            )}
           </div>
 
           <div className="min-w-0 flex-1">
@@ -543,7 +570,7 @@ export function ProfilePage() {
               {data?.groupName && <InfoRow label="成员组">{data.groupName}</InfoRow>}
             </dl>
             <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
-              认领在「账号安全」页。认领不是验证——服务端只认你填的名字。
+              Minecraft 账号在「账号安全」页登记。官网只记录你填写的名字，不做游戏内验证。
             </p>
           </section>
         </div>
@@ -553,7 +580,7 @@ export function ProfilePage() {
       <section className="panel-ink mt-4 p-5">
         <CardTitle>联系方式</CardTitle>
         <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
-          用于登录、找回账号和接收通知。填 QQ 邮箱，收到验证码并验证后生效。
+          用于登录、找回账号和接收通知。填写 QQ 邮箱后获取验证码，验证通过即生效。
         </p>
 
         <div className="mt-4 grid gap-3">

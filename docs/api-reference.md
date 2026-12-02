@@ -230,6 +230,13 @@ PostgreSQL 是 `profile` 正式持久化验收依据。成功写接口必须经 
 - **读取必须免鉴权**：`GET /api/v1/profile/avatars/{fileName}` 返回图片字节，`Content-Type` 按扩展名给出，`Cache-Control: public, max-age=31536000, immutable`（文件名带时间戳，内容不可变）。理由是 `<img src>` 不经过 fetch/XHR，**带不上 `Authorization` 头**——本仓现有鉴权不支持 `access_token` 查询参数，若给头像读取加鉴权，页面上所有头像都会图裂。
 - 文件名必须做**白名单校验**（只允许 `[A-Za-z0-9._-]`，且必须以 `av-` 开头），防止路径穿越。
 
+**前端交互口径（2026-12-02 定）**
+
+- **头像图片本身就是点击热区**：点图与点「换头像 / 上传头像」打开同一个文件选择器。只给按钮绑点击、图不可点，是这页之前的手感问题。
+- **类型与大小不常驻页面**。用户要先看到限制、再决定选什么文件，所以提示在「点开选择器那一刻」出现，而不是长期挂在头像下面占一行灰字。
+- 选择器用 `accept="image/png,image/jpeg,image/gif,image/webp"` 先把类型筛掉；页内提示文案与后端口径一致（PNG / JPG / GIF / WebP，≤ 2 MB）。
+- 真正的把关仍在服务端：魔术字节判型 + 2 MB 上限，前端只做提前拦截，不替代服务端校验。
+
 **`DELETE /api/v1/profile/me/avatar`**
 
 - 请求字段 `reason`。把 `avatar_url` 置空，成功返回更新后的档案，记录 `PROFILE_AVATAR_REMOVED`。未设置头像返回 `404/43216`。

@@ -1138,3 +1138,32 @@ UPDATE admin_module_indexes
 4. 空窗期 Docker Desktop 会自己退出导致容器 `Exited (255)`，恢复顺序见 KB 卡
    `2026-11-26-2152-docker_ps_报_npipe...`：先起 Docker Desktop.exe → 轮询 daemon 就绪 → `compose up -d`
    → 单独一轮确认 healthy 再探活。
+
+## 2026-12-02｜个人档案：头像点击与文案（需求第 1、2 条）
+
+### 主题
+
+花蝉 15:29 交办六条需求的第 1、2 条：点头像图本身也能换头像，类型/大小提示不要在页面上常驻；三句解释性文案改成介绍性文字。
+
+### 已完成
+
+- `ProfilePage.tsx`：头像（图或占位）包进 `<button>`，与「更换头像」按钮共用 `openAvatarPicker()`；
+  点击时先 `setAvatarHint(true)` 再打开选择器，选完/取消即收起。原来的常驻灰字 `PNG / JPG / GIF / WebP，≤ 2 MB` 已删。
+- 文案：「别人看到的你，和只有你能改的设置」→「这是其他玩家在成员名录和社区里看到的你。」；
+  「认领不是验证——服务端只认你填的名字」→「Minecraft 账号在「账号安全」页登记。官网只记录你填写的名字，不做游戏内验证。」；
+  「填 QQ 邮箱，收到验证码并验证后生效」→「填写 QQ 邮箱后获取验证码，验证通过即生效」。
+- `docs/api-reference.md` 补「前端交互口径」：头像图即热区、提示按需出现、`accept` 过滤、服务端仍以魔术字节复核。
+- 新增 `frontend/src/pages/account/ProfilePage.test.tsx`（4 条）：点图触发 file input、初始无常驻提示、
+  点击后出现提示、`accept` 含 `image/png`、旧文案不再出现。先跑出 3 红再改实现。
+
+### 验收
+
+- `npx vitest run src/pages/account/ProfilePage.test.tsx` 4/4；前端全量 16 文件 90 通过；`npm run build` 通过。
+- 浏览器 `/me/profile`（18080）：无常驻格式提示；点 `img[alt="我的头像"]` 后 `input[type=file].click()` 触发一次，
+  提示「支持 PNG、JPG、GIF、WebP，单个不超过 2 MB」出现；新副标题与新认领说明均已生效。
+
+### 遗留
+
+1. 账号 ID（`丙午-0001` 形态）—— 要改 auth 的建号与历史回填，单独一轮做，需先核实干支与农历边界。
+2. 考核页双视图（自己记录 + 待批阅试卷）、白名单「待审 + 已通过」两段、游玩记录只留接口 —— 均未开始。
+3. 顶栏圆形头像只显示首字母，不读 `avatarUrl`（本轮未动，属账户菜单范围）。
