@@ -1278,3 +1278,36 @@ UPDATE admin_module_indexes
 **后端缺口单独落在 `docs/backend-gaps-2026-12-03.md`**（邀请码无用户侧接口、HELPER 无审核/阅卷操作权、白名单队列单状态查询、社区无置顶字段、`lastPostAt` 无写入点等）。改后端前先读那份。
 
 经验：后端返回的字段名和前端既有类型大面积不符时，**用 adapter 归一，不要就地改页面**——页面直读会全 undefined，而 adapter 只在一个文件里兜；但两层不能长期并存，类型要么改要么删。
+
+## 2026-12-03｜R7–R9 收工（R10 待做）
+
+花蝉 00:27 交办「一轮一轮做，不用再问」。已完成三轮：
+
+- **R7 视觉令牌** `c53f0c5`：`--color-ink` 补进 `@theme`，60 处 `border-ink/*` 恢复生成
+  （此前一个选择器都没有，border 回落 currentColor，纸色下是黑硬边）。
+  守卫 `scripts/check-tokens.mjs` 串进 `npm run build`，扫源码里不带变体前缀的
+  `border-ink/<n>`，产物缺一个就构建失败。
+- **R8 入服链路** `0c78afe` + `ed71a3f`：邀请码用户侧两条接口（+6 契约测试，路由守卫 188→190）、
+  考试阅卷放行 HELPER、社区 `pinned/pinned_at`（V29）、`board.lastPostAt` 在 submit 时写入；
+  前端 `/me/invitations` 页面接入。全量 760/760，jar 28,253,683 B，flyway 29 success。
+- **R9 性能/可访问性** `9cc471a`：react-vendor 分包（主包 455→298 kB / gzip 131→78），
+  全局 `:focus-visible` 环。
+
+**R10 待做（计划已写进 `.local-docs/plan-2026-12-03.md`）**：内容编辑器（AdminContentPage 57 行空壳）、
+举报处理台、审核批量操作、邀请码后台导出。
+
+### 环境坑（下次直接照抄）
+
+本机 `mvn` 脚本坏了：`java` 一启动就报 `ClassNotFoundException: plexus.classworlds.launcher.Launcher`，
+jar 明明在 `~/dev/apache-maven-3.9.16/boot/`，是脚本组装的 classpath 不对（MSYS 路径传给原生 java）。
+`MAVEN_HOME` / `M2_HOME` 设成 Windows 路径也无效。**直接调 classworlds**：
+
+```bash
+java -classpath "C:/Users/15780/dev/apache-maven-3.9.16/boot/plexus-classworlds-2.11.0.jar" \
+  -Dclassworlds.conf="C:/Users/15780/dev/apache-maven-3.9.16/bin/m2.conf" \
+  -Dmaven.home="C:/Users/15780/dev/apache-maven-3.9.16" \
+  -Dmaven.multiModuleProjectDirectory="C:/Users/15780/dev/beiming-official-website/backend" \
+  org.codehaus.plexus.classworlds.launcher.Launcher -B test
+```
+
+另一个坑：`git commit` 带 heredoc 提交信息会被判成「长驻进程」拒绝执行，改成先写文件再 `git commit -F`。
