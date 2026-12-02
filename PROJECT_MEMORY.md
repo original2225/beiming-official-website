@@ -1003,7 +1003,10 @@ GET  .../events                     → 只剩 cal-seed-public  # 集合被重�
 
 ### 下一步
 
-1. 后端模块健康采集：`admin_module_indexes.health` 现在是 seed，需要定时（或按需）刷新，否则模块状态页长期是历史快照。
+1. 模块健康快照的**真实成因**（2026-12-02 14:10 复核纠正）：`health()` 每次请求都实时算 `status`
+   （`NOT_IMPLEMENTED` / `moduleModes` 决定），并不读 seed 索引；看起来像「193 天前的快照」是因为
+   `lastCheckedAt` 写死成常量 `AdminStore.NOW`（`2026-05-22T12:00:00Z`）、`latencyMs` 写死 3。
+   所以要做的不是加定时采集，而是把这几处常量换成真实值。
 2. 后台还缺 `/admin/settings` 页面（`GET` / `PATCH /admin/settings` 已有）。
 3. 待办里的 `targetRoute` 建议后端改成指向真实可用的前端路由，或至少标注 `routeExists`。
 4. 审计页现在把失败/风险都摊开了，但没有「按时间倒序确认」之外的告警联动——要不要在失败条数 > 0 时给概览页挂一个提醒，值得定。
