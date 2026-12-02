@@ -148,6 +148,36 @@ class AuthPublicIdContractTest {
         assertThat(user.path("id").asText()).startsWith("usr_");
     }
 
+    /** 农历年以春节为界：2026 年 2 月 17 日是丙午年正月初一，前一天还属乙巳年。 */
+    @Test
+    void lunarYearFollowsSpringFestival() {
+        assertThat(LunarYear.of(java.time.LocalDate.of(2026, 2, 16))).isEqualTo(2025);
+        assertThat(LunarYear.ganzhi(LunarYear.of(java.time.LocalDate.of(2026, 2, 16)))).isEqualTo("乙巳");
+        assertThat(LunarYear.of(java.time.LocalDate.of(2026, 2, 17))).isEqualTo(2026);
+        assertThat(LunarYear.ganzhi(LunarYear.of(java.time.LocalDate.of(2026, 2, 17)))).isEqualTo("丙午");
+        // 2025 春节是 1 月 29 日，同样前一天仍是上一年
+        assertThat(LunarYear.of(java.time.LocalDate.of(2025, 1, 28))).isEqualTo(2024);
+        assertThat(LunarYear.of(java.time.LocalDate.of(2025, 1, 29))).isEqualTo(2025);
+    }
+
+    /** 回填脚本可重跑，且真的按农历年算：春节前注册的账号应落进上一年。 */
+    @Test
+    void backfillScriptRecomputesByLunarYear() throws Exception {
+        store.reset();
+        store.seedUser("lunar-a", "Password12345", java.util.Set.of("USER"), java.util.Set.of(), "ACTIVE");
+        jdbc.update("UPDATE auth_users SET created_at = TIMESTAMPTZ '2026-02-10T03:00:00Z' WHERE username = 'lunar-a'");
+
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(
+                    connection, new org.springframework.core.io.FileSystemResource("../scripts/backfill-public-id.sql"));
+        }
+
+        String id = jdbc.queryForObject(
+                "SELECT public_id FROM auth_users WHERE username = 'lunar-a'", String.class);
+        assertThat(id).startsWith("乙巳-");
+        assertThat(id).endsWith("-0001");
+    }
+
     private String url(String path) {
         return "http://127.0.0.1:" + port + path;
     }

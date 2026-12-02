@@ -706,6 +706,16 @@ interface AuthPersistence {
     void persistReplayRequest(HttpServletRequest request, String actorUserId, int responseCode);
 
     /**
+     * 原子分配展示 ID 的序号（2026-12-02 B 轮）。
+     *
+     * <p>返回 {@code 0} 表示「存储层不参与分配」，调用方退回内存 max+1（纯内存模式）。
+     * PostgreSQL 实现用 {@code auth_public_id_counters} 做一次原子自增，多实例并发不会重号。
+     */
+    default int nextPublicIdSeq(String prefix) {
+        return 0;
+    }
+
+    /**
      * 持久化用户状态变更（准入流程提升 PENDING_PROFILE → ACTIVE）。
      *
      * <p>此前这个接口只有注册/登录/登出/回放四类写入，没有用户状态更新——于是 admin 的
@@ -973,8 +983,20 @@ class AuthPostgresPersistence implements AuthPersistence {
     }
 
     @Override
+    public int nextPublicIdSeq(String prefix) {
+        Integer seq = jdbc.queryForObject("""
+                INSERT INTO auth_public_id_counters (prefix, last_seq) VALUES (?, 1)
+                ON CONFLICT (prefix) DO UPDATE SET last_seq = auth_public_id_counters.last_seq + 1,
+                                                   updated_at = now()
+                RETURNING last_seq
+                """, Integer.class, prefix);
+        return seq == null ? 0 : seq;
+    }
+
+    @Override
     @Transactional
     public void resetForTests() {
+        jdbc.update("DELETE FROM auth_public_id_counters");
         jdbc.update("DELETE FROM auth_password_reset_tokens");
         jdbc.update("DELETE FROM auth_minecraft_bindings");
         jdbc.update("DELETE FROM auth_invitation_usage_records");
@@ -2443,17 +2465,24 @@ class AuthStore implements AuthSessionResolver {
     }
 
     /**
-     * 下一个对外展示 ID：干支年 + 4 位序号（2026 年第一号 = {@code 丙午-0001}）。
+     * 下一个对外展示 ID：**农历年**干支 + 4 位序号（2026 年第一号 = {@code 丙午-0001}）。
      *
-     * <p>序号按公历年分组，与迁移 {@code V25} 的回填口径**必须一致**：迁移先把存量账号
-     * 按 {@code created_at} 排好并写进 {@code public_id}，这里再取当年最大号 +1，
+     * <p>年份按农历年算（春节为界，见 {@link LunarYear}），与迁移 {@code V26} 及
+     * {@code scripts/backfill-public-id.sql} 的算式**必须一致**：存量账号按
+     * {@code created_at} 排好写进 {@code public_id}，这里取当年最大号 +1，
      * 两边对不上就会出现重号（撞唯一索引）或断层。
      *
-     * <p>农历年边界（春节前后归属哪一年）暂按公历年处理，见 PROJECT_MEMORY 遗留。
+     * <p>单实例内 {@code synchronized} 足够；多实例并发靠
+     * {@code uq_auth_users_public_id} 兜底——冲突会让写库失败，不会出现两张号相同的卡片。
      */
     synchronized String nextPublicId(UserAccount candidate) {
-        int year = candidate.createdAt.atZone(java.time.ZoneOffset.UTC).getYear();
-        String prefix = ganzhiYear(year) + "-";
+        int year = LunarYear.of(candidate.createdAt);
+        String prefix = LunarYear.ganzhi(year) + "-";
+        // 持久化模式优先用库里计数器：原子自增，多实例并发也拿不到同一号。
+        int allocated = persistence.nextPublicIdSeq(prefix);
+        if (allocated > 0) {
+            return prefix + String.format(Locale.ROOT, "%04d", allocated);
+        }
         int next = 1;
         for (UserAccount user : usersById.values()) {
             if (user.publicId == null || !user.publicId.startsWith(prefix)) continue;

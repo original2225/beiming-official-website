@@ -1210,3 +1210,49 @@ UPDATE admin_module_indexes
 2. `nextPublicId()` 是内存 max+1，并发注册靠 `public_id` 唯一索引兜底（会 500，不会重号）；
    B 轮改成按年计数序列 + 冲突重试。
 3. B 轮补一个可重跑的回填脚本（按农历年重算存量编号）。
+
+## 2026-12-02｜个人中心 B 轮：农历年边界、原子取号、可重跑回填
+
+### 主题
+
+接 A 轮的三条遗留：序号改按**农历年**（春节为界）、取号改**原子自增**、回填脚本**可重跑**。
+前端本轮无改动。
+
+### 已完成
+
+- `cn.beiming.auth.LunarYear`：内置 1980–2099 春节日期表（`lunardate` 生成，与 2020–2028 已知春节核对），
+  `of(LocalDate)` 以春节为界判农历年（`2026-02-16` → 乙巳，`2026-02-17` → 丙午），
+  `ganzhi(int)` 保留甲子公式；表外年份退回公历年，不阻断注册。
+- `nextPublicId` 改用 `LunarYear.of(createdAt)`；`ganzhiYear(int)` 注释标明「公历年干支，不再用于展示 ID」。
+- 迁移 `V27__add_public_id_counter_table.sql` 建 `auth_public_id_counters(prefix, last_seq)`，
+  用现有 `public_id` 的最大序号初始化；`AuthPersistence.nextPublicIdSeq(prefix)` 默认返回 0（不支持），
+  PG 实现走 `INSERT ... ON CONFLICT DO UPDATE ... RETURNING last_seq` 原子自增；
+  `nextPublicId` 优先用它，纯内存模式退回 max+1。
+- 迁移 `V26__recompute_public_id_by_lunar_year.sql` + `scripts/backfill-public-id.sql`（同一段逻辑）：
+  临时春节表 → `ROW_NUMBER() PARTITION BY 农历年` → 干支 `substr` 拼号；
+  顺序是「删唯一索引 → 整表重算 → 重建索引」，可重复执行、结果幂等。
+- `resetForTests()` 补 `DELETE FROM auth_public_id_counters`。
+
+### 测试
+
+- `lunarYearFollowsSpringFestival`：2026 与 2025 两个春节的前一天/当天。
+- `backfillScriptRecomputesByLunarYear`：账号 `created_at` 挪到 `2026-02-10`，执行真脚本文件，
+  断言编号变成 `乙巳-0001`（测的是要交付的那个文件，不复制 SQL）。
+
+### 三个坑
+
+- **排序键别用 `::date`**：V26 把回填排序写成 `ORDER BY registered_on`（`created_at::date`），
+  同一天注册的账号就退化成按 `user_id` 排，编号与 V25 的原始分配不一致——
+  实测 huachan 从 `丙午-0014` 被重排成 `丙午-0011`。V26 已进 flyway 不能改内容，
+  另加 `V28__fix_public_id_order_by_created_at.sql` 按完整 `created_at` 重算修正。
+  排序键永远是「完整时间戳 + 稳定的次级键」。
+
+- 春节表是 `yyyyMMdd`，取月份要用 `(v // 100) % 100`；写成 `v // 10000 % 100` 会生成
+  `DATE '1980-80-16'`，Flyway 启动直接 `SQL State 22008: date/time field value out of range`。
+- 脚本别用 `CREATE TEMP TABLE ... ON COMMIT DROP`：autocommit 下建完即删，
+  `ScriptUtils.executeSqlScript` 会挂；改成末尾显式 `DROP TABLE IF EXISTS`。
+
+### 遗留
+
+1. `AdminUsersPage` 仍显示内部 `id`，没加 `publicId` 列（A 轮就记着，两轮都没动）。
+2. 计数器表的 `last_seq` 只增不减：手工删号后号段会出现空档（不影响唯一性，属于可接受的设计）。
