@@ -15,6 +15,13 @@ public interface CommunityPersistence {
 
     Map<String, Object> counts();
 
+    /**
+     * 只更新板块的 last_post_at。发帖是用户动作，但板块时间戳是派生字段，
+     * 不该因此额外写一条业务审计/幂等记录（那会让「一次请求一条审计」的口径变脏）。
+     * 实现方需保证只前进不后退。
+     */
+    void touchBoardLastPostAt(String boardId, String lastPostAt);
+
     // ── 回读契约（2026-11-29 补）──────────────────────────────────────────────
     //
     // 此前本接口只有写方法，一个读方法都没有：接口 200、库里有行、审计也写了，

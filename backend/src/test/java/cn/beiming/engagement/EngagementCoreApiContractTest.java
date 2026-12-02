@@ -372,7 +372,8 @@ class EngagementCoreApiContractTest {
                 .filter(pattern -> pattern.startsWith("/api/v1/"))
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
-        assertThat(apiRouteMappings).isEqualTo(152);
+        // 152 → 154：社区帖子置顶新增 POST /admin/posts/{postId}/pin、/unpin 两条。
+        assertThat(apiRouteMappings).isEqualTo(154);
         assertThat(apiRoutes).contains(
                 "/api/v1/engagement-core/health",
                 "/api/v1/engagement-core/admin/ops/summary",
@@ -397,8 +398,8 @@ class EngagementCoreApiContractTest {
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
         assertThat(actualRoutes).containsExactlyInAnyOrderElementsOf(inheritedThirdBatchRouteSignatures());
-        assertThat(actualRoutes).hasSize(149);
-        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(64);
+        assertThat(actualRoutes).hasSize(151);
+        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(66);
         assertThat(countByPrefix(actualRoutes, "/api/v1/activity")).isEqualTo(41);
         assertThat(countByPrefix(actualRoutes, "/api/v1/calendar")).isEqualTo(21);
         assertThat(countByPrefix(actualRoutes, "/api/v1/changelog")).isEqualTo(23);
@@ -558,6 +559,8 @@ class EngagementCoreApiContractTest {
                 "PATCH /api/v1/community/admin/posts/{postId}/approve",
                 "PATCH /api/v1/community/admin/posts/{postId}/archive",
                 "PATCH /api/v1/community/admin/posts/{postId}/delete",
+                "POST /api/v1/community/admin/posts/{postId}/pin",
+                "POST /api/v1/community/admin/posts/{postId}/unpin",
                 "PATCH /api/v1/community/admin/posts/{postId}/offline",
                 "PATCH /api/v1/community/admin/posts/{postId}/reject",
                 "PATCH /api/v1/community/admin/posts/{postId}/request-changes",

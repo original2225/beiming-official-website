@@ -186,7 +186,10 @@ class ExamController {
                                      @PathVariable String sessionId,
                                      @RequestBody(required = false) Map<String, Object> body,
                                      HttpServletRequest request) {
-        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        // 阅卷放行 HELPER：批卷是协助性质的工作，结果可被 ADMIN/OWNER 复核、可走 result-correction 纠正，
+        // 出错代价有限。对比 whitelist 的 approve/reject/request-supplement 仍锁 ADMIN/OWNER——
+        // 那几步等于放人进服，错了直接污染线上白名单，不能交给协助者。查询类端点本来就对 HELPER 开放。
+        ExamUser actor = auth.requireAny(authorization, request, "HELPER", "ADMIN", "OWNER");
         return ok(store.manualReview(actor, sessionId, bodyOrEmpty(body), request));
     }
 

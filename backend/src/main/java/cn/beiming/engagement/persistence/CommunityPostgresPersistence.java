@@ -62,6 +62,18 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
     }
 
     @Override
+    @Transactional
+    public void touchBoardLastPostAt(String boardId, String lastPostAt) {
+        // GREATEST 保证并发下不会把更晚的时间覆盖成更早的；只更新这一列，
+        // 不碰 updated_at——那会让板块看起来被人改过配置。
+        jdbc.update("""
+                UPDATE community_boards
+                SET last_post_at = GREATEST(COALESCE(last_post_at, ?::timestamptz), ?::timestamptz)
+                WHERE board_id = ?
+                """, lastPostAt, lastPostAt, boardId);
+    }
+
+    @Override
     public Map<String, Object> counts() {
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put("storageMode", "POSTGRESQL_PRIMARY");
@@ -129,8 +141,8 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
     private void upsertPost(Map<String, Object> post) {
         Map<?, ?> author = map(post.get("author"));
         jdbc.update("""
-                INSERT INTO community_posts(id, post_id, board_id, type, title, summary, body, tags, status, author_user_id, author_snapshot, linked_content_snapshot, linked_resource_snapshot, poll_id, like_count, favorite_count, view_count, accepted_comment_id, last_comment_at, submitted_at, reviewed_at, reviewer_user_id, review_comment, notification_status, notification_failure, created_at, updated_at, offline_at, archived_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?)
+                INSERT INTO community_posts(id, post_id, board_id, type, title, summary, body, tags, status, author_user_id, author_snapshot, linked_content_snapshot, linked_resource_snapshot, poll_id, like_count, favorite_count, view_count, accepted_comment_id, last_comment_at, submitted_at, reviewed_at, reviewer_user_id, review_comment, notification_status, notification_failure, created_at, updated_at, offline_at, archived_at, deleted_at, pinned, pinned_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (post_id) DO UPDATE SET
                     board_id = EXCLUDED.board_id,
                     type = EXCLUDED.type,
@@ -157,7 +169,9 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
                     updated_at = EXCLUDED.updated_at,
                     offline_at = EXCLUDED.offline_at,
                     archived_at = EXCLUDED.archived_at,
-                    deleted_at = EXCLUDED.deleted_at
+                    deleted_at = EXCLUDED.deleted_at,
+                    pinned = EXCLUDED.pinned,
+                    pinned_at = EXCLUDED.pinned_at
                 """, UUID.randomUUID(), text(post, "postId"), text(post, "boardId"), text(post, "type"), text(post, "title"),
                 text(post, "summary"), text(post, "body"), json(post.get("tags")), text(post, "status"),
                 Objects.toString(author.get("userId"), null), json(author), json(post.get("linkedContentSnapshot")),
@@ -166,7 +180,8 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
                 ts(text(post, "lastCommentAt")), ts(text(post, "submittedAt")), ts(text(post, "reviewedAt")),
                 text(post, "reviewerUserId"), text(post, "reviewComment"), text(post, "notificationStatus"),
                 json(post.get("notificationFailure")), ts(text(post, "createdAt")), ts(text(post, "updatedAt")),
-                ts(text(post, "offlineAt")), ts(text(post, "archivedAt")), ts(text(post, "deletedAt")));
+                ts(text(post, "offlineAt")), ts(text(post, "archivedAt")), ts(text(post, "deletedAt")),
+                Boolean.TRUE.equals(post.get("pinned")), ts(text(post, "pinnedAt")));
     }
 
     private void upsertComment(Map<String, Object> comment) {
@@ -449,7 +464,8 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
                        review_comment AS "reviewComment", notification_status AS "notificationStatus",
                        notification_failure::text AS "notificationFailure",
                        created_at AS "createdAt", updated_at AS "updatedAt",
-                       offline_at AS "offlineAt", archived_at AS "archivedAt", deleted_at AS "deletedAt"
+                       offline_at AS "offlineAt", archived_at AS "archivedAt", deleted_at AS "deletedAt",
+                       pinned, pinned_at AS "pinnedAt"
                 FROM community_posts
                 ORDER BY created_at ASC
                 """);

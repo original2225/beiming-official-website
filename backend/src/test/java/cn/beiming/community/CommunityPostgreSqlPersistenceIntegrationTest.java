@@ -115,6 +115,7 @@ class CommunityPostgreSqlPersistenceIntegrationTest {
         exchange(HttpMethod.PATCH, "/api/v1/community/admin/comments/" + commentId + "/approve", bearerHeaders("helper-token", requestId("comment-approve")), reviewBody("comment-approve-" + randomKey()));
         exchange(HttpMethod.POST, "/api/v1/community/me/posts/" + postId + "/like", bearerHeaders("member-user-2-token", requestId("like")), Map.of("idempotencyKey", "like-" + randomKey()));
         exchange(HttpMethod.POST, "/api/v1/community/me/posts/" + postId + "/favorite", bearerHeaders("member-user-2-token", requestId("favorite")), Map.of("idempotencyKey", "favorite-" + randomKey()));
+        exchange(HttpMethod.POST, "/api/v1/community/admin/posts/" + postId + "/pin", bearerHeaders("admin-token", requestId("pin")), Map.of("reason", "置顶公告", "idempotencyKey", "pin-" + randomKey()));
 
         try (Connection connection = openConnection()) {
             assertSingleValue(connection, "SELECT status FROM community_boards WHERE board_id = ?", boardId, "ACTIVE");
@@ -122,6 +123,10 @@ class CommunityPostgreSqlPersistenceIntegrationTest {
             assertSingleValue(connection, "SELECT status FROM community_comments WHERE comment_id = ?", commentId, "APPROVED");
             assertSingleValue(connection, "SELECT COUNT(*) FROM community_reactions WHERE target_type = 'POST' AND target_id = ? AND actor_user_id = 'member-user-2' AND active = true", postId, 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM community_favorites WHERE post_id = ? AND actor_user_id = 'member-user-2' AND active = true", postId, 1L);
+            // 置顶与板块最后发帖时间必须真落库，否则重启回读后 pinned 归 false、lastPostAt 又变空。
+            assertSingleValue(connection, "SELECT pinned FROM community_posts WHERE post_id = ?", postId, true);
+            assertSingleValue(connection, "SELECT COUNT(*) FROM community_posts WHERE post_id = ? AND pinned_at IS NOT NULL", postId, 1L);
+            assertSingleValue(connection, "SELECT COUNT(*) FROM community_boards WHERE board_id = ? AND last_post_at IS NOT NULL", boardId, 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM app_audit_logs WHERE target_type = 'COMMUNITY_POST' AND target_id = ? AND action = 'COMMUNITY_POST_APPROVED'", postId, 1L);
             assertSingleValue(connection, "SELECT COUNT(*) FROM app_idempotency_records WHERE actor_user_id = 'member-user-1' AND scope = 'community.post.create'", 1L);
             assertSingleValue(connection, "SELECT response_code FROM app_request_logs WHERE request_id = ? AND path = '/api/v1/community/me/posts'", requestId("post"), 201);

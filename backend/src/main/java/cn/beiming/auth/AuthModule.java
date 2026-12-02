@@ -405,6 +405,36 @@ class AuthController {
         return ok(store.invitationUsageRecords(session.user, invitationId, page, pageSize));
     }
 
+    /**
+     * 当前登录用户自己发出的邀请码。
+     *
+     * <p>为什么要有这条：后台列表只有 admin 能看，发起人本人在官网上看不到自己发了哪些码、
+     * 还剩多少额度，只能来问管理员。用户侧读自己的数据不该要 admin 权限，
+     * 但也不能复用 admin 接口——那条允许 createdBy 过滤任意人，等于开了查别人发码记录的口子。
+     */
+    @GetMapping("/me/invitations")
+    ResponseEntity<Map<String, Object>> myInvitations(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @RequestParam(defaultValue = "1") int page,
+                                                      @RequestParam(defaultValue = "20") int pageSize) {
+        CurrentSession session = store.requireSession(authorization);
+        return ok(store.myInvitations(session.user, page, pageSize));
+    }
+
+    /**
+     * 自己某张邀请码的使用记录。
+     *
+     * <p>归属校验放在 store 里而不是这里：admin 接口允许 OWNER 看全部，
+     * 用户侧必须严格只看自己，两种口径不能混用同一个方法。
+     */
+    @GetMapping("/me/invitations/{invitationId}/usage-records")
+    ResponseEntity<Map<String, Object>> myInvitationUsageRecords(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                                 @PathVariable String invitationId,
+                                                                 @RequestParam(defaultValue = "1") int page,
+                                                                 @RequestParam(defaultValue = "20") int pageSize) {
+        CurrentSession session = store.requireSession(authorization);
+        return ok(store.myInvitationUsageRecords(session.user, invitationId, page, pageSize));
+    }
+
     private ResponseEntity<Map<String, Object>> ok(Object data) {
         return ResponseEntity.ok(envelope(0, "success", data));
     }
@@ -669,6 +699,19 @@ interface AuthPersistence {
      * 后者明确是 PLAYER 码，都不该被自动放行。
      */
     Map<String, Object> findInvitationOrigin(String userId);
+
+    /**
+     * 某张邀请码的使用记录，带被邀请人的展示 ID 与当前状态。
+     *
+     * <p>为什么必须从库里读：注册时写进 {@code InvitationRecord.usageRecords} 的那份只活在
+     * 当次进程的内存里，后端一重启就空了，但 {@code used_count} 还在——只读内存会得到
+     * 「已用 1 次、记录 0 条」这种自相矛盾的假数据。
+     *
+     * <p>纯内存实现返回空列表，调用方据此退回内存记录。
+     */
+    default List<Map<String, Object>> loadInvitationUsageRecords(String invitationId) {
+        return List.of();
+    }
 
     /** 邀请码读回载体：rawCode 是明文，invitation 是已建好的记录。 */
     record LoadedInvitation(String rawCode, InvitationRecord invitation) {
@@ -964,6 +1007,33 @@ class AuthPostgresPersistence implements AuthPersistence {
             }
             loaded.add(new LoadedInvitation(result.getString("code_value"), invitation));
         });
+        return loaded;
+    }
+
+    @Override
+    public List<Map<String, Object>> loadInvitationUsageRecords(String invitationId) {
+        List<Map<String, Object>> loaded = new ArrayList<>();
+        // LEFT JOIN：被邀请人可能被删号，记录仍要留（谁用的、什么时候注册的），
+        // 不能因为 join 不上就把整条记录吞掉。
+        jdbc.query("""
+                SELECT u.used_by_user_id AS used_by_user_id,
+                       u.used_at AS used_at,
+                       usr.public_id AS public_id,
+                       usr.status AS status,
+                       usr.created_at AS created_at
+                  FROM auth_invitation_usage_records u
+                  LEFT JOIN auth_users usr ON usr.user_id = u.used_by_user_id
+                 WHERE u.invitation_id = ?
+                 ORDER BY u.used_at ASC
+                """, result -> {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("usedByUserId", result.getString("used_by_user_id"));
+            row.put("usedAt", result.getTimestamp("used_at") == null ? null : result.getTimestamp("used_at").toInstant());
+            row.put("publicId", result.getString("public_id"));
+            row.put("status", result.getString("status"));
+            row.put("registeredAt", result.getTimestamp("created_at") == null ? null : result.getTimestamp("created_at").toInstant());
+            loaded.add(row);
+        }, invitationId);
         return loaded;
     }
 
@@ -2369,6 +2439,128 @@ class AuthStore implements AuthSessionResolver {
             throw new ApiException(42001, HttpStatus.FORBIDDEN, "role insufficient");
         }
         return page(invitation.usageRecords, page, pageSize);
+    }
+
+    /**
+     * 当前用户自己发出的邀请码。
+     *
+     * <p>与 {@link #listInvitations} 共用状态与分页口径，区别只在 createdBy 固定取当前用户：
+     * 用户侧不接受 createdBy 参数，否则传别人的 id 就能看别人发了哪些码。
+     */
+    synchronized Map<String, Object> myInvitations(UserAccount actor, int page, int pageSize) {
+        validatePage(page, pageSize);
+        List<Map<String, Object>> rows = invitationsById.values().stream()
+                .filter(invitation -> Objects.equals(invitation.createdBy, actor.id))
+                .sorted(Comparator.comparing((InvitationRecord invitation) -> invitation.createdAt).reversed())
+                .map(this::myInvitationSummary)
+                .toList();
+        return page(rows, page, pageSize);
+    }
+
+    /**
+     * 自己某张码的使用记录。
+     *
+     * <p>归属不符时故意和「码不存在」回同一个 404：分开回 43101（没有）和 42001（有但不是你的），
+     * 任何人拿 id 试探就能确认别人发过码。这里连 OWNER 也不放行——管理面走 admin 接口。
+     */
+    synchronized Map<String, Object> myInvitationUsageRecords(UserAccount actor, String invitationId, int page, int pageSize) {
+        validatePage(page, pageSize);
+        InvitationRecord invitation = invitationsById.get(invitationId);
+        if (invitation == null || !Objects.equals(invitation.createdBy, actor.id)) {
+            throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation not found");
+        }
+        return page(usageRecordsOf(invitation), page, pageSize);
+    }
+
+    /** 用户侧列表项：比 admin 的 summary 多明文 code、剩余额度、被谁用了。 */
+    private Map<String, Object> myInvitationSummary(InvitationRecord invitation) {
+        List<Map<String, Object>> usedBy = new ArrayList<>();
+        for (Map<String, Object> record : usageRecordsOf(invitation)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("publicId", record.get("publicId"));
+            item.put("registeredAt", record.get("registeredAt"));
+            usedBy.add(item);
+        }
+        return AuthController.mapOf(
+                // code 是明文：用户要把码转发给别人，只给 codePrefix 等于让人无法使用。
+                // 这条只在 createdBy 本人的列表里出现，admin 列表仍然只给前缀。
+                "id", invitation.id,
+                "code", rawCodeOf(invitation.id),
+                "codePrefix", invitation.codePrefix,
+                "type", invitation.type,
+                "status", invitationStatus(invitation),
+                "maxUses", invitation.maxUses,
+                "usedCount", invitation.usedCount,
+                "remainingUses", Math.max(0, invitation.maxUses - invitation.usedCount),
+                "createdAt", invitation.createdAt.toString(),
+                "expiresAt", invitation.expiresAt == null ? null : invitation.expiresAt.toString(),
+                "disabledAt", invitation.disabledAt == null ? null : invitation.disabledAt.toString(),
+                "usedBy", usedBy
+        );
+    }
+
+    /**
+     * 某张码的使用记录明细。
+     *
+     * <p>优先读库：usageRecords 只活在注册当次那个进程的内存里，后端一重启就空了；
+     * 只看内存会让「这码被谁用了」在重启后凭空变成空列表，属于本项目反复出现的假数据。
+     * 库里没有（纯内存模式 / 尚未落库）再退回内存记录。
+     */
+    private List<Map<String, Object>> usageRecordsOf(InvitationRecord invitation) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (invitation.usedCount > 0) {
+            for (Map<String, Object> persisted : persistence.loadInvitationUsageRecords(invitation.id)) {
+                rows.add(usageRecordView(
+                        String.valueOf(persisted.get("usedByUserId")),
+                        (Instant) persisted.get("usedAt"),
+                        (String) persisted.get("publicId"),
+                        (String) persisted.get("status"),
+                        (Instant) persisted.get("registeredAt")));
+            }
+        }
+        if (rows.isEmpty()) {
+            for (Map<String, Object> record : invitation.usageRecords) {
+                String userId = String.valueOf(record.get("usedByUserId"));
+                UserAccount user = usersById.get(userId);
+                Instant usedAt = Instant.parse(String.valueOf(record.get("usedAt")));
+                rows.add(usageRecordView(userId, usedAt,
+                        user == null ? null : user.publicId,
+                        user == null ? null : user.status,
+                        user == null ? usedAt : user.createdAt));
+            }
+        }
+        // 按真实时间排序，不用字符串比：Instant.toString 的小数位长度不固定（.9Z vs .10Z），
+        // 字符串序会把后发生的排到前面。
+        rows.sort(Comparator.comparing(row -> Instant.parse(String.valueOf(row.get("registeredAt")))));
+        return rows;
+    }
+
+    /** 记录本身不带 publicId（注册那一刻只写了 user_id），对外只暴露展示 ID 与状态。 */
+    private Map<String, Object> usageRecordView(String userId, Instant usedAt, String publicId, String status, Instant registeredAt) {
+        String resolvedPublicId = publicId;
+        if (resolvedPublicId == null) {
+            UserAccount user = usersById.get(userId);
+            resolvedPublicId = user == null ? null : user.publicId;
+        }
+        return AuthController.mapOf(
+                "publicId", resolvedPublicId,
+                "registeredAt", (registeredAt == null ? usedAt : registeredAt).toString(),
+                "status", status == null ? "UNKNOWN" : status
+        );
+    }
+
+    /**
+     * 明文码只在 invitationIdByCode 的反向索引里（InvitationRecord 只存前缀和 hash）。
+     * 重启后 hydrateInvitationsFromStore 会用 code_value 重建这个索引，所以正常情况下都能取到；
+     * 早期没有 code_value 的老码取不到就返回 null，不拿前缀冒充明文。
+     */
+    private String rawCodeOf(String invitationId) {
+        for (Map.Entry<String, String> entry : invitationIdByCode.entrySet()) {
+            if (entry.getValue().equals(invitationId)) {
+                return entry.getKey();
+            }
+        }
+        return null;
     }
 
     /**

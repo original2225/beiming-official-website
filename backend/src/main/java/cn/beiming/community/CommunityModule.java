@@ -423,6 +423,26 @@ class CommunityController {
         return ok(store.deletePost(actor, postId, bodyOrEmpty(body), request));
     }
 
+    // 置顶会改变所有用户看到的列表首位，属于展示权重，不是审核动作：
+    // 与 offline/delete 同档只放 ADMIN/OWNER，HELPER 的审核权限不外溢到这里。
+    @PostMapping("/admin/posts/{postId}/pin")
+    Map<String, Object> pinPost(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                @PathVariable String postId,
+                                @RequestBody(required = false) Map<String, Object> body,
+                                HttpServletRequest request) {
+        CommunityUser actor = auth.requireAny(authorization, "ADMIN", "OWNER");
+        return ok(store.pinPost(actor, postId, bodyOrEmpty(body), request));
+    }
+
+    @PostMapping("/admin/posts/{postId}/unpin")
+    Map<String, Object> unpinPost(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                  @PathVariable String postId,
+                                  @RequestBody(required = false) Map<String, Object> body,
+                                  HttpServletRequest request) {
+        CommunityUser actor = auth.requireAny(authorization, "ADMIN", "OWNER");
+        return ok(store.unpinPost(actor, postId, bodyOrEmpty(body), request));
+    }
+
     @GetMapping("/admin/comments")
     Map<String, Object> adminComments(@RequestHeader(value = "Authorization", required = false) String authorization,
                                       @RequestParam Map<String, String> query) {
@@ -712,7 +732,8 @@ class CommunityStore {
     Map<String, Object> publicBoard(String boardId) {
         BoardRecord board = requirePublicBoard(boardId);
         Map<String, Object> view = boardView(board);
-        view.put("recentPosts", publicPostRows(Map.of("boardId", boardId), 1, 5));
+        // 板块卡片的「最新一帖」保持按时间取，不能让一条被置顶的旧帖冒充最新。
+        view.put("recentPosts", publicPostRows(Map.of("boardId", boardId), 1, 5, false));
         return view;
     }
 
@@ -720,7 +741,7 @@ class CommunityStore {
         int page = page(query);
         int pageSize = pageSize(query);
         sort(query, Set.of("lastCommentAt_desc", "createdAt_desc", "likeCount_desc", "viewCount_desc"), "createdAt_desc");
-        return pageRows(publicPostRows(query, page, pageSize), page, pageSize);
+        return pageRows(publicPostRows(query, page, pageSize, true), page, pageSize);
     }
 
     Map<String, Object> publicPost(String postId, HttpServletRequest request) {
@@ -892,6 +913,15 @@ class CommunityStore {
         post.status = "PENDING_REVIEW";
         post.submittedAt = NOW;
         post.updatedAt = NOW;
+        // lastPostAt 选在 submit 写，不选建草稿：
+        // DRAFT 只是作者私下的半成品，可能永远不投出去，写进去等于给板块刷假活跃；
+        // submit 是「这次发帖真的发生了」的时刻，NEEDS_CHANGES 改完重投也会再走这里，反映最近一次投稿。
+        // 不放在 approve：审核通过是管理员动作，不是用户发帖，且当前需求只覆盖创建/提交两步。
+        // 只前进不后退：并发或重放不能把已有时间改旧。
+        BoardRecord board = requireBoard(post.boardId);
+        String lastPostAt = board.lastPostAt == null || board.lastPostAt.compareTo(NOW) < 0 ? NOW : board.lastPostAt;
+        board.lastPostAt = lastPostAt;
+        persistence.touchBoardLastPostAt(board.boardId, lastPostAt);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_SUBMITTED", "LOW", null, post.status, "submit post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.submit", "COMMUNITY_POST_SUBMITTED", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "submit post", withSnapshotType("POST", value), body, value, 200);
@@ -919,7 +949,7 @@ class CommunityStore {
         String status = enumQuery(query, "status", POST_STATUSES);
         List<Map<String, Object>> rows = posts.values().stream()
                 .filter(post -> status == null || status.equals(post.status))
-                .sorted(Comparator.comparing((PostRecord post) -> post.createdAt).reversed())
+                .sorted(postListOrder())
                 .map(post -> postView(post, true))
                 .toList();
         return pageRows(rows, page, pageSize);
@@ -999,6 +1029,45 @@ class CommunityStore {
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_DELETED", "HIGH", null, post.status, "delete post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.delete", "COMMUNITY_POST_DELETED", "COMMUNITY_POST", post.postId, "HIGH", null, post.status, "delete post", withSnapshotType("POST", value), body, value, 200);
+        return value;
+    }
+
+    /**
+     * 置顶。只允许 APPROVED 帖子：置顶位在公开列表最前，等于替它加曝光，
+     * 把还在审核/已下架的帖子放上去会绕过审核结果。
+     * 已置顶时重复调用直接返回当前视图，不重复写审计（幂等重试不该堆假记录）。
+     */
+    synchronized Map<String, Object> pinPost(CommunityUser actor, String postId, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        validateReason(body, 500);
+        failBeforeWrite(request);
+        PostRecord post = requirePost(postId);
+        if (!"APPROVED".equals(post.status)) throw new CommunityException(409, 49011, "post state denied");
+        if (!post.pinned) {
+            post.pinned = true;
+            post.pinnedAt = NOW;
+            post.updatedAt = NOW;
+            audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_PINNED", "MEDIUM", null, post.status, string(body.get("reason")));
+            Map<String, Object> value = postView(post, true);
+            persist(request, actor, "community.post.pin", "COMMUNITY_POST_PINNED", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, string(body.get("reason")), withSnapshotType("POST", value), body, value, 200);
+            return value;
+        }
+        return postView(post, true);
+    }
+
+    /** 取消置顶：pinned_at 一并置空，避免列表里留下一颗没有置顶时间的「置顶」标记。 */
+    synchronized Map<String, Object> unpinPost(CommunityUser actor, String postId, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        validateReason(body, 500);
+        failBeforeWrite(request);
+        PostRecord post = requirePost(postId);
+        if (!post.pinned) return postView(post, true);
+        post.pinned = false;
+        post.pinnedAt = null;
+        post.updatedAt = NOW;
+        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_UNPINNED", "MEDIUM", null, post.status, string(body.get("reason")));
+        Map<String, Object> value = postView(post, true);
+        persist(request, actor, "community.post.unpin", "COMMUNITY_POST_UNPINNED", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, string(body.get("reason")), withSnapshotType("POST", value), body, value, 200);
         return value;
     }
 
@@ -1558,7 +1627,7 @@ class CommunityStore {
         return summary;
     }
 
-    private List<Map<String, Object>> publicPostRows(Map<String, String> query, int page, int pageSize) {
+    private List<Map<String, Object>> publicPostRows(Map<String, String> query, int page, int pageSize, boolean pinnedFirst) {
         String boardId = query.get("boardId");
         String type = enumQuery(query, "type", POST_TYPES);
         String keyword = lower(query.get("keyword"));
@@ -1567,9 +1636,25 @@ class CommunityStore {
                 .filter(post -> boardId == null || boardId.equals(post.boardId))
                 .filter(post -> type == null || type.equals(post.type))
                 .filter(post -> keyword == null || post.title.toLowerCase().contains(keyword) || post.body.toLowerCase().contains(keyword))
-                .sorted(Comparator.comparing((PostRecord post) -> post.createdAt).reversed())
+                .sorted(pinnedFirst ? postListOrder() : createdAtDesc())
                 .map(post -> postView(post, false))
                 .toList();
+    }
+
+    /**
+     * 列表顺序：置顶帖永远排最前。前端 PostListPage 按 pinned 字段切「置顶」分组，
+     * 后端顺序必须与之一致，否则分组会把普通帖夹在置顶帖中间。
+     * 置顶组内部按 pinned_at 倒序（最近置顶的靠前），时间再相同才退回 created_at 倒序，保证稳定。
+     */
+    private Comparator<PostRecord> postListOrder() {
+        return Comparator
+                .comparing((PostRecord post) -> post.pinned).reversed()
+                .thenComparing(post -> post.pinned ? Objects.toString(post.pinnedAt, "") : "", Comparator.reverseOrder())
+                .thenComparing(post -> Objects.toString(post.createdAt, ""), Comparator.reverseOrder());
+    }
+
+    private Comparator<PostRecord> createdAtDesc() {
+        return Comparator.comparing((PostRecord post) -> Objects.toString(post.createdAt, ""), Comparator.reverseOrder());
     }
 
     private BoardRecord requireBoard(String boardId) {
@@ -1768,6 +1853,8 @@ class CommunityStore {
                 "body", post.body,
                 "tags", post.tags,
                 "status", post.status,
+                "pinned", post.pinned,
+                "pinnedAt", post.pinnedAt,
                 "author", post.author,
                 "linkedContentSnapshot", post.linkedContentSnapshot,
                 "linkedResourceSnapshot", post.linkedResourceSnapshot,
@@ -2505,6 +2592,8 @@ class CommunityStore {
         post.body = text(row, "body");
         post.tags = new ArrayList<>(stringList(row.get("tags")));
         post.status = text(row, "status");
+        post.pinned = Boolean.TRUE.equals(row.get("pinned"));
+        post.pinnedAt = iso(row.get("pinnedAt"));
         post.author = jsonMap(row.get("authorSnapshot"), text(row, "authorUserId"));
         post.linkedContentSnapshot = jsonMap(row.get("linkedContentSnapshot"), null);
         post.linkedResourceSnapshot = jsonMap(row.get("linkedResourceSnapshot"), null);
@@ -2952,6 +3041,8 @@ class PostRecord {
     String body;
     List<String> tags = new ArrayList<>();
     String status;
+    boolean pinned;
+    String pinnedAt;
     Map<String, Object> author;
     Map<String, Object> linkedContentSnapshot;
     Map<String, Object> linkedResourceSnapshot;

@@ -31,6 +31,11 @@ public class NoopCommunityPersistence implements CommunityPersistence {
     }
 
     @Override
+    public void touchBoardLastPostAt(String boardId, String lastPostAt) {
+        // 内存模式下 store 的 BoardRecord 已经是唯一真相，没有第二份要同步。
+    }
+
+    @Override
     public List<Map<String, Object>> loadBoards() {
         return List.of();
     }

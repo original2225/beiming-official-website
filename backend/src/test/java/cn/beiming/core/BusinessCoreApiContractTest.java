@@ -209,11 +209,15 @@ class BusinessCoreApiContractTest {
         // 185 → 186：个人档案页支持自助改昵称（PATCH /auth/me/profile）。
         // 186 → 187：个人档案页展示游玩记录（GET /profile/me/play-sessions）。
         // 187 → 188：游戏服插件上报游玩事件（POST /profile/internal/play-sessions/events）。
-        assertThat(apiRouteMappings).isEqualTo(188);
+        // 188 → 190：邀请码用户侧两条（GET /auth/me/invitations、
+        // GET /auth/me/invitations/{invitationId}/usage-records）。
+        assertThat(apiRouteMappings).isEqualTo(190);
         assertThat(apiRoutes).contains(
                 "/api/v1/auth/me",
                 "/api/v1/auth/me/profile",
                 "/api/v1/auth/me/contacts",
+                "/api/v1/auth/me/invitations",
+                "/api/v1/auth/me/invitations/{invitationId}/usage-records",
                 "/api/v1/profile/me/play-sessions",
                 "/api/v1/profile/internal/play-sessions/events",
                 "/api/v1/auth/me/email/code",

@@ -145,6 +145,56 @@ class CommunityEngagementCoreBehaviorContractTest {
     }
 
     @Test
+    @DisplayName("COM-PIN pins approved posts to the top of the public list and submit records board.lastPostAt")
+    void pinnedPostsAndBoardLastPostAt() throws Exception {
+        String boardId = createBoard("pin-flow").at("/data/boardId").asText();
+        // 新建板块还没有人发过帖，lastPostAt 必须是空。
+        assertThat(performJson(get("/api/v1/community/boards/" + boardId), 200).at("/data/lastPostAt").isNull()).isTrue();
+
+        String firstPostId = createPost(boardId, "pin-post-1").at("/data/postId").asText();
+        // 只建草稿不算发帖：私下半成品不能把板块刷成「有活跃」。
+        assertThat(performJson(get("/api/v1/community/boards/" + boardId), 200).at("/data/lastPostAt").isNull()).isTrue();
+        submitPost(firstPostId, "pin-post-1-submit");
+        approvePost(firstPostId);
+        String secondPostId = createPost(boardId, "pin-post-2").at("/data/postId").asText();
+        submitPost(secondPostId, "pin-post-2-submit");
+        approvePost(secondPostId);
+
+        // submit 之后板块的 lastPostAt 必须落值（这是本轮修的「永远为空」）。
+        assertThat(performJson(get("/api/v1/community/boards/" + boardId), 200).at("/data/lastPostAt").asText()).isNotBlank();
+
+        // 权限：置顶只给 ADMIN/OWNER，审核助手和普通用户都碰不到展示权重。
+        performJson(post("/api/v1/community/admin/posts/" + firstPostId + "/pin").header("Authorization", bearer("helper-token")),
+                Map.of("reason", "助手尝试置顶", "idempotencyKey", "pin-helper-1"), 403, 42001);
+        performJson(post("/api/v1/community/admin/posts/" + firstPostId + "/pin").header("Authorization", bearer("member-user-1-token")),
+                Map.of("reason", "用户尝试置顶", "idempotencyKey", "pin-member-1"), 403, 42001);
+
+        JsonNode pinned = performJson(post("/api/v1/community/admin/posts/" + firstPostId + "/pin").header("Authorization", bearer("admin-token")),
+                Map.of("reason", "置顶公告", "idempotencyKey", "pin-admin-1"), 200);
+        assertThat(pinned.at("/data/pinned").asBoolean()).isTrue();
+        assertThat(pinned.at("/data/pinnedAt").asText()).isNotBlank();
+
+        // 列表：置顶帖排最前，且带 pinned=true；后发的普通帖不能靠创建时间抢首位。
+        JsonNode list = performJson(get("/api/v1/community/posts").param("boardId", boardId), 200);
+        assertThat(list.at("/data/items/0/postId").asText()).isEqualTo(firstPostId);
+        assertThat(list.at("/data/items/0/pinned").asBoolean()).isTrue();
+        assertThat(list.at("/data/items/1/postId").asText()).isEqualTo(secondPostId);
+        assertThat(list.at("/data/items/1/pinned").asBoolean()).isFalse();
+
+        // 详情同样输出 pinned，前端详情页据此显示标记。
+        assertThat(performJson(get("/api/v1/community/posts/" + firstPostId), 200).at("/data/pinned").asBoolean()).isTrue();
+
+        JsonNode unpinned = performJson(post("/api/v1/community/admin/posts/" + firstPostId + "/unpin").header("Authorization", bearer("admin-token")),
+                Map.of("reason", "取消置顶", "idempotencyKey", "unpin-admin-1"), 200);
+        assertThat(unpinned.at("/data/pinned").asBoolean()).isFalse();
+        assertThat(unpinned.at("/data/pinnedAt").isNull()).isTrue();
+        for (JsonNode item : performJson(get("/api/v1/community/posts").param("boardId", boardId), 200).at("/data/items")) {
+            assertThat(item.at("/data/pinned").asBoolean()).isFalse();
+        }
+    }
+
+
+    @Test
     @DisplayName("COM-REACTION, COM-VOTE, and COM-REPORT cover interaction idempotency, poll eligibility, and report queues")
     void reactionVoteAndReportFlow() throws Exception {
         String boardId = createBoard("interaction-flow").at("/data/boardId").asText();

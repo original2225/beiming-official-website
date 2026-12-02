@@ -171,6 +171,31 @@ class ExamApiContractTest {
     }
 
     @Test
+    @DisplayName("EXAM-MANUAL manual review is open to HELPER while USER stays forbidden")
+    void helperCanManuallyReviewButUserCannot() throws Exception {
+        JsonNode created = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("ready-token")),
+                Map.of("applicationId", "app-ready", "idempotencyKey", "create-helper-review-1"), 201);
+        String sessionId = created.at("/data/sessionId").asText();
+        performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/submit").header("Authorization", bearer("ready-token")),
+                Map.of("idempotencyKey", "submit-helper-review-1", "answers", answers()), 200);
+
+        Map<String, Object> reviewBody = Map.of(
+                "idempotencyKey", "review-helper-1",
+                "manualScores", List.of(Map.of("questionId", "q-redstone-short", "score", 30, "comment", "ok")),
+                "result", "PASSED", "publicComment", "通过", "internalNote", "private note", "reason", "helper manual review");
+
+        // 批卷是协助工作，但普通考生不能给自己或别人阅卷。
+        performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/manual-review").header("Authorization", bearer("user-token")),
+                reviewBody, 403, 42001);
+
+        JsonNode reviewed = performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/manual-review").header("Authorization", bearer("helper-token")),
+                reviewBody, 200);
+        assertThat(reviewed.at("/data/status").asText()).isEqualTo("MANUAL_PASSED");
+        assertThat(reviewed.at("/data/result").asText()).isEqualTo("PASSED");
+        assertThat(reviewed.at("/data/manualReview/reviewerUserId").asText()).isEqualTo("helper");
+    }
+
+    @Test
     @DisplayName("EXAM-ME handles auto scoring, supplement, cancellation, current/history, and dependency boundaries")
     void stateMachineAndDependencyContract() throws Exception {
         performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("active-member-token")),
