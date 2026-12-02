@@ -11,45 +11,20 @@ import { AuthBook } from '../auth/AuthBook'
 import { cn } from '../../utils/cn'
 
 /**
- * 一级导航收到 5 项（花蝉 2026-11-30 选「布局 A」：叙事型骨架，导航不许堆成目录）。
+ * 一级导航（2026-12-02 花蝉定）：**六项全部是直接跳转的链接**，取消「先展开、再点子项」。
  *
- * 原来 11 项平铺，玩家第一眼看到的是「公告/指南/资源/状态/成员/素材/活动/日历/更新/社区」——
- * 全是目录名，没有一句在说「这里是什么、我该怎么进来」。现在按「玩家会问的问题」分组：
- * 怎么进（入服）→ 跟谁玩（社区）→ 有什么新东西（内容）→ 拿什么（资源）。
- * 路由一个没删，只是不再全都摊在第一层。
+ * 原来 5 项里 4 项是下拉分组，点击只展开不跳转，玩家要两下才到地方，
+ * 悬停与点击还各自管一半状态（12-01 那轮就是为修「点不开」才把它们统一到 openGroup）。
+ * 现在一级就是目的地：点哪去哪。原来藏在下拉里的二级页（公告/更新日志/活动/日历/素材库）
+ * 统一收进页脚 SiteFooter，导航条不再承担目录职能。
  */
-const NAV_GROUPS: { label: string; to?: string; items?: { label: string; to: string }[] }[] = [
+const NAV_LINKS: { label: string; to: string }[] = [
   { label: '首页', to: ROUTES.HOME },
-  {
-    label: '入服',
-    items: [
-      { label: '服务器状态', to: ROUTES.SERVER_STATUS },
-      { label: '新手指南', to: ROUTES.GUIDES },
-    ],
-  },
-  {
-    label: '社区',
-    items: [
-      { label: '社区板块', to: ROUTES.BOARDS },
-      { label: '成员名录', to: ROUTES.MEMBERS },
-    ],
-  },
-  {
-    label: '内容',
-    items: [
-      { label: '公告', to: ROUTES.ANNOUNCEMENTS },
-      { label: '更新日志', to: ROUTES.CHANGELOG },
-      { label: '活动', to: ROUTES.ACTIVITIES },
-      { label: '日历', to: ROUTES.CALENDAR },
-    ],
-  },
-  {
-    label: '资源',
-    items: [
-      { label: '资源下载', to: ROUTES.RESOURCES },
-      { label: '素材库', to: ROUTES.MATERIALS },
-    ],
-  },
+  { label: '服务器状态', to: ROUTES.SERVER_STATUS },
+  { label: '社区', to: ROUTES.BOARDS },
+  { label: '成员名录', to: ROUTES.MEMBERS },
+  { label: '指南', to: ROUTES.GUIDES },
+  { label: '资源', to: ROUTES.RESOURCES },
 ]
 
 /** 账户下拉里显示的身份中文名。枚举四档，界面别直接露英文。 */
@@ -83,8 +58,6 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
   const navigate = useNavigate()
   const { isAuthenticated, user, clearAuth } = useAuthStore()
   // 登录 / 注册是同一本活页册子的两页（花蝉 2026-11-28 定的）
-  /** 当前用「点击」展开的分组名：hover 归 CSS，点击归这里 —— 只靠 hover 触屏和手抖都点不开。 */
-  const [openGroup, setOpenGroup] = useState<string | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authPage, setAuthPage] = useState<'login' | 'register'>('login')
   /** 顶栏头像。/auth/me 不带 avatarUrl，只能从 /profile/me 取一次 —— 取回来之前仍显示首字母。 */
@@ -113,18 +86,6 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
       window.removeEventListener('beiming:avatar-updated', load)
     }
   }, [isAuthenticated])
-
-  // 点导航以外的地方就收起分组下拉，否则点开后会一直挂着。
-  useEffect(() => {
-    if (!openGroup) return undefined
-    const onDown = (event: PointerEvent) => {
-      const target = event.target as Element | null
-      if (target?.closest?.('.bm-nav-links')) return
-      setOpenGroup(null)
-    }
-    document.addEventListener('pointerdown', onDown)
-    return () => document.removeEventListener('pointerdown', onDown)
-  }, [openGroup])
 
   const openLogin = () => { setAuthPage('login'); setAuthOpen(true) }
 
@@ -212,95 +173,27 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
           </Link>
 
           <div className="flex items-center gap-1 bm-nav-links">
-            {NAV_GROUPS.map((group) => {
-              if (group.to) {
-                const active = isActive(group.to)
-                return (
-                  <Link
-                    key={group.label}
-                    to={group.to}
-                    className={`relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
-                      focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
-                      ${active ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
-                  >
-                    {group.label}
-                    {active && (
-                      <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
-                    )}
-                  </Link>
-                )
-              }
-
-              const active = group.items!.some((i) => isActive(i.to))
+            {NAV_LINKS.map((item) => {
+              const active = isActive(item.to)
               return (
-                // 悬停和点击都走 openGroup 一个状态源。之前悬停归 CSS(:group-hover)、点击归 React，
-                // 两条通道各管一半：悬停 A 再点 B 会两个面板同时开着，触屏点完也收不干净
-                // （2026-12-01 花蝉报「顶部栏悬停的时候未能正常交互」）。
-                // pt-2 留给指针过渡，鼠标往下挪的瞬间不至于出界。
-                <div
-                  key={group.label}
-                  className="relative shrink-0"
-                  onPointerEnter={() => setOpenGroup(group.label)}
-                  onPointerLeave={() => setOpenGroup((current) => (current === group.label ? null : current))}
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
+                    focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
+                    ${active ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
                 >
-                  <button
-                    type="button"
-                    /* 点击只负责「打开」，不做 toggle。
-                       真实鼠标必然先 hover 再按下：hover 已经通过 onPointerEnter 展开了，
-                       这里再 toggle 就会把它关掉 —— 用户看到的是「下拉闪一下就没了 / 点了没反应」
-                       （2026-12-01 花蝉连报两次「按钮点不了」就是这个）。
-                       关闭走两条路：鼠标移出整组、或点页面别处。触屏没有 hover，点一下打开、点别处关。 */
-                    onClick={() => setOpenGroup(group.label)}
-                    onFocus={() => setOpenGroup(group.label)}
-                    aria-expanded={openGroup === group.label}
-                    aria-haspopup="true"
-                    className={`relative whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
-                      focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
-                      ${active || openGroup === group.label ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
-                  >
-                    {group.label}
-                    {active && (
-                      <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
-                    )}
-                  </button>
-                  <div
-                    className={`bm-nav-drop absolute left-0 top-full pt-2 z-50 ${
-                      openGroup === group.label ? 'block' : 'hidden'
-                    }`}
-                  >
-                    <div className="min-w-[9.5rem] panel-ink p-1.5 shadow-lg">
-                      {group.items!.map((item) => (
-                        <Link
-                          key={item.to}
-                          to={item.to}
-                          onClick={() => setOpenGroup(null)}
-                          className={`block whitespace-nowrap px-3 py-1.5 text-sm rounded-md transition-colors
-                            ${isActive(item.to)
-                              ? 'text-ochre bg-ink-700/40'
-                              : 'text-text-secondary hover:text-text-primary hover:bg-ink-700/30'
-                            }`}
-                        >
-                          {item.label}
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                  {item.label}
+                  {active && (
+                    <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
+                  )}
+                </Link>
               )
             })}
 
-            {/* 账户区：一个主 CTA + 一个账户胶囊。
-                原来右侧就一个橙色裸字「huachan」，既不像按钮也不像入口，看着像调试信息。 */}
+            {/* 账户区。原来这里还有个橙色「进入服务器」按钮，2026-12-02 花蝉说没必要——
+                服务器状态已经在导航里，CTA 重复；未登录时它还会把人引到需要登录的页面。 */}
             <div className="bm-nav-divider ml-5 pl-5 border-l border-ink/10 flex items-center gap-3">
-              <Link
-                to={ROUTES.SERVER_STATUS}
-                className="hidden md:inline-flex items-center h-9 px-4 rounded-full
-                  border border-ochre/45 text-ochre text-xs font-medium tracking-wide
-                  hover:bg-ochre/10 hover:border-ochre/75 transition-colors"
-              >
-                进入服务器
-              </Link>
-
               {isAuthenticated ? (
                 // 点头像不再直接跳个人页：先出账户下拉，信息一眼看全，
                 // 想改资料再点进去。花蝉 2026-12-01 提的。

@@ -25,6 +25,7 @@ import { PublicNav } from './PublicNav'
 import { AdminSidebar } from './AdminSidebar'
 import { InkWashBg } from '../community/InkWashBg'
 import { WaterDropSidebar } from './WaterDropSidebar'
+import { SiteFooter } from './SiteFooter'
 import { PageErrorBoundary } from './PageErrorBoundary'
 import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
@@ -115,6 +116,8 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       <main className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pr-24')}>
         {children}
       </main>
+      {/* 页脚承接顶栏不再承载的二级入口（公告/更新日志/活动/日历/素材库），2026-12-02 */}
+      <SiteFooter />
     </div>
   )
 }
