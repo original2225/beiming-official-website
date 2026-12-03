@@ -160,7 +160,7 @@
   }
   .btn-ink-ghost-active {
     border-color: var(--color-ochre);
-    color: var(--color-ochre);
+    color: #E0A566; /* 深底亮版：4.77:1，见下方深色对比度说明 */
     background-color: rgba(184, 115, 51, 0.12);
   }
 
@@ -1442,7 +1442,7 @@
   .bm-drop-profile-role {
     margin-top: 2px;
     font-size: 0.7rem;
-    color: var(--color-ochre);
+    color: #E0A566; /* 深底亮版：6.16:1 */
   }
 
   .bm-drop-profile-links {
@@ -1477,7 +1477,7 @@
     border-radius: 8px;
     background: transparent;
     font-size: 0.75rem;
-    color: var(--color-cinnabar, #b4503c);
+    color: #E87676; /* 深底亮版：4.88:1 */
     cursor: pointer;
     transition: background 150ms ease;
   }
@@ -1759,4 +1759,19 @@
     outline: 2px solid var(--color-ochre, #B08948);
     outline-offset: 2px;
   }
+}
+
+/* 2026-12-03：这三个色在深底上不够亮 —— 实测
+     赭 #B87333 落在 rgb(40,40,40) 上只有 3.91、落在 rgb(62,54,45) 上 3.15，
+     朱 #B93A3A 落在 rgb(40,40,40) 上只有 2.63，都低于 AA 的 4.5。
+     深色主题用亮一档的同色相，浅色（.paper-light）沿用原来的深色版。 */
+/* 浅色主题下这几个位置是纸底，深版色对比度反而不足，回落原色 */
+.paper-light .btn-ink-ghost-active {
+  color: var(--color-ochre);
+}
+.paper-light .bm-drop-profile-role {
+  color: var(--color-ochre);
+}
+.paper-light .bm-drop-profile-signout {
+  color: var(--color-cinnabar);
 }
