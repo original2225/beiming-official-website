@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Quote,
   Send,
+  Shield,
   ThumbsUp,
   X,
 } from 'lucide-react'
@@ -30,6 +31,8 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
+import { useCurrentUser } from '../../hooks/useCurrentUser'
+import { deleteAdminPost, pinPost, unpinPost } from '../../api/modules/admin'
 import {
   createComment,
   getComments,
@@ -266,6 +269,15 @@ export function PostDetailPage() {
   const [commentNotice, setCommentNotice] = useState('')
   const [posting, setPosting] = useState(false)
   const [liked, setLiked] = useState(false)
+  // 管理动作只对 ADMIN / OWNER 开放（后端 pin/unpin/delete 也是这么放的，HELPER 会被 403）
+  const currentUser = useCurrentUser()
+  const canManage = currentUser?.role === 'ADMIN' || currentUser?.role === 'OWNER'
+  const [manageOpen, setManageOpen] = useState(false)
+  const [manageReason, setManageReason] = useState('')
+  const [manageBusy, setManageBusy] = useState('')
+  const [manageNotice, setManageNotice] = useState('')
+  const [manageError, setManageError] = useState('')
+  const [pinnedNow, setPinnedNow] = useState(false)
   const [likeCount, setLikeCount] = useState(0)
   const [actionError, setActionError] = useState('')
   const [reportOpen, setReportOpen] = useState(false)
@@ -296,6 +308,7 @@ export function PostDetailPage() {
     setLikeCount(current.likeCount)
     // 刷新后保持「已赞」状态，否则用户会以为没点上、再点一次实际是取消。
     setLiked(current.likedByMe === true)
+    setPinnedNow(current.pinned === true)
   }, [rawPost])
 
   const comments: CommunityComment[] = (rawComments?.items ?? [])
@@ -384,6 +397,37 @@ export function PostDetailPage() {
       setCommentError(e instanceof Error ? e.message : '评论提交失败，请稍后重试。')
     } finally {
       setPosting(false)
+    }
+  }
+
+  const handleManage = async (action: 'pin' | 'unpin' | 'delete') => {
+    if (!postId) return
+    const trimmed = manageReason.trim()
+    if (trimmed.length === 0) {
+      setManageError('请先填写处理说明，它会进审计。')
+      return
+    }
+    setManageBusy(action)
+    setManageError('')
+    setManageNotice('')
+    try {
+      const body = { reason: trimmed, idempotencyKey: `admin-${action}-${postId}-${Date.now()}` }
+      if (action === 'pin') {
+        await pinPost(postId, body)
+        setPinnedNow(true)
+        setManageNotice('已置顶，列表里会排在最前面。')
+      } else if (action === 'unpin') {
+        await unpinPost(postId, body)
+        setPinnedNow(false)
+        setManageNotice('已取消置顶。')
+      } else {
+        await deleteAdminPost(postId, body)
+        setManageNotice('已删除。')
+      }
+    } catch (e) {
+      setManageError(e instanceof ApiError ? e.message : '操作失败，请稍后重试。')
+    } finally {
+      setManageBusy('')
     }
   }
 
@@ -487,10 +531,59 @@ export function PostDetailPage() {
                   举报
                 </button>
               )}
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setManageOpen((open) => !open)}
+                  className="btn-ink-ghost inline-flex items-center gap-1 text-xs"
+                >
+                  <Shield size={13} />
+                  管理
+                </button>
+              )}
             </div>
           </div>
 
           {actionError && <span className="text-xs text-cinnabar">{actionError}</span>}
+
+          {canManage && manageOpen && (
+            <div className="mt-3 border border-rim p-3 flex flex-col gap-2">
+              <label className="flex flex-col gap-1 text-xs text-text-muted" htmlFor="post-manage-reason">
+                处理说明（进审计，用户不可见）
+                <input
+                  id="post-manage-reason"
+                  value={manageReason}
+                  onChange={(event) => setManageReason(event.target.value)}
+                  placeholder="例如：活动公告置顶一周"
+                  className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-ink text-xs"
+                  disabled={manageBusy !== ''}
+                  onClick={() => void handleManage(pinnedNow ? 'unpin' : 'pin')}
+                >
+                  {pinnedNow ? '取消置顶' : '置顶'}
+                </button>
+              </div>
+              {/* 删除不可恢复，视觉权重压在说明行尾部，不做成并排的醒目按钮 */}
+              <p className="text-xs text-text-muted">
+                删除后不可恢复。
+                <button
+                  type="button"
+                  className="ml-1 text-cinnabar/80 hover:text-cinnabar hover:underline underline-offset-2"
+                  disabled={manageBusy !== ''}
+                  onClick={() => void handleManage('delete')}
+                >
+                  删除本帖
+                </button>
+              </p>
+              {manageNotice && <span className="text-xs text-jade">{manageNotice}</span>}
+              {manageError && <span className="text-xs text-cinnabar">{manageError}</span>}
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <MessageSquare size={18} className="text-ochre" />

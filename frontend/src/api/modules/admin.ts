@@ -75,6 +75,13 @@ export const rejectPost = (postId: string) => patch<unknown>(`/api/v1/community/
 // 下线必须带 reason + publicReason：后端 validateReason / validateRequiredString 都会拒空，
 // 只发空 PATCH 看着点了、实际 400/40001。
 export const offlinePost = (postId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/offline`, body)
+/** 置顶 / 取消置顶 / 删除：后端只放 ADMIN、OWNER，且三条都要求 reason（进审计）。 */
+export const pinPost = (postId: string, body: unknown) =>
+  post<unknown>(`/api/v1/community/admin/posts/${postId}/pin`, body)
+export const unpinPost = (postId: string, body: unknown) =>
+  post<unknown>(`/api/v1/community/admin/posts/${postId}/unpin`, body)
+export const deleteAdminPost = (postId: string, body: unknown) =>
+  patch<unknown>(`/api/v1/community/admin/posts/${postId}/delete`, body)
 export const offlineComment = (commentId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/comments/${commentId}/offline`, body)
 /** 评论待审队列：机器初筛判「可疑」的才进来，正常内容不会出现在这里。 */
 export const getAdminComments = (params?: Record<string, string | number | boolean | undefined>) =>

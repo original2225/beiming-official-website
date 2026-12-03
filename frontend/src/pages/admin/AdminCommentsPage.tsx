@@ -220,7 +220,7 @@ export function AdminCommentsPage() {
                   </label>
                   <input
                     id={`reason-${row.commentId}`}
-                    className="input-ink text-sm"
+                    className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                     placeholder="例如：含外部联系方式，按社区规范驳回"
