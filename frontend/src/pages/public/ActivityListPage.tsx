@@ -88,6 +88,14 @@ export function ActivityListPage() {
           )}
         </form>
 
+        {/* 页码与总数取自响应 total：只有一页时 Pagination 不渲染，这一行保证页码始终可见 */}
+        {!loading && !error && !!data && data.total > 0 && (
+          <p className="mb-4 text-xs text-text-muted">
+            共 {data.total} 个活动 · 第 {page} / {Math.max(1, Math.ceil(data.total / pageSize))} 页
+            {keyword && <> · 检索「{keyword}」</>}
+          </p>
+        )}
+
         {loading && <LoadingState text="正在加载活动" />}
         {!loading && error && (
           <ErrorState message="活动加载失败" onRetry={() => setReloadKey((key) => key + 1)} />

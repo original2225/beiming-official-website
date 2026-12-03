@@ -2,7 +2,7 @@
  * 更新日志列表页 —— 类型筛选只在接口有数据时出现，空数据必须落在具体空态上。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const items = [
@@ -56,5 +56,62 @@ describe('更新日志页', () => {
     getChangelogReleases.mockResolvedValue({ items: [], page: 1, pageSize: 12, total: 0 })
     renderPage()
     expect(await screen.findByText('暂无更新记录')).toBeTruthy()
+  })
+
+  it('真的把 page/pageSize 传给接口，并用响应 total 渲染页码', async () => {
+    getChangelogReleases.mockImplementation(async (params?: Record<string, unknown>) => ({
+      items,
+      page: Number(params?.page ?? 1),
+      pageSize: Number(params?.pageSize ?? 12),
+      total: 30,
+    }))
+    renderPage()
+
+    expect(await screen.findByText('十二月版本更新')).toBeTruthy()
+    expect(getChangelogReleases).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 12 }))
+    expect(screen.getByText('共 30 条更新')).toBeTruthy()
+    // total=30 / pageSize=12 → 3 页
+    expect(screen.getByText('1 / 3')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
+    expect(getChangelogReleases).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 12 }))
+  })
+
+  it('页码超出范围（总数不为 0 但当前页为空）不说「暂无记录」', async () => {
+    getChangelogReleases.mockImplementation(async (params?: Record<string, unknown>) => {
+      const page = Number(params?.page ?? 1)
+      return { items: page > 1 ? [] : items, page, pageSize: 12, total: 30 }
+    })
+    renderPage()
+
+    expect(await screen.findByText('十二月版本更新')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+
+    expect(await screen.findByText('这一页没有更新')).toBeTruthy()
+    expect(screen.queryByText('暂无更新记录')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '回到第一页' }))
+    expect(await screen.findByText('十二月版本更新')).toBeTruthy()
+  })
+
+  it('按类型筛选后无结果时区分「筛选无结果」，并能一键回到全部', async () => {
+    getChangelogReleases.mockImplementation(async (params?: Record<string, unknown>) => {
+      const type = params?.type as string | undefined
+      return type
+        ? { items: [], page: 1, pageSize: 12, total: 0 }
+        : { items, page: 1, pageSize: 12, total: items.length }
+    })
+    renderPage()
+
+    expect(await screen.findByText('十二月版本更新')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '服务端版本' }))
+
+    expect(await screen.findByText('该类型暂无更新')).toBeTruthy()
+    expect(getChangelogReleases).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'SERVER_VERSION', page: 1 }))
+
+    fireEvent.click(screen.getByRole('button', { name: '查看全部更新' }))
+    expect(await screen.findByText('十二月版本更新')).toBeTruthy()
+    expect(getChangelogReleases).toHaveBeenLastCalledWith(expect.objectContaining({ type: undefined }))
   })
 })

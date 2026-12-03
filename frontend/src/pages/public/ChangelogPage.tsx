@@ -74,15 +74,29 @@ export function ChangelogPage() {
           <ErrorState message="更新日志加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
         )}
         {!loading && !error && data && data.items.length === 0 && (
-          <EmptyState
-            title={type ? '该类型暂无更新' : '暂无更新记录'}
-            text={type ? '这个类型下还没有发布记录，可以切换到其他类型或查看全部。' : '项目还没有发布更新日志，版本变更会按时间记录在这里。'}
-            action={type ? (
-              <button type="button" onClick={() => chooseType('')} className="btn-ink-ghost px-4 py-1.5 text-xs">
-                查看全部更新
-              </button>
-            ) : undefined}
-          />
+          data.total > 0 ? (
+            // 有数据但当前页为空 = 页码越界（两次请求之间数据变少才会出现），
+            // 不能盖成「还没有发布记录」
+            <EmptyState
+              title="这一页没有更新"
+              text={`目前共有 ${data.total} 条更新记录，当前页码已经超出范围。`}
+              action={(
+                <button type="button" onClick={reset} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                  回到第一页
+                </button>
+              )}
+            />
+          ) : (
+            <EmptyState
+              title={type ? '该类型暂无更新' : '暂无更新记录'}
+              text={type ? '这个类型下还没有发布记录，可以切换到其他类型或查看全部。' : '项目还没有发布更新日志，版本变更会按时间记录在这里。'}
+              action={type ? (
+                <button type="button" onClick={() => chooseType('')} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                  查看全部更新
+                </button>
+              ) : undefined}
+            />
+          )
         )}
         {!loading && !error && !!data?.items.length && (
           <ol className="space-y-3">
@@ -116,6 +130,11 @@ export function ChangelogPage() {
 
         {!!data && data.total > pageSize && (
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
+        )}
+        {!!data && data.total > 0 && (
+          <p className="mt-2 text-center text-xs text-text-muted">
+            共 {data.total} 条更新{type ? '（当前按发布类型筛选）' : ''}
+          </p>
         )}
       </div>
     </PageLayout>

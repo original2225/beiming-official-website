@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ApiError } from '../../types/api'
 
 const release = {
   releaseId: 'r-1',
@@ -64,5 +65,25 @@ describe('更新日志详情页', () => {
     getChangelogRelease.mockResolvedValue({ releaseId: 'r-empty', title: '空版本' })
     renderPage()
     expect(await screen.findByText('暂无更新说明')).toBeTruthy()
+  })
+
+  it('版本不存在或未公开（404/49300）给专门文案，并保留重试入口', async () => {
+    getChangelogRelease.mockRejectedValueOnce(new ApiError(49300, 'changelog release not found'))
+    renderPage()
+
+    expect(await screen.findByText('这个版本不存在，或者还没有公开。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy()
+    // 失败时不能把标题区留在页面上
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  })
+
+  it('相邻版本列表取不到时详情照常显示，只是不渲染相邻导航', async () => {
+    getChangelogReleases.mockRejectedValueOnce(new ApiError(500, 'boom'))
+    renderPage()
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('十二月版本更新')
+    expect(screen.getByText('活动报名')).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: '相邻内容' })).toBeNull()
   })
 })

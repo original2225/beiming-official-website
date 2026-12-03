@@ -1,6 +1,6 @@
 /** 活动详情页 —— 面包屑 + 活动信息 + 正文排版 + 相邻活动 */
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, Link } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -43,6 +43,15 @@ interface ActivityBrief {
   title: string
 }
 
+/**
+ * 详情接口的两种「不能看」在响应里是不同错误码：
+ * · 49600 —— 活动不存在，或状态已不在公开可见集合里（下架/归档/删除），后端对两者返回同一个码，前端无法再细分；
+ * · 41000/41001/41003 —— 未登录 / 会话失效 / token 格式错误。
+ * 把这两种当成「加载失败」会让用户反复重试一个根本不会成功的请求。
+ */
+const ACTIVITY_NOT_FOUND = 49600
+const AUTH_ERROR_CODES = [41000, 41001, 41003]
+
 export function ActivityDetailPage() {
   const { id } = useParams<{ id: string }>()
   const [reloadKey, setReloadKey] = useState(0)
@@ -70,7 +79,32 @@ export function ActivityDetailPage() {
         <ContentBreadcrumb section="活动" to={ROUTES.ACTIVITIES} current={data?.title} />
 
         {loading && <LoadingState text="正在加载活动" />}
-        {!loading && error && (
+
+        {!loading && error && error.code === ACTIVITY_NOT_FOUND && (
+          <EmptyState
+            title="活动不存在或已下线"
+            text="这个活动可能已经结束并下架，或者链接里的编号有误。可以回活动列表看看现在有哪些安排。"
+            action={(
+              <Link to={ROUTES.ACTIVITIES} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                查看全部活动
+              </Link>
+            )}
+          />
+        )}
+
+        {!loading && error && AUTH_ERROR_CODES.includes(error.code) && (
+          <EmptyState
+            title="需要登录后才能查看"
+            text="当前还没有登录，或登录状态已经失效。登录之后再回到这一页即可，不需要重新找链接。"
+            action={(
+              <Link to={ROUTES.LOGIN} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                去登录
+              </Link>
+            )}
+          />
+        )}
+
+        {!loading && error && error.code !== ACTIVITY_NOT_FOUND && !AUTH_ERROR_CODES.includes(error.code) && (
           <ErrorState message="活动加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
         )}
 
@@ -114,10 +148,13 @@ export function ActivityDetailPage() {
           </>
         )}
 
-        <AdjacentNav
-          previous={previous && { to: `${ROUTES.ACTIVITIES}/${previous.activityId}`, title: previous.title }}
-          next={next && { to: `${ROUTES.ACTIVITIES}/${next.activityId}`, title: next.title }}
-        />
+        {/* 活动不存在时不该再给上一篇/下一篇，否则用户会顺着导航继续点进 404 */}
+        {data && (
+          <AdjacentNav
+            previous={previous && { to: `${ROUTES.ACTIVITIES}/${previous.activityId}`, title: previous.title }}
+            next={next && { to: `${ROUTES.ACTIVITIES}/${next.activityId}`, title: next.title }}
+          />
+        )}
       </article>
     </PageLayout>
   )

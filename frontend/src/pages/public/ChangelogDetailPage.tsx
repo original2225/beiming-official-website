@@ -92,7 +92,18 @@ export function ChangelogDetailPage() {
 
         {loading && <LoadingState text="正在加载更新日志" />}
         {!loading && error && (
-          <ErrorState message="更新日志加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
+          <ErrorState
+            message={
+              error.code === 49300
+                ? '这个版本不存在，或者还没有公开。'
+                : error.code === 49130 || error.code === 49131 || error.code === 49132
+                  ? '版本信息依赖的内容服务暂时不可用，请稍后再试。'
+                  : error.code < 0
+                    ? '网络异常，没能加载更新日志，请检查连接后重试。'
+                    : `更新日志加载失败（错误码 ${error.code}）`
+            }
+            onRetry={() => setReloadKey((key) => key + 1)}
+          />
         )}
 
         {data && (

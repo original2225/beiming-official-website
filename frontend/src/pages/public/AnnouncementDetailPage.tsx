@@ -1,6 +1,6 @@
 /** 公告详情页 —— 面包屑 + 正文排版 + 相邻公告 */
 import { useEffect, useState } from 'react'
-import { useParams, useLocation } from 'react-router-dom'
+import { Link, useParams, useLocation } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -16,13 +16,20 @@ import { ROUTES } from '../../constants/routes'
 import { tagsOf, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
 
-/** 详情接口比前端 ContentDetailView 多返回分类、标签和作者，按实际形状读 */
+/**
+ * 详情接口比前端 ContentDetailView 多返回分类、标签和作者，按实际形状读。
+ *
+ * 字段取自 ContentModule.detailMap()：contentId / type / slug / title / summary /
+ * coverUrl / category{...}|null / tags[{...}] / visibility / authorDisplayName /
+ * memberSnapshot / publishedAt / updatedAt / createdAt / visibleFrom / visibleUntil /
+ * body / seo —— **没有 `content` 字段**，旧实现回退读它，那个分支永远拿不到值。
+ */
 interface AnnouncementDetail {
   title: string
   summary?: string
   body?: string
-  content?: string
   publishedAt?: string
+  updatedAt?: string
   category?: unknown
   tags?: unknown
   authorDisplayName?: string
@@ -53,7 +60,7 @@ export function AnnouncementDetailPage() {
   const previous = index > 0 ? list?.items[index - 1] : undefined
   const next = index >= 0 && list ? list.items[index + 1] : undefined
 
-  const body = data?.body ?? data?.content ?? ''
+  const body = data?.body ?? ''
   const category = textOf(data?.category)
   const tags = tagsOf(data?.tags)
 
@@ -64,10 +71,30 @@ export function AnnouncementDetailPage() {
 
         {loading && <LoadingState text="正在加载公告" />}
         {!loading && error && (
-          <ErrorState message="公告加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
+          <div>
+            {/* 后端把「不存在」和「不再公开」分成两个码，界面不能都盖成一句「加载失败」 */}
+            <ErrorState
+              message={
+                error.code === 43400
+                  ? '找不到这条公告，链接可能已经失效。'
+                  : error.code === 43412
+                    ? '这条公告已经下线，或者还没到公开时间。'
+                    : error.code < 0
+                      ? '网络异常，没能加载公告，请检查连接后重试。'
+                      : `公告加载失败（错误码 ${error.code}）`
+              }
+              onRetry={() => setReloadKey((key) => key + 1)}
+            />
+            <p className="mt-2 text-center text-xs text-text-muted">
+              <Link to={ROUTES.ANNOUNCEMENTS} className="text-ochre transition-colors hover:text-indigo">
+                先看看其他公告
+              </Link>
+            </p>
+          </div>
         )}
 
-        {(initialTitle || data?.title) && (
+        {/* 标题占位只在加载中出现；请求失败时不能把标题留着，否则看起来像加载成功了 */}
+        {(data?.title || (loading && initialTitle)) && (
           <header>
             <h1
               style={{ viewTransitionName: `ann-title-${id ?? 'unknown'}` }}
