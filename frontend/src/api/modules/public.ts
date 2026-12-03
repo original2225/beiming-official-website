@@ -105,6 +105,31 @@ function mapGuide<T extends BackendGuide>(guide: T): T & GuideSummary {
   }
 }
 
+/** 后端成员项的 `group` 是成员组对象（含 name），`minecraftId` 才是游戏名。 */
+type BackendMember = Partial<MemberSummary> & {
+  group?: BackendCategory
+  minecraftId?: unknown
+  status?: unknown
+  joinedAt?: unknown
+}
+
+function mapMember(member: BackendMember): MemberSummary {
+  return {
+    memberId: String(member.memberId ?? ''),
+    displayName: String(member.displayName ?? ''),
+    avatarUrl: typeof member.avatarUrl === 'string' && member.avatarUrl ? member.avatarUrl : undefined,
+    minecraftName: typeof member.minecraftId === 'string' && member.minecraftId
+      ? member.minecraftId
+      : (typeof member.minecraftName === 'string' ? member.minecraftName : undefined),
+    groupName: categoryName(member.group) || (typeof member.groupName === 'string' ? member.groupName : undefined),
+    status: typeof member.status === 'string' ? member.status : undefined,
+    joinedAt: typeof member.joinedAt === 'string' ? member.joinedAt : undefined,
+    bio: typeof member.bio === 'string' ? member.bio : undefined,
+    featuredWorkCount: numberOrZero(member.featuredWorkCount),
+    milestoneCount: numberOrZero(member.milestoneCount),
+  }
+}
+
 function mapPage<T, U>(page: PageResult<T>, mapper: (item: T) => U): PageResult<U> {
   return {
     ...page,
@@ -182,7 +207,8 @@ export const getOnlineMapOverview = () => get<unknown>(ep.onlineMap.overview())
 export const getOnlineMapEmbed = () => get<unknown>(ep.onlineMap.embed())
 
 // ── 成员 ──
-export const getMembers = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<MemberSummary>>(ep.profile.members(), { params })
+export const getMembers = async (params?: Record<string, string | number | boolean | undefined>) =>
+  mapPage(await get<PageResult<BackendMember>>(ep.profile.members(), { params }), mapMember)
 export const getMemberDetail = (memberId: string) => get<unknown>(ep.profile.member(memberId))
 
 // ── 指南反馈 ──

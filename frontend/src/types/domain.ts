@@ -130,10 +130,16 @@ export interface PostSummary {
 }
 
 /** 成员列表项，成员展示页和首页成员区用 */
+/** 公开成员档案摘要。后端 `group` 是对象，经 public.ts 归一成 groupName。 */
 export interface MemberSummary {
   memberId: string
   displayName: string
   groupName?: string
   avatarUrl?: string
   minecraftName?: string
+  status?: string
+  joinedAt?: string
+  bio?: string
+  featuredWorkCount?: number
+  milestoneCount?: number
 }
