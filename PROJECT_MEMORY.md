@@ -1522,4 +1522,6 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 **做法（三张一致，后续沿用）**：左侧列表 + 右侧就地处理面板，不弹窗不跳页；页内权限分两档（路由守卫取最低档 HELPER，高权限动作在页内 `hasRole('ADMIN')` 再收一次）；loading / error / empty 三态分离，**接口失败绝不显示成空列表**；必填字段本地先拦，别让人点了才看英文错误码。
 
-**下一步**：通知发布（`POST /notifications/admin/messages`，必填 `recipientUserIds` 1~200、`title` 2~80、`body` 1~2000、`type`、`reason`），需要先做收件人选择器。
+4. `4b6c846` **通知投递页补手动发通知**：`POST /notifications/admin/messages`，必填 `recipientUserIds`（1~200）、`title`（2~80）、`body`（1~2000）、`type`（10 种）、`reason`。收件人用 `GET /auth/admin/users?keyword=` 搜人后多选 —— **注意 `AdminUserView.id` 才是后端 `userSummary` 的 id，按 `userId` 读永远是 undefined**（这个坑 11 月底踩过一次）。
+
+**P1 收口**：前端 47 文件 / 216 用例、后端 765 用例全绿。下一步 P2（社区页列表详情写操作）见 `.local-docs/plan-2026-12-05.md`。
