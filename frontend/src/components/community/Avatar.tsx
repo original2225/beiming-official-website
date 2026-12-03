@@ -24,7 +24,13 @@ export function Avatar({ name, url, size = 'md', className }: AvatarProps) {
       )}
     >
       {url ? (
-        <img src={url} alt={name} className="w-full h-full object-cover pixel-perfect" />
+        <img
+          src={url}
+          alt={name}
+          loading="lazy"
+          decoding="async"
+          className="w-full h-full object-cover pixel-perfect"
+        />
       ) : (
         <span>{initial}</span>
       )}

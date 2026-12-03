@@ -1363,3 +1363,18 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
   两个都要 ≤1。
 - 已知无害现象：自动化浏览器会把标签标题前缀改成一个 emoji（工具端注入），
   `src` 与 `dist` 里都搜不到该字符，真实浏览器不受影响 —— 验收时别当成自己的 bug。
+
+## 2026-12-03｜R12 字体与首屏
+
+- **字体样式表会阻塞渲染**：`index.html` 里 Google Fonts 的 `<link rel=stylesheet>` 是渲染阻塞资源，
+  而中文字体的 CSS 本身 225 KB（Google 把 Noto Serif SC 按 unicode-range 切成上百个分片，
+  光是 woff2 地址列表就这么多）。改成 `preload` + `media="print" onload="this.media='all'"`，
+  首屏不等它；`<noscript>` 保留回退。实测 DCL 88ms / FCP 148ms。
+- **字体是否生效的判据**（容易踩假结论）：量文字宽度对中文无效（全角永远 1em），
+  `document.fonts.check()` 会假阳性（文件 200 空响应也返回 true）。
+  可靠的是数 `[...document.fonts]` 里 `status === 'loaded'` 的数量 > 0
+  （中文按 unicode-range 分片、按需加载，大部分 unloaded 是正常的），
+  最终用截图放大辨认笔画。本轮 Noto Serif 14 / Sans 16 / ZCOOL 3 个分片 loaded。
+- `--font-calligraphy` 原兜底是 `cursive`，中文下会落到系统某个英文手写体，已改 `serif`。
+- `public/` 里**没有**任何自托管字体（`public/fonts` 不存在），站点完全依赖 Google Fonts。
+  想彻底去外链就得自托管子集（约 4 MB），属于后续独立一轮的事，别顺手做一半。

@@ -5,7 +5,7 @@
   /* 字体 */
   --font-display: "Noto Serif SC", "Songti SC", "SimSun", "STSong", serif;
   --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
-  --font-calligraphy: "ZCOOL XiaoWei", "Noto Serif SC", cursive;
+  --font-calligraphy: "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", serif;
 
   /* 墨色 */
   --color-ink-900: #1A1A1A;

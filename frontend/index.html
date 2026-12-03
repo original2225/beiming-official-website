@@ -31,10 +31,27 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- 中文字体的 CSS 本身就有 200 KB 以上（Google 按 unicode-range 切成上百个分片），
+         且 fonts.gstatic.com 在国内时常抽风。用 media=print → onload 切回 all 的方式
+         让它不阻塞首屏：字体晚到只是换一次字形，页面不该为它空等。
+         关掉 JS 时走 noscript 分支，仍然拿到字体（宁可慢，不要没有）。 -->
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@400;700;900&family=ZCOOL+XiaoWei&display=swap"
-      rel="stylesheet"
     />
+    <link
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@400;700;900&family=ZCOOL+XiaoWei&display=swap"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@400;700;900&family=ZCOOL+XiaoWei&display=swap"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root"></div>
