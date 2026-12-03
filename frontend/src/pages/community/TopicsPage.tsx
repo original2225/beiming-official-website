@@ -9,7 +9,7 @@
  * 不受限（后端 `filterTopicsByStreak` 里的 `canOpenTopicFreely`）。
  */
 
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Hash } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
@@ -21,14 +21,30 @@ import { useRequest } from '../../hooks/useRequest'
 import { getTopics, type TopicView } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 
+type TopicSort = 'count' | 'name'
+
 export function TopicsPage() {
   const { data, loading, error, run } = useRequest<TopicView[]>()
+  const [keyword, setKeyword] = useState('')
+  const [sort, setSort] = useState<TopicSort>('count')
 
   useEffect(() => {
     run(getTopics)
   }, [run])
 
-  const topics = data ?? []
+  const allTopics = data ?? []
+
+  const topics = useMemo(() => {
+    const needle = keyword.trim().toLowerCase()
+    const filtered = needle
+      ? allTopics.filter((topic) => topic.tag.toLowerCase().includes(needle))
+      : allTopics
+    return [...filtered].sort((a, b) =>
+      sort === 'count'
+        ? b.postCount - a.postCount || a.tag.localeCompare(b.tag)
+        : a.tag.localeCompare(b.tag),
+    )
+  }, [allTopics, keyword, sort])
 
   return (
     <PageLayout variant="public">
@@ -42,7 +58,50 @@ export function TopicsPage() {
 
       {!loading && error && <ErrorState message="话题暂时取不到，请稍后再试。" onRetry={() => run(getTopics)} />}
 
-      {!loading && !error && topics.length === 0 && (
+      {!loading && !error && allTopics.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <input
+            className="min-w-[12rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+            placeholder="按名称找话题"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+          <button
+            className={`border px-3 py-1.5 text-xs ${
+              sort === 'count' ? 'border-ochre bg-ochre/10 text-ochre' : 'border-rim text-text-muted'
+            }`}
+            onClick={() => setSort('count')}
+          >
+            按帖子数
+          </button>
+          <button
+            className={`border px-3 py-1.5 text-xs ${
+              sort === 'name' ? 'border-ochre bg-ochre/10 text-ochre' : 'border-rim text-text-muted'
+            }`}
+            onClick={() => setSort('name')}
+          >
+            按名称
+          </button>
+          <span className="text-xs text-text-muted">
+            共 {allTopics.length} 个话题
+            {keyword.trim() ? ` · 匹配 ${topics.length} 个` : ''}
+          </span>
+        </div>
+      )}
+
+      {!loading && !error && topics.length === 0 && keyword.trim() !== '' && (
+        <EmptyState
+          title="没有匹配的话题"
+          text="换一个关键词，或清空搜索看全部。"
+          action={
+            <button className="btn-ink-ghost text-xs" onClick={() => setKeyword('')}>
+              清空搜索
+            </button>
+          }
+        />
+      )}
+
+      {!loading && !error && topics.length === 0 && keyword.trim() === '' && (
         <EmptyState
           title="还没有话题"
           text="发帖时带上标签，第一个话题就会出现在这里。"
@@ -70,6 +129,12 @@ export function TopicsPage() {
             </Link>
           ))}
         </div>
+      )}
+
+      {!loading && !error && allTopics.length >= 50 && (
+        <p className="mt-4 text-xs text-text-muted">
+          话题榜只统计被使用最多的 50 个；更多话题仍可从帖子里的标签进入。
+        </p>
       )}
     </PageLayout>
   )

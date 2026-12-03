@@ -5,7 +5,7 @@
  * 后端按同一套归一化口径匹配（去 #、去空白、小写），`#公告` 与 `公告` 筛出来是一回事。
  */
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Hash, MessageSquare, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
@@ -19,19 +19,25 @@ import { getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { toPost, type CommunityPost } from './communityAdapters'
 
+const PAGE_SIZE = 20
+
 export function TopicPostsPage() {
   const { tag = '' } = useParams<{ tag: string }>()
+  const [page, setPage] = useState(1)
   const { data, loading, error, run } = useRequest<unknown>()
 
   useEffect(() => {
     if (!tag) return
-    run(() => getPosts({ tag, page: 1, pageSize: 20 }))
-  }, [run, tag])
+    run(() => getPosts({ tag, page, pageSize: PAGE_SIZE }))
+  }, [run, tag, page])
 
   const posts = useMemo(() => {
     const raw = (data as { items?: unknown[] } | null)?.items ?? []
     return raw.map(toPost).filter((post): post is CommunityPost => post !== null)
   }, [data])
+
+  const total = (data as { total?: number } | null)?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <PageLayout variant="public">
@@ -50,10 +56,16 @@ export function TopicPostsPage() {
         }
       />
 
+      {!loading && !error && total > 0 && (
+        <p className="mb-3 text-xs text-text-muted">
+          共 {total} 篇公开帖子
+        </p>
+      )}
+
       {loading && <LoadingState text="正在加载话题下的帖子" />}
 
       {!loading && error && (
-        <ErrorState message="帖子暂时取不到，请稍后再试。" onRetry={() => run(() => getPosts({ tag, page: 1, pageSize: 20 }))} />
+        <ErrorState message="帖子暂时取不到，请稍后再试。" onRetry={() => run(() => getPosts({ tag, page, pageSize: PAGE_SIZE }))} />
       )}
 
       {!loading && !error && posts.length === 0 && (
@@ -98,6 +110,28 @@ export function TopicPostsPage() {
               </span>
             </Link>
           ))}
+        </div>
+      )}
+
+      {!loading && !error && totalPages > 1 && (
+        <div className="mt-4 flex items-center justify-center gap-3">
+          <button
+            className="border border-rim px-3 py-1 text-xs text-text-secondary disabled:opacity-40"
+            disabled={page <= 1}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+          >
+            上一页
+          </button>
+          <span className="text-xs text-text-muted">
+            {page} / {totalPages}
+          </span>
+          <button
+            className="border border-rim px-3 py-1 text-xs text-text-secondary disabled:opacity-40"
+            disabled={page >= totalPages}
+            onClick={() => setPage((value) => value + 1)}
+          >
+            下一页
+          </button>
         </div>
       )}
     </PageLayout>
