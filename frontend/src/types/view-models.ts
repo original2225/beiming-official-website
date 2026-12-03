@@ -558,3 +558,20 @@ export interface AdminNotificationPage {
   page?: number
   pageSize?: number
 }
+
+/** 后台板块视图（后端 boardView 的形状）。 */
+export interface AdminBoardView {
+  boardId: string
+  slug: string
+  name: string
+  description?: string
+  visibility?: string
+  status?: string
+  allowedPostTypes?: string[]
+  tags?: string[]
+  sortOrder?: number
+  postCount?: number
+  latestPostId?: string | null
+  latestPostTitle?: string | null
+  latestPostAt?: string | null
+}

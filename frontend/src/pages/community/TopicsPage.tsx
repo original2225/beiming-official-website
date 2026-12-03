@@ -4,6 +4,9 @@
  * 话题不是被谁「批准」出来的：任何帖子带上的 #标签，只要够得上开设门槛，
  * 就自然成为一个话题。所以这里只读 `GET /community/topics` 的聚合结果，
  * 不提供「新建话题」按钮——开话题只能通过发帖。
+ *
+ * 开设门槛按角色分两档：普通用户要连续三天每天发一帖，HELPER/ADMIN/OWNER
+ * 不受限（后端 `filterTopicsByStreak` 里的 `canOpenTopicFreely`）。
  */
 
 import { useEffect } from 'react'

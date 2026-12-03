@@ -993,6 +993,8 @@ class CommunityStore {
 
     /** 新话题要「连续三天每天至少发一帖」才允许开；已经在用的话题不受限。 */
     private static final int TOPIC_STREAK_DAYS = 3;
+    /** 不受话题活跃度门槛、可自由开设新话题的角色。 */
+    private static final Set<String> STAFF_ROLES = Set.of("HELPER", "ADMIN", "OWNER");
     private static final java.time.ZoneId TOPIC_ZONE = java.time.ZoneId.of("Asia/Shanghai");
 
     private static String normalizeTopic(String tag) {
@@ -1038,11 +1040,26 @@ class CommunityStore {
     }
 
     /**
+     * 谁能直接开设新话题。
+     *
+     * <p>活跃度门槛是给普通用户设的防刷：一个人连发三天才证明他真的在参与，而不是随手甩个标签
+     * 占坑。但 HELPER/ADMIN/OWNER 本来就有建板块、管标签的权限，再用三天门槛拦他们没有意义 ——
+     * 他们开的标签是社区运营动作，不是刷出来的。
+     */
+    private static boolean canOpenTopicFreely(CommunityUser actor) {
+        if (actor == null || actor.roles() == null) return false;
+        return actor.roles().stream().anyMatch(role -> STAFF_ROLES.contains(role));
+    }
+
+    /**
      * 新话题要「连续三天每天至少发一帖」才允许开。
      * 门槛不够时不拦发帖（发帖是主操作），只把新标签剔除，交给上层回传给用户。
+     *
+     * <p>HELPER/ADMIN/OWNER 不受此限：见 {@link #canOpenTopicFreely}。
      */
     private List<String> filterTopicsByStreak(CommunityUser actor, List<String> tags, List<String> skippedOut) {
         if (tags == null || tags.isEmpty()) return tags;
+        if (canOpenTopicFreely(actor)) return tags;
         Set<String> known = knownTopicTags();
         boolean hasFresh = false;
         for (String tag : tags) {

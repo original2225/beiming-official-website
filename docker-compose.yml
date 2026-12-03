@@ -31,6 +31,12 @@ services:
       # "bind: An attempt was made to access a socket in a way forbidden by its access permissions"。
       # 拿不到管理员权限改排除段，按保留段外取值：宿主机 18135 → 容器内 8135（容器内探测不变）。
       - "18135:8135"
+    volumes:
+      # 头像文件落在容器内 /app/data/profile-avatars（application.yml: avatar-dir）。
+      # 不挂卷的话，每次 `docker compose up --force-recreate` 重建容器，这个目录
+      # 随镜像层一起消失 —— 而 auth_users.avatar_url 还留着地址，表现就是
+      # 「上传过一阵子头像就没了，得重新传」，且旧地址永久图裂。
+      - beiming-backend-data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8135/api/v1/unified-backend/health | grep -q '\"code\":0'"]
       interval: 20s
@@ -61,3 +67,5 @@ services:
 
 volumes:
   beiming-postgres-data:
+  # 后端运行时数据：头像等上传文件。别和 postgres 共用一个卷。
+  beiming-backend-data:

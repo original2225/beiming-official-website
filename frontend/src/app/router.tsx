@@ -64,6 +64,7 @@ import { AdminInvitationsPage } from '../pages/admin/AdminInvitationsPage'
 import { AdminWhitelistDirectPage } from '../pages/admin/AdminWhitelistDirectPage'
 import { AdminCommentsPage } from '../pages/admin/AdminCommentsPage'
 import { AdminReportsPage } from '../pages/admin/AdminReportsPage'
+import { AdminBoardsPage } from '../pages/admin/AdminBoardsPage'
 import { AdminNotificationsPage } from '../pages/admin/AdminNotificationsPage'
 
 // 运维
@@ -208,6 +209,9 @@ export function AppRouter() {
       {shell(ROUTES.ADMIN_INVITATIONS, <ProtectedRoute requiredRole="HELPER"><AdminInvitationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_WHITELIST_DIRECT, <ProtectedRoute requiredRole="ADMIN"><AdminWhitelistDirectPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_REPORTS, <ProtectedRoute requiredRole="HELPER"><AdminReportsPage /></ProtectedRoute>, direction)}
+      {/* 守卫放 HELPER：侧栏对所有后台角色都显示这个入口，设成 ADMIN 会让 HELPER
+          点进去直接 403。新建权限在页面内部按 hasRole('ADMIN') 收窄。 */}
+      {shell(ROUTES.ADMIN_BOARDS, <ProtectedRoute requiredRole="HELPER"><AdminBoardsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_NOTIFICATIONS, <ProtectedRoute requiredRole="HELPER"><AdminNotificationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_COMMENTS, <ProtectedRoute requiredRole="HELPER"><AdminCommentsPage /></ProtectedRoute>, direction)}
 

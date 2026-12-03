@@ -19,6 +19,7 @@ import { TagChip } from '../../components/community/TagChip'
 import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
+import { usePermissions } from '../../hooks/usePermissions'
 import { createPost, getBoards, getTopics, submitPost, type TopicView } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
@@ -44,6 +45,10 @@ function readPostId(value: unknown): string | undefined {
 }
 
 export function NewPostPage() {
+  // 话题开设门槛分两档：普通用户要连续发帖三天，HELPER/ADMIN/OWNER 不受限
+  // （后端 filterTopicsByStreak 同步豁免），所以提示文案也得跟着变。
+  const { hasRole } = usePermissions()
+  const canOpenTopicFreely = hasRole('HELPER')
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -269,7 +274,9 @@ export function NewPostPage() {
                 ))}
               </div>
               <span className="text-xs text-text-muted">
-                话题来自大家的帖子标签。新话题需要连续三天每天发一帖才能开设。
+                {canOpenTopicFreely
+                  ? '话题来自帖子标签。你有管理权限，可以直接开新话题，不用等活跃度门槛。'
+                  : '话题来自大家的帖子标签。新话题需要连续三天每天发一帖才能开设。'}
               </span>
             </div>
           )}
