@@ -1395,3 +1395,20 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
   `{items,page,pageSize,total}`。两个接口都不需要登录 —— 做搜索页时不必改后端。
 - 库里现在有一条真实公告「关于本站与服务区现状的说明」（contentId `content_ecaa0710...`），
   是验收产物，也是站点第一条公告，**别当测试数据删掉**。
+
+### 补充：全站搜索页（实际落在 000bcc5 里）
+
+`frontend/src/pages/public/SearchPage.tsx`(372) + `.test.tsx`(144)、`routes.ts` 的 `SEARCH`、
+`router.tsx` 注册、`PublicNav.tsx` 的放大镜入口，**都被 `git add -A` 一起带进了 000bcc5**
+（那条提交的 message 只写了图标与坏函数，容易漏看）。代码本身是完整的：tsc 0 错、
+35 文件 / 132 测试全绿、build 过。
+
+实测：
+- `/search` 未输入态：「全站搜索」+ 说明 + 六个栏目入口，不发请求。
+- `/search?q=生存` → 「站内内容 共 1 条」（那条公告的标题/摘要/更新时间）+「社区帖子 共 0 条」，
+  两个分区各自报数、各自空态。
+- 顶栏放大镜：桌面 1 个、窄屏 2 个（顶栏 + 抽屉），点击后落到 `/search`。
+- 页面标题「搜索 · 北冥」由 documentTitle 自动接管。
+
+**教训**：多路并行改代码时不要用 `git add -A`，子代理的产物会悄悄混进不相干的提交。
+要提交自己那批就显式列路径（`git add <file...>`），或者等所有子代理回来一次性提交。
