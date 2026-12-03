@@ -44,6 +44,64 @@ export interface LineSummary {
   online: boolean
 }
 
+/** server-status 公开实例（GET /server-status/instances） */
+export interface ServerInstanceSummary {
+  instanceId: string
+  name: string
+  kind: string
+  status: string
+  version?: string
+  motd?: string
+  onlinePlayers?: number
+  maxPlayers?: number
+  latencyMs?: number
+  startedAt?: string
+}
+
+/** server-status 公开线路（GET /server-status/lines） */
+export interface ServerLineSummary {
+  lineId: string
+  name: string
+  entryAddress: string
+  description?: string
+  status: string
+  latencyMs?: number
+  packetLossPercent?: number
+  lastCheckedAt?: string
+}
+
+/** server-status 公开故障（GET /server-status/outages） */
+export interface ServerOutageSummary {
+  outageId: string
+  title: string
+  publicMessage?: string
+  status: string
+  severity: string
+  startedAt: string
+  resolvedAt?: string
+  updatedAt?: string
+}
+
+/** GET /server-status/overview 的完整公开形状 */
+export interface ServerStatusOverview {
+  overallStatus: string
+  online: boolean
+  playerCount: number
+  maxPlayers: number
+  version?: string
+  motd?: string
+  latencyMs?: number
+  uptimeSeconds?: number
+  peakOnlinePlayers?: number
+  lastCheckedAt?: string
+  lastSuccessfulSnapshotAt?: string
+  instances: ServerInstanceSummary[]
+  lines: ServerLineSummary[]
+  openOutages: ServerOutageSummary[]
+  degraded: boolean
+  degradeReasons: string[]
+}
+
 /** 资源列表项。后端 `category` 是对象、版本在 `latestVersion.versionName`，经 public.ts 归一。 */
 export interface ResourceSummary {
   resourceId: string

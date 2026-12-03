@@ -6,7 +6,7 @@
 import { get, post } from '../client'
 import * as ep from '../endpoints'
 import type { PageResult } from '../../types/api'
-import type { ContentSummary, ServerStatusSummary, ResourceSummary, GuideSummary, MaterialSummary, ActivitySummary, CalendarEventSummary, ChangelogSummary, LineSummary, MemberSummary } from '../../types/domain'
+import type { ContentSummary, ServerStatusSummary, ServerStatusOverview, ResourceSummary, GuideSummary, MaterialSummary, ActivitySummary, CalendarEventSummary, ChangelogSummary, LineSummary, MemberSummary } from '../../types/domain'
 import type { ActivityDetailView, ContentDetailView, GuideDetailView, ResourceDetailView, ResourceVersionView } from '../../types/view-models'
 
 type BackendCategory = string | { name?: unknown; title?: unknown; categoryId?: unknown } | null | undefined
@@ -262,6 +262,76 @@ export const getServerOverview = async () => {
 export const getServerInstances = () => get<unknown>(ep.serverStatus.instances())
 export const getServerLines = async () => (await get<PageResult<BackendLine>>(ep.serverStatus.lines())).items.map(mapLine)
 export const getOutages = () => get<unknown>(ep.serverStatus.outages())
+
+/**
+ * 服务器状态的完整公开形状。`overview` 同时带 instances / lines / openOutages，
+ * 状态页不再分别打三个接口；实例、线路、故障的独立列表接口用于分页与历史。
+ */
+export const getServerStatusOverview = async (): Promise<ServerStatusOverview> => {
+  const raw = await get<Record<string, unknown>>(ep.serverStatus.overview())
+  const overallStatus = typeof raw.overallStatus === 'string' ? raw.overallStatus : 'UNKNOWN'
+  const objectsOf = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value)
+      ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+      : []
+
+  return {
+    overallStatus,
+    online: overallStatus === 'ONLINE' || raw.online === true,
+    playerCount: numberOrZero(raw.onlinePlayers ?? raw.playerCount),
+    maxPlayers: numberOrZero(raw.maxPlayers),
+    version: textOf(raw.version),
+    motd: textOf(raw.motd),
+    latencyMs: typeof raw.latencyMs === 'number' ? raw.latencyMs : undefined,
+    uptimeSeconds: typeof raw.uptimeSeconds === 'number' ? raw.uptimeSeconds : undefined,
+    peakOnlinePlayers: numberOrZero(raw.peakOnlinePlayers),
+    lastCheckedAt: textOf(raw.lastCheckedAt),
+    lastSuccessfulSnapshotAt: textOf(raw.lastSuccessfulSnapshotAt),
+    degraded: raw.degraded === true,
+    degradeReasons: stringsOf(raw.degradeReasons),
+    instances: objectsOf(raw.instances).map((instance) => ({
+      instanceId: String(instance.instanceId ?? ''),
+      name: String(instance.name ?? ''),
+      kind: String(instance.kind ?? ''),
+      status: String(instance.status ?? 'UNKNOWN'),
+      version: textOf(instance.version),
+      motd: textOf(instance.motd),
+      onlinePlayers: numberOrZero(instance.onlinePlayers),
+      maxPlayers: numberOrZero(instance.maxPlayers),
+      latencyMs: typeof instance.latencyMs === 'number' ? instance.latencyMs : undefined,
+      startedAt: textOf(instance.startedAt),
+    })),
+    lines: objectsOf(raw.lines).map((line) => ({
+      lineId: String(line.lineId ?? ''),
+      name: String(line.name ?? ''),
+      entryAddress: String(line.entryAddress ?? line.address ?? ''),
+      description: textOf(line.description),
+      status: String(line.status ?? 'UNKNOWN'),
+      latencyMs: typeof line.latencyMs === 'number' ? line.latencyMs : undefined,
+      packetLossPercent:
+        typeof line.packetLossPercent === 'number' ? line.packetLossPercent : undefined,
+      lastCheckedAt: textOf(line.lastCheckedAt),
+    })),
+    openOutages: objectsOf(raw.openOutages).map((outage) => ({
+      outageId: String(outage.outageId ?? ''),
+      title: String(outage.title ?? ''),
+      publicMessage: textOf(outage.publicMessage),
+      status: String(outage.status ?? 'OPEN'),
+      severity: String(outage.severity ?? 'LOW'),
+      startedAt: String(outage.startedAt ?? ''),
+      resolvedAt: textOf(outage.resolvedAt),
+      updatedAt: textOf(outage.updatedAt),
+    })),
+  }
+}
+
+export const getServerOutages = async (params?: Record<string, string | number | boolean | undefined>) => {
+  const page = await get<PageResult<Record<string, unknown>>>(ep.serverStatus.outages(), { params })
+  return page
+}
+
+export const getServerSnapshots = async (params?: Record<string, string | number | boolean | undefined>) =>
+  get<PageResult<Record<string, unknown>>>(ep.serverStatus.history(), { params })
 
 // ── 资源 ──
 export const getResources = async (params?: Record<string, string | number | boolean | undefined>) => mapPage(await get<PageResult<BackendResource>>(ep.resource.list(), { params }), mapResource)
