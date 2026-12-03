@@ -18,29 +18,17 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
-import { getBoards, getBoard } from '../../api/modules/community'
+import { getBoards } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
-import { toBoard, toBoardDetail, type CommunityBoard } from './communityAdapters'
+import { toBoard, type CommunityBoard } from './communityAdapters'
 
 async function loadBoards(): Promise<CommunityBoard[]> {
+  // 2026-12-03：列表接口已经带上「最新一帖」，这里不再对每个板块补一次详情请求。
+  // 原来 N 个板块要发 1+N 个请求，板块越多首屏越慢，而且任何一个详情失败都得降级兜底。
   const raw = await getBoards()
-  const boards = raw
+  return raw
     .map(toBoard)
     .filter((board): board is CommunityBoard => board !== null)
-
-  const details = await Promise.allSettled(boards.map((board) => getBoard(board.boardId)))
-
-  return boards.map((board, index) => {
-    const result = details[index]
-    const detail = result && result.status === 'fulfilled' ? toBoardDetail(result.value) : null
-    return {
-      ...board,
-      lastPostAt: board.lastPostAt ?? detail?.lastPostAt,
-      latestPostTitle: detail?.latestPostTitle,
-      latestPostAt: detail?.latestPostAt,
-      tags: board.tags.length ? board.tags : (detail?.tags ?? []),
-    }
-  })
 }
 
 export function BoardListPage() {

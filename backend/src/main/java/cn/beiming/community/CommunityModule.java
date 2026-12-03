@@ -1827,7 +1827,20 @@ class CommunityStore {
     }
 
     private Map<String, Object> boardView(BoardRecord board) {
-        long approvedPosts = posts.values().stream().filter(post -> board.boardId.equals(post.boardId) && "APPROVED".equals(post.status)).count();
+        // 2026-12-03：一次遍历同时拿「已发布帖数」和「最新一帖」。
+        // 以前只有计数，板块列表拿不到最新帖标题，前端只好对每个板块再请求一次详情
+        // （N 个板块 = 1+N 个请求）。这里多带上 latestPostId/Title/At，前端就不必再问。
+        // 取的是时间最新的已发布帖，不受置顶影响 —— 「最新」就是最新。
+        long approvedPosts = 0;
+        PostRecord latest = null;
+        for (PostRecord post : posts.values()) {
+            if (!board.boardId.equals(post.boardId) || !"APPROVED".equals(post.status)) continue;
+            approvedPosts++;
+            if (latest == null) { latest = post; continue; }
+            String a = post.createdAt == null ? "" : post.createdAt;
+            String b = latest.createdAt == null ? "" : latest.createdAt;
+            if (a.compareTo(b) > 0) latest = post;
+        }
         return linkedMap(
                 "boardId", board.boardId,
                 "slug", board.slug,
@@ -1839,6 +1852,9 @@ class CommunityStore {
                 "tags", board.tags,
                 "sortOrder", board.sortOrder,
                 "postCount", approvedPosts,
+                "latestPostId", latest == null ? null : latest.postId,
+                "latestPostTitle", latest == null ? null : latest.title,
+                "latestPostAt", latest == null ? null : latest.createdAt,
                 "lastPostAt", board.lastPostAt,
                 "createdAt", board.createdAt,
                 "updatedAt", board.updatedAt,

@@ -27,11 +27,11 @@ export interface CommunityBoard {
   name: string
   description?: string
   postCount: number
-  /** 后端 board.lastPostAt；当前模块没有任何写入点，实际多为空 */
+  /** 板块最后活跃时间（发帖成功时由后端写入） */
   lastPostAt?: string
   tags: string[]
+  /** 最新一帖标题与时间：2026-12-03 起列表接口直接返回，不必再逐板块请求详情 */
   latestPostTitle?: string
-  /** 最新一帖的发布时间，用详情接口的 recentPosts[0] 兜底展示 */
   latestPostAt?: string
 }
 
@@ -139,6 +139,10 @@ export function toBoard(value: unknown): CommunityBoard | null {
     description: asString(raw.description),
     postCount: asNumber(raw.postCount),
     lastPostAt: asString(raw.lastPostAt),
+    // 列表接口现在直接带最新一帖（后端 boardView 一次遍历算出），
+    // 前端不用再对每个板块补一次详情请求。
+    latestPostTitle: asString(raw.latestPostTitle),
+    latestPostAt: asString(raw.latestPostAt),
     tags: asStringList(raw.tags),
   }
 }
