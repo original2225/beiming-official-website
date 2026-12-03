@@ -57,6 +57,7 @@ export const ROUTES = {
   ADMIN_INVITATIONS: '/admin/invitations',
   ADMIN_WHITELIST_DIRECT: '/admin/whitelist-direct',
   ADMIN_REPORTS: '/admin/reports',
+  ADMIN_NOTIFICATIONS: '/admin/notifications',
   ADMIN_COMMENTS: '/admin/comments',
 
   // 运维

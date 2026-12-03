@@ -532,3 +532,29 @@ export interface CommunityAdminPostView {
   createdAt?: string
   offlineAt?: string | null
 }
+
+/** 通知投递流水的一条（后端 adminMessageMap 的形状）。 */
+export interface AdminNotificationView {
+  notificationId: string
+  title?: string
+  body?: string
+  type?: string
+  channels?: string[]
+  sourceModule?: string
+  sourceId?: string
+  riskLevel?: string
+  actionUrl?: string
+  recipientTotal?: number
+  deliveredTotal?: number
+  failedTotal?: number
+  createdBy?: string
+  createdAt?: string
+  expiresAt?: string
+}
+
+export interface AdminNotificationPage {
+  items: AdminNotificationView[]
+  total: number
+  page?: number
+  pageSize?: number
+}

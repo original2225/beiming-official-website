@@ -64,6 +64,7 @@ import { AdminInvitationsPage } from '../pages/admin/AdminInvitationsPage'
 import { AdminWhitelistDirectPage } from '../pages/admin/AdminWhitelistDirectPage'
 import { AdminCommentsPage } from '../pages/admin/AdminCommentsPage'
 import { AdminReportsPage } from '../pages/admin/AdminReportsPage'
+import { AdminNotificationsPage } from '../pages/admin/AdminNotificationsPage'
 
 // 运维
 import { OpsOverviewPage } from '../pages/ops/OpsOverviewPage'
@@ -207,6 +208,7 @@ export function AppRouter() {
       {shell(ROUTES.ADMIN_INVITATIONS, <ProtectedRoute requiredRole="HELPER"><AdminInvitationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_WHITELIST_DIRECT, <ProtectedRoute requiredRole="ADMIN"><AdminWhitelistDirectPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_REPORTS, <ProtectedRoute requiredRole="HELPER"><AdminReportsPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_NOTIFICATIONS, <ProtectedRoute requiredRole="HELPER"><AdminNotificationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_COMMENTS, <ProtectedRoute requiredRole="HELPER"><AdminCommentsPage /></ProtectedRoute>, direction)}
 
       {/* 运维 */}

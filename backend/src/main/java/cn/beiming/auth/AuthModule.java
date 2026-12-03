@@ -2807,6 +2807,21 @@ class AuthStore implements AuthSessionResolver {
         sessions.values().stream().filter(session -> session.userId.equals(userId)).forEach(session -> session.revoked = true);
     }
 
+    /**
+     * 站内群发用：取所有持有指定角色之一、且账号仍可用的用户 id。
+     *
+     * <p>排除 DISABLED / BANNED / DELETED —— 给停用或封禁的账号发通知没有任何意义，
+     * 只会在后台列表里堆一堆没人看的条目。
+     */
+    java.util.List<String> userIdsWithAnyRole(java.util.Set<String> roles) {
+        if (roles == null || roles.isEmpty()) return java.util.List.of();
+        return usersById.values().stream()
+                .filter(user -> !java.util.Set.of("DISABLED", "BANNED", "DELETED").contains(user.status))
+                .filter(user -> user.roles != null && user.roles.stream().anyMatch(roles::contains))
+                .map(user -> user.id)
+                .toList();
+    }
+
     private int ownerCount() {
         return (int) usersById.values().stream().filter(user -> user.roles.contains("OWNER") && !"DELETED".equals(user.status)).count();
     }

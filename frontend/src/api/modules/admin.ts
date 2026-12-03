@@ -7,6 +7,7 @@ import { get, post, put, patch } from '../client'
 import type {
   AdminAuditLogPage,
   AdminContentPage,
+  AdminNotificationPage,
   AdminModuleDetailView,
   AdminModuleListResponse,
   AdminOverviewView,
@@ -33,6 +34,14 @@ export const getAdminTodos = (params?: Record<string, string | number | boolean 
 export const getAdminTodo = (todoId: string) =>
   get<AdminTodoView>(`/api/v1/admin/todos/${encodeURIComponent(todoId)}`)
 export const getAdminMetrics = () => get<MetricsSummaryView>('/api/v1/admin/metrics/summary')
+/**
+ * 通知投递流水（看「发出去了没有」，不是「我收到的消息」）。
+ *
+ * <p>后端路径在 notification 模块下，不在 `/admin` 聚合里 —— 按模块边界走原路径，
+ * 别为了统一前缀去拼一条后端没有的路由。
+ */
+export const getAdminNotifications = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<AdminNotificationPage>('/api/v1/notifications/admin/messages', { params })
 export const getAdminAuditLogs = (params?: Record<string, string | number | boolean | undefined>) =>
   get<AdminAuditLogPage>('/api/v1/admin/audit-logs', { params })
 export const getAdminSettings = () => get<AdminSettingsView>('/api/v1/admin/settings')

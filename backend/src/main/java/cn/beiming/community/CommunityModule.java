@@ -37,6 +37,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import cn.beiming.auth.AuthRecipientDirectory;
+import cn.beiming.notification.NotificationDelivery;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -46,11 +48,16 @@ import java.util.concurrent.ConcurrentHashMap;
 @Configuration
 class CommunityModule {
     @Bean
-    CommunityStore communityStore(CommunityTestControls testControls, CommunityPersistence persistence) {
+    CommunityStore communityStore(CommunityTestControls testControls, CommunityPersistence persistence,
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.notification.NotificationDelivery> notificationDelivery,
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.auth.AuthRecipientDirectory> recipientDirectory) {
         CommunityStore store = new CommunityStore(testControls, persistence);
         // 启动回读：让库成为真实存储，而不是只在写的时候碰一下库。
         // 漏了这行，接口照旧 200、库里有行、审计也写，但重启后全部静默消失（第五次假持久化）。
         store.hydrate();
+        // 举报链路通知（进队列提醒管理员 / 结案回执与警告）。用 ObjectProvider：
+        // 只跑社区包的切片测试时不装配通知模块，这里拿到 null，业务照旧。
+        store.wireNotifications(notificationDelivery.getIfAvailable(), recipientDirectory.getIfAvailable());
         return store;
     }
 
@@ -724,12 +731,27 @@ class CommunityStore {
     private final List<Map<String, Object>> audits = java.util.Collections.synchronizedList(new ArrayList<>());
     private final CommunityTestControls testControls;
     private final CommunityPersistence persistence;
+    /** 站内通知投递口。**可为 null**：单元测试不装配 Spring 时不接通知，业务照旧。 */
+    private NotificationDelivery notificationDelivery;
+    /** 按角色取收件人（举报提醒发给有审核权限的人）。同样可为 null。 */
+    private AuthRecipientDirectory recipientDirectory;
     private int idSeq = 1000;
 
     CommunityStore(CommunityTestControls testControls, CommunityPersistence persistence) {
         this.testControls = testControls;
         this.persistence = persistence;
         seedBoard();
+    }
+
+    /**
+     * 由 {@code @Bean} 在 Spring 装配后调一次。
+     *
+     * <p>用 setter 而不是构造参数：{@code new CommunityStore(...)} 在几十个测试里被直接调用，
+     * 改构造签名要同步改一遍，且测试本来就不需要通知。
+     */
+    void wireNotifications(NotificationDelivery delivery, AuthRecipientDirectory directory) {
+        this.notificationDelivery = delivery;
+        this.recipientDirectory = directory;
     }
 
     private void seedBoard() {
@@ -1513,7 +1535,58 @@ class CommunityStore {
         audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_CREATED", "LOW", null, report.status, "create report");
         Map<String, Object> value = reportView(report, false);
         persist(request, actor, "community.report.create", "COMMUNITY_REPORT_CREATED", "COMMUNITY_REPORT", report.reportId, "LOW", null, report.status, "create report", withSnapshotType("REPORT", reportView(report, true)), body, value, 201);
+        notifyStaffOfReport(report);
         return value;
+    }
+
+    /**
+     * 举报进队列时提醒有审核权限的人。
+     *
+     * <p>以前这条链路是断的：举报只是库里多一行，管理员不开举报页就永远不知道。
+     * 通知失败绝不阻断举报 —— 举报本身已经成功落库，通知只是副作用。
+     */
+    private void notifyStaffOfReport(ReportRecord report) {
+        if (notificationDelivery == null || recipientDirectory == null) return;
+        try {
+            List<String> staff = recipientDirectory.userIdsWithAnyRole(Set.of("OWNER", "ADMIN", "HELPER"));
+            // 不给举报人自己发：他本来就知道自己举报了
+            List<String> targets = staff.stream().filter(id -> !id.equals(report.reporterUserId())).toList();
+            if (targets.isEmpty()) return;
+            String kind = "POST".equals(report.targetType) ? "帖子" : "评论";
+            notificationDelivery.deliver(
+                    "新的社区举报",
+                    "有人举报了一条" + kind + "，原因：" + reasonLabel(report.reasonType) + "。请到举报处理台查看。",
+                    "COMMUNITY_REPORT",
+                    "COMMUNITY",
+                    report.reportId,
+                    "/admin/reports",
+                    targets);
+        } catch (RuntimeException ignored) {
+            // 通知是副作用：投递失败不能让举报本身报错
+        }
+    }
+
+    private static String reasonLabel(String reasonType) {
+        return switch (reasonType == null ? "" : reasonType) {
+            case "SPAM" -> "垃圾信息";
+            case "HARASSMENT" -> "骚扰攻击";
+            case "INAPPROPRIATE" -> "不当内容";
+            case "COPYRIGHT" -> "侵权";
+            case "IMPERSONATION" -> "冒充他人";
+            case "GAME_VIOLATION" -> "游戏违规";
+            default -> "其他";
+        };
+    }
+
+    /** 举报目标内容的作者 userId；目标已删时返回 null。 */
+    private String targetAuthorUserId(ReportRecord report) {
+        if ("POST".equals(report.targetType)) {
+            PostRecord post = posts.get(report.targetId);
+            return post == null ? null : post.authorUserId();
+        }
+        CommentRecord comment = comments.get(report.targetId);
+        if (comment == null) return null;
+        return Objects.toString(comment.author.get("userId"), null);
     }
 
     Map<String, Object> myReports(CommunityUser actor, Map<String, String> query) {
@@ -1580,7 +1653,63 @@ class CommunityStore {
         audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_" + status, "MEDIUM", null, report.status, "finish report");
         Map<String, Object> value = reportView(report, true);
         persist(request, actor, "community.report.finish", "COMMUNITY_REPORT_" + status, "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, "finish report", withSnapshotType("REPORT", value), body, value, 200);
+        notifyReportFinished(report, actor);
         return value;
+    }
+
+    /**
+     * 结案后两路通知：举报人收回执，被举报人收警告。
+     *
+     * <p>只有 {@code RESOLVED}（判定成立）才通知被举报人 —— 忽略（DISMISSED）说明内容没问题，
+     * 这时候给他发「你被举报了」属于平白施压，不发。
+     */
+    private void notifyReportFinished(ReportRecord report, CommunityUser actor) {
+        if (notificationDelivery == null) return;
+        String kind = "POST".equals(report.targetType) ? "帖子" : "评论";
+        boolean resolved = "RESOLVED".equals(report.status);
+        String reporterId = report.reporterUserId();
+
+        try {
+            if (reporterId != null && !reporterId.isBlank()) {
+                String verdict = resolved ? "举报成立，内容已按社区规则处理。" : "经核查未发现违规，本次举报不予处理。";
+                // 跳转到被举报的那条帖子。评论没有单条详情页，就不给链接 ——
+                // 指向不存在的路由比不给链接更糟（点进去 404）。
+                String target = "POST".equals(report.targetType) ? "/community/posts/" + report.targetId : null;
+                notificationDelivery.deliver(
+                        "你的举报已处理",
+                        "你举报的" + kind + "已由管理员处理：" + verdict + "处理说明：" + safeText(report.resolution),
+                        "COMMUNITY_REPORT_RESULT",
+                        "COMMUNITY",
+                        report.reportId,
+                        target,
+                        List.of(reporterId));
+            }
+        } catch (RuntimeException ignored) {
+            // 同上：回执失败不影响结案
+        }
+
+        if (!resolved) return;
+        try {
+            String authorId = targetAuthorUserId(report);
+            if (authorId == null || authorId.isBlank()) return;
+            // 自己举报自己的内容、或管理员处理自己内容时不重复发
+            if (authorId.equals(reporterId) || authorId.equals(actor.userId())) return;
+            notificationDelivery.deliver(
+                    "你的内容被举报并判定违规",
+                    "管理员判定针对你" + kind + "的举报成立，已作出处理。处理说明：" + safeText(report.resolution)
+                            + "。请遵守社区规则，再次违规将受到更严格的处罚。",
+                    "COMMUNITY_WARNING",
+                    "COMMUNITY",
+                    report.reportId,
+                    "POST".equals(report.targetType) ? "/community/posts/" + report.targetId : "/me/notifications",
+                    List.of(authorId));
+        } catch (RuntimeException ignored) {
+            // 警告发送失败同样不该让结案失败
+        }
+    }
+
+    private static String safeText(String value) {
+        return value == null ? "无" : value;
     }
 
     synchronized Map<String, Object> createTicket(CommunityUser actor, Map<String, Object> body, HttpServletRequest request) {

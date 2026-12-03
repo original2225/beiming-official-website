@@ -1170,6 +1170,37 @@ class NotificationStore {
         return recipient;
     }
 
+    /**
+     * 系统投递：给业务模块用（举报触发、定时提醒这类没有登录态操作者的场景）。
+     *
+     * <p>与后台「新建通知」的区别：不写操作审计、不做幂等键、不需要 reason ——
+     * 它不是一个管理动作，是业务事件的通知副作用。**但不写审计不等于不落库**，
+     * 仍然走 {@code persistence.seedMessage} 真写进 notification_messages。
+     *
+     * <p>返回 null 的情形：收件人列表为空。调用方不必处理。
+     */
+    String deliver(String title, String body, String type, String sourceModule, String sourceId,
+                   String actionUrl, List<String> recipientUserIds) {
+        if (recipientUserIds == null || recipientUserIds.isEmpty()) return null;
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (String userId : recipientUserIds) {
+            if (userId != null && !userId.isBlank()) unique.add(userId);
+        }
+        if (unique.isEmpty()) return null;
+
+        String id = "msg_" + UUID.randomUUID();
+        List<NotificationRecipient> recipients = new ArrayList<>();
+        for (String userId : unique) {
+            recipients.add(new NotificationRecipient(userId, null, "UNREAD", "DELIVERED", null, now()));
+        }
+        NotificationMessage message = new NotificationMessage(id, title, body, type, List.of("IN_APP"),
+                sourceModule, sourceId, "LOW", actionUrl, null, null, null, null, "system", now(), null);
+        recipients.forEach(recipient -> message.recipients.put(recipient.recipientUserId, recipient));
+        messages.put(id, message);
+        persistence.seedMessage(message);
+        return id;
+    }
+
     private void seedMessage(String alias, String title, String body, String type, String sourceModule, String sourceId, String createdBy, Instant expiresAt, List<NotificationRecipient> recipients) {
         String id = "msg_" + UUID.randomUUID();
         NotificationMessage message = new NotificationMessage(id, title, body, type, List.of("IN_APP"), sourceModule, sourceId, "LOW", null, null, null, null, null, createdBy, now(), expiresAt);
