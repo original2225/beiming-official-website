@@ -2,9 +2,10 @@
  * 路由配置 — 公开页 / 用户中心 / 后台 / 运维四个分区
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
+import { titleForPath } from './documentTitle'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
 import { AppShell, ShellRoute } from '../components/layout/AppShell'
 import { AccountLayout } from '../components/layout/AccountLayout'
@@ -140,6 +141,12 @@ function shellAccount(path: string, element: React.ReactNode, direction: NavDire
 export function AppRouter() {
   const { pathname } = useLocation()
   const { direction, major } = useNavTransition(pathname)
+
+  // 标签标题跟着路由走。放在这一层而不是每个页面各写一次：
+  // 20 多个页面漏一个就会有个标签永远叫「北冥」，一处维护不会有遗漏。
+  useEffect(() => {
+    document.title = titleForPath(pathname)
+  }, [pathname])
 
   return (
     <NavMajorContext.Provider value={major}>

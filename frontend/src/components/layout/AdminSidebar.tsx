@@ -1,9 +1,14 @@
 /**
- * 后台侧边栏
+ * 后台侧边栏。
+ *
+ * 2026-12-03：原来固定 w-48 常驻，375px 屏幕上把正文挤到只剩 183px，
+ * /admin/content 直接横向溢出 116px。桌面保持常驻，窄屏改成左侧抽屉，
+ * 由 AppShell 提供入口与遮罩。
  */
 
 import { Link, useLocation } from 'react-router-dom'
 import { ROUTES } from '../../constants/routes'
+import { cn } from '../../utils/cn'
 
 const ITEMS = [
   { label: '概览', to: ROUTES.ADMIN },
@@ -19,11 +24,20 @@ const ITEMS = [
   { label: '后台设置', to: ROUTES.ADMIN_SETTINGS },
 ]
 
-export function AdminSidebar() {
+export function AdminSidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
   const location = useLocation()
 
   return (
-    <aside className="w-48 bg-surface min-h-full border-r border-ink-600/30 p-3 flex flex-col gap-1">
+    <aside
+      className={cn(
+        'bg-surface border-r border-ink-600/30 p-3 flex flex-col gap-1',
+        // 桌面：常驻左栏
+        'lg:static lg:w-48 lg:min-h-full lg:translate-x-0',
+        // 窄屏：覆盖式抽屉，收起时移出视口（transition 让打开关闭有方向感）
+        'fixed inset-y-0 left-0 z-40 w-64 max-w-[78vw] overflow-y-auto transition-transform duration-200 lg:transition-none',
+        open ? 'translate-x-0' : '-translate-x-full',
+      )}
+    >
       <h3 className="font-display text-xs text-text-muted uppercase tracking-wider mb-2 px-2">
         后台管理
       </h3>
@@ -31,6 +45,7 @@ export function AdminSidebar() {
         <Link
           key={item.to}
           to={item.to}
+          onClick={onClose}
           className={`px-2 py-2 text-sm rounded-md
             ${location.pathname === item.to
               ? 'bg-indigo text-rice-50'

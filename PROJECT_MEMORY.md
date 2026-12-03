@@ -1347,3 +1347,19 @@ java -classpath "C:/Users/15780/dev/apache-maven-3.9.16/boot/plexus-classworlds-
 token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now()`）取，
 注入时只读文件、不打印到输出。前端 `ProtectedRoute` 读的是 `user.role`（单值），
 后端 `/auth/me` 只给 `roles` 数组，注入时要按最高角色补一个 `role`。
+
+## 2026-12-03｜R11 响应式与分享
+
+- **后台侧栏在窄屏是死路**：`AdminSidebar` 固定 `w-48` 常驻，375px 下正文只剩 183px，
+  `/admin/content` 溢出 116px。改成「桌面常驻 + 窄屏抽屉」，`AppShell` 给 `main` 加 `min-w-0`
+  （flex 子项默认 `min-width:auto`，不加它宽表格会把整列顶宽、`overflow-auto` 失效）。
+- **`document.title` 全站恒为「北冥」**，没有任何页面设置过。新增 `app/documentTitle.ts`
+  按最长前缀映射，`AppRouter` 里一处 `useEffect` 设置，详情页自动继承列表页名字。
+- `index.html` 原本只有 `<title>`，零 description、零 OG。已补全并生成 `public/og.png`（1200×630）。
+  og 图用「浏览器渲染 HTML → CDP `Page.captureScreenshot`」生成：本机 PIL 装不上，
+  这条路不需要图像库，且中文靠系统字体渲染，比 PIL 更可靠。
+- 三档（375/768/1440）× 18 页 = 54 组走查，横向溢出全 0。走查判据用
+  `document.scrollingElement.scrollWidth - clientWidth` 与 `main.scrollWidth - clientWidth`，
+  两个都要 ≤1。
+- 已知无害现象：自动化浏览器会把标签标题前缀改成一个 emoji（工具端注入），
+  `src` 与 `dist` 里都搜不到该字符，真实浏览器不受影响 —— 验收时别当成自己的 bug。

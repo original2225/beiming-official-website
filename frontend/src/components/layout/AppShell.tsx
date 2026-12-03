@@ -27,6 +27,7 @@ import { InkWashBg } from '../community/InkWashBg'
 import { WaterDropSidebar } from './WaterDropSidebar'
 import { SiteFooter } from './SiteFooter'
 import { PageErrorBoundary } from './PageErrorBoundary'
+import { useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
 import type { NavDirection } from '../../app/navDepth'
@@ -72,6 +73,13 @@ export function ShellRoute({ direction, children }: { direction: NavDirection; c
  */
 export function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const staff = isStaffPath(pathname)
+  // 后台菜单抽屉状态；换页自动收起（用渲染期派生，避免 effect 里 setState）
+  const [navOpen, setNavOpen] = useState(false)
+  const [navPath, setNavPath] = useState(pathname)
+  if (navPath !== pathname) {
+    setNavPath(pathname)
+    setNavOpen(false)
+  }
   // 水滴侧栏只在**已登录**的公开页出现；后台已经有 AdminSidebar，不再叠一层。
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const showWaterDrop = isAuthenticated && !staff
@@ -94,8 +102,29 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       <div className="min-h-screen bg-surface-dark flex flex-col">
         <PublicNav />
         <div className="flex flex-1 min-h-0">
-          <AdminSidebar />
-          <main className="flex-1 p-4 overflow-auto">{children}</main>
+          <AdminSidebar open={navOpen} onClose={() => setNavOpen(false)} />
+          {/* 窄屏抽屉的遮罩：点空白关菜单，和公开区那一套保持一致 */}
+          {navOpen && (
+            <button
+              type="button"
+              aria-label="关闭后台菜单"
+              className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+              onClick={() => setNavOpen(false)}
+            />
+          )}
+          {/* min-w-0：flex 子项默认 min-width:auto，宽表格会把整列顶宽，加它才真的能内滚 */}
+          <main className="flex-1 min-w-0 p-4 overflow-auto">
+            <button
+              type="button"
+              onClick={() => setNavOpen(true)}
+              aria-expanded={navOpen}
+              aria-controls="bm-admin-drawer"
+              className="lg:hidden mb-3 flex items-center gap-2 rounded-md border border-ink-600/30 px-3 py-1.5 text-sm text-text-secondary"
+            >
+              <span aria-hidden>☰</span> 后台菜单
+            </button>
+            {children}
+          </main>
         </div>
       </div>
     )
