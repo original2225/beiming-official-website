@@ -7,9 +7,16 @@ import { get, post } from '../client'
 import * as ep from '../endpoints'
 import type { PageResult } from '../../types/api'
 import type { ContentSummary, ServerStatusSummary, ResourceSummary, GuideSummary, MaterialSummary, ActivitySummary, CalendarEventSummary, ChangelogSummary, LineSummary, MemberSummary } from '../../types/domain'
-import type { ActivityDetailView, ContentDetailView, GuideDetailView, ResourceDetailView } from '../../types/view-models'
+import type { ActivityDetailView, ContentDetailView, GuideDetailView, ResourceDetailView, ResourceVersionView } from '../../types/view-models'
 
-type BackendCategory = string | { name?: unknown; title?: unknown } | null | undefined
+type BackendCategory = string | { name?: unknown; title?: unknown; categoryId?: unknown } | null | undefined
+
+function categoryIdOf(category: BackendCategory): string | undefined {
+  if (category && typeof category === 'object' && typeof category.categoryId === 'string') {
+    return category.categoryId
+  }
+  return undefined
+}
 
 type BackendLine = Partial<LineSummary> & {
   entryAddress?: unknown
@@ -68,29 +75,90 @@ function mapLine(line: BackendLine): LineSummary {
 
 function mapResource<T extends BackendResource>(resource: T): T & ResourceSummary {
   const latestVersion = resource.latestVersion
+  const versionName = String(
+    resource.version ?? latestVersion?.versionName ?? latestVersion?.version ?? '',
+  )
   return {
     ...resource,
     resourceId: String(resource.resourceId ?? ''),
     title: String(resource.title ?? ''),
     slug: String(resource.slug ?? ''),
     category: categoryName(resource.category),
-    version: String(resource.version ?? latestVersion?.versionName ?? latestVersion?.version ?? ''),
+    categoryId: categoryIdOf(resource.category),
+    version: versionName,
+    latestVersionName: versionName || undefined,
     downloads: numberOrZero(resource.downloads ?? latestVersion?.downloadCount),
+    type: typeof resource.type === 'string' ? resource.type : undefined,
+    summary: typeof resource.summary === 'string' ? resource.summary : undefined,
+    visibility: typeof resource.visibility === 'string' ? resource.visibility : undefined,
+    tags: Array.isArray(resource.tags)
+      ? resource.tags.filter((tag): tag is string => typeof tag === 'string')
+      : [],
+    downloadAvailable: resource.downloadAvailable === true,
+    degraded: resource.degraded === true,
+    degradeReasons: Array.isArray(resource.degradeReasons)
+      ? resource.degradeReasons.filter((reason): reason is string => typeof reason === 'string')
+      : [],
+    publishedAt: typeof resource.publishedAt === 'string' ? resource.publishedAt : undefined,
+    updatedAt: typeof resource.updatedAt === 'string' ? resource.updatedAt : undefined,
+  }
+}
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined
+
+const stringsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
+function mapResourceVersion(raw: unknown): ResourceVersionView {
+  const version = (raw ?? {}) as Record<string, unknown>
+  return {
+    versionId: String(version.versionId ?? ''),
+    versionName: String(version.versionName ?? ''),
+    title: textOf(version.title),
+    changelog: textOf(version.changelog),
+    minecraftVersions: stringsOf(version.minecraftVersions),
+    loader: textOf(version.loader),
+    fileSizeBytes:
+      typeof version.fileSizeBytes === 'number' ? version.fileSizeBytes : undefined,
+    releasedAt: textOf(version.releasedAt),
+    downloadEntryId: textOf(version.downloadEntryId),
+    downloadAvailable: version.downloadAvailable === true,
   }
 }
 
 function mapResourceDetail(resource: BackendResource): ResourceDetailView {
   const latestVersion = resource.latestVersion
+  const detail = resource as BackendResource & {
+    description?: unknown
+    versions?: unknown
+    visibleFrom?: unknown
+    maintainerSnapshot?: { displayName?: unknown } | null
+  }
+  const maintainer = detail.maintainerSnapshot
+  const versionName = String(
+    resource.version ?? latestVersion?.versionName ?? latestVersion?.version ?? '',
+  )
   return {
-    ...resource,
+    ...mapResource(resource),
+    resourceId: String(resource.resourceId ?? ''),
     title: String(resource.title ?? ''),
+    slug: textOf(resource.slug),
+    type: textOf(resource.type),
     category: categoryName(resource.category),
-    version: String(resource.version ?? latestVersion?.versionName ?? latestVersion?.version ?? ''),
-    downloadUrl: typeof resource.downloadUrl === 'string'
-      ? resource.downloadUrl
-      : typeof latestVersion?.downloadUrl === 'string'
-        ? latestVersion.downloadUrl
-        : undefined,
+    version: versionName,
+    summary: textOf(resource.summary),
+    description: textOf(detail.description),
+    visibility: textOf(resource.visibility),
+    tags: stringsOf(resource.tags),
+    coverUrl: textOf(resource.coverUrl),
+    downloadAvailable: resource.downloadAvailable === true,
+    degraded: resource.degraded === true,
+    degradeReasons: stringsOf(resource.degradeReasons),
+    maintainerName: maintainer ? textOf(maintainer.displayName) : undefined,
+    publishedAt: textOf(resource.publishedAt),
+    updatedAt: textOf(resource.updatedAt),
+    versions: Array.isArray(detail.versions) ? detail.versions.map(mapResourceVersion) : [],
   }
 }
 
@@ -200,6 +268,27 @@ export const getResources = async (params?: Record<string, string | number | boo
 export const getResourceDetail = async (resourceId: string) => mapResourceDetail(await get<BackendResource>(ep.resource.detail(resourceId)))
 export const getResourceBySlug = (slug: string) => get<unknown>(ep.resource.bySlug(slug))
 export const getResourceCategories = () => get<unknown>(ep.resource.categories())
+
+/** 下载票据。文档明确：票据里不会有分享密码、内部路径或 Cloudreve 管理凭据。 */
+export interface ResourceDownloadTicket {
+  ticketId: string
+  resourceId: string
+  versionId: string
+  downloadEntryId: string
+  provider: string
+  downloadUrl: string
+  expiresAt: string
+  degraded?: boolean
+  stale?: boolean
+  degradeReasons?: string[]
+  maskedPasswordRequired?: boolean
+}
+
+export const downloadResource = (
+  resourceId: string,
+  versionId: string,
+  body: { downloadEntryId: string; clientLabel?: string; idempotencyKey: string },
+) => post<ResourceDownloadTicket>(ep.resource.download(resourceId, versionId), body)
 
 // ── 指南 ──
 export const getGuideHome = () => get<unknown>(ep.guide.home())

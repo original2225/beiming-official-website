@@ -44,15 +44,26 @@ export interface LineSummary {
   online: boolean
 }
 
-/** 资源列表项，资源中心和首页资源区块用 */
+/** 资源列表项。后端 `category` 是对象、版本在 `latestVersion.versionName`，经 public.ts 归一。 */
 export interface ResourceSummary {
   resourceId: string
   title: string
   slug: string
   category: string
+  categoryId?: string
   version: string
   downloads: number
   coverUrl?: string
+  type?: string
+  summary?: string
+  visibility?: string
+  tags?: string[]
+  latestVersionName?: string
+  downloadAvailable?: boolean
+  degraded?: boolean
+  degradeReasons?: string[]
+  publishedAt?: string
+  updatedAt?: string
 }
 
 /** 指南列表项，指南中心和首页指南入口用 */

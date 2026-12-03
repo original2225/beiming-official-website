@@ -427,12 +427,40 @@ export interface GuideDetailView {
   content?: string
 }
 
+/** 公开资源版本。`downloadEntryId` 是下载票据接口的必填字段。 */
+export interface ResourceVersionView {
+  versionId: string
+  versionName: string
+  title?: string
+  changelog?: string
+  minecraftVersions?: string[]
+  loader?: string
+  fileSizeBytes?: number
+  releasedAt?: string
+  downloadEntryId?: string
+  downloadAvailable?: boolean
+}
+
 export interface ResourceDetailView {
+  resourceId: string
   title: string
+  slug?: string
+  type?: string
   category: string
+  categoryId?: string
   version: string
+  summary?: string
   description?: string
-  downloadUrl?: string
+  visibility?: string
+  tags?: string[]
+  coverUrl?: string
+  downloadAvailable?: boolean
+  degraded?: boolean
+  degradeReasons?: string[]
+  maintainerName?: string
+  publishedAt?: string
+  updatedAt?: string
+  versions: ResourceVersionView[]
 }
 
 export type ExamSessionPage = PageResult<ExamSessionView>
