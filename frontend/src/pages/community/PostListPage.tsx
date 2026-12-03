@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -105,7 +105,15 @@ export function PostListPage() {
   const { data, loading, error, run } = useRequest<PageResult<unknown>>()
   const [board, setBoard] = useState<CommunityBoardDetail | null>(null)
   const [sort, setSort] = useState<SortMode>('latest')
-  const [tag, setTag] = useState('')
+  // 话题筛选写进 URL：别人分享的链接、刷新、从帖子详情点标签跳过来都能落地
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tag = searchParams.get('tag') ?? ''
+  const setTag = (next: string) => {
+    const params = new URLSearchParams(searchParams)
+    if (next) params.set('tag', next)
+    else params.delete('tag')
+    setSearchParams(params, { replace: true })
+  }
   const location = useLocation()
 
   const notice = (location.state as { notice?: string } | null)?.notice

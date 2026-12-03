@@ -9,11 +9,13 @@ import { MemoryRouter } from 'react-router-dom'
 const getBoards = vi.fn(async () => [
   { boardId: 'board-1', name: '综合讨论', description: '默认公开社区板块', tags: ['公告'] },
 ])
+const getTopics = vi.fn(async () => [{ tag: '公告', postCount: 1 }])
 const createPost = vi.fn(async () => ({ postId: 'post-1' }))
 const submitPost = vi.fn(async () => ({ postId: 'post-1', status: 'PENDING_REVIEW' }))
 
 vi.mock('../../api/modules/community', () => ({
   getBoards: (...args: unknown[]) => getBoards(...(args as [])),
+  getTopics: (...args: unknown[]) => getTopics(...(args as [])),
   createPost: (...args: unknown[]) => createPost(...(args as [])),
   submitPost: (...args: unknown[]) => submitPost(...(args as [])),
 }))
@@ -23,6 +25,7 @@ import { NewPostPage } from './NewPostPage'
 describe('NewPostPage 校验', () => {
   beforeEach(() => {
     getBoards.mockClear()
+    getTopics.mockClear()
     createPost.mockClear()
     submitPost.mockClear()
   })

@@ -498,6 +498,21 @@ export function PostDetailPage() {
             }
           />
 
+          {post.tags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-text-muted">话题</span>
+              {post.tags.map((tag) => (
+                <Link
+                  key={tag}
+                  to={`${ROUTES.BOARD.replace(':boardId', post.boardId ?? '')}?tag=${encodeURIComponent(tag)}`}
+                  className="text-xs text-ochre hover:underline underline-offset-2"
+                >
+                  #{tag}
+                </Link>
+              ))}
+            </div>
+          )}
+
           <div className="panel-glass p-4 flex flex-wrap items-center justify-between gap-4">
             <AuthorCard author={post.author} name={post.authorName} />
             <div className="flex items-center gap-3 text-xs text-text-muted">

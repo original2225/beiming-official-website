@@ -1800,10 +1800,14 @@ class CommunityStore {
         String boardId = query.get("boardId");
         String type = enumQuery(query, "type", POST_TYPES);
         String keyword = lower(query.get("keyword"));
+        // 2026-12-03：前端 PostListPage 一直在传 tag，后端从来没读，点话题等于没筛。
+        // 归一化口径与话题聚合一致（去 #、去空白、小写），否则「#公告」和「公告」会筛不到一起。
+        String tagNorm = normalizeTopic(query.get("tag"));
         return posts.values().stream()
                 .filter(post -> "APPROVED".equals(post.status))
                 .filter(post -> boardId == null || boardId.equals(post.boardId))
                 .filter(post -> type == null || type.equals(post.type))
+                .filter(post -> tagNorm.isEmpty() || post.tags.stream().anyMatch(t -> normalizeTopic(t).equals(tagNorm)))
                 .filter(post -> keyword == null || post.title.toLowerCase().contains(keyword) || post.body.toLowerCase().contains(keyword))
                 .sorted(pinnedFirst ? postListOrder() : createdAtDesc())
                 .map(post -> postView(post, false))
