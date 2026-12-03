@@ -20,6 +20,7 @@ import {
   ChevronRight,
   EyeOff,
   FileText,
+  History,
   MessageSquare,
   Pin,
   Shield,
@@ -47,14 +48,19 @@ import {
   requestPostChanges,
   resolveCommunityReport,
   approveComment,
+  getModerationHistory,
+  type ModerationAuditPage,
 } from '../../api/modules/admin'
 
-type Tab = 'posts' | 'reports' | 'comments'
+type Tab = 'posts' | 'reports' | 'comments' | 'history'
 
 const TABS: { key: Tab; label: string; icon: typeof FileText; hint: string }[] = [
   { key: 'posts', label: '待审帖子', icon: FileText, hint: '新发布的帖子需要过一遍' },
   { key: 'reports', label: '举报队列', icon: AlertTriangle, hint: '成员举报的内容' },
   { key: 'comments', label: '待审评论', icon: MessageSquare, hint: '机器初筛没把握的评论' },
+  // 前三项是「待办」，这一项是「账本」：处置动作一旦做完就从队列里消失，
+  // 没有这块，管理员第二天就说不清昨天把谁下线了。
+  { key: 'history', label: '处理记录', icon: History, hint: '谁在什么时候处置了什么' },
 ]
 
 const REASON_LABELS: Record<string, string> = {
@@ -251,6 +257,9 @@ export function CommunityModerationPage() {
           ))}
         </div>
 
+        {tab === 'history' ? (
+          <ModerationHistory />
+        ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
           {/* 列表 */}
           <div className="flex flex-col gap-3">
@@ -501,6 +510,7 @@ export function CommunityModerationPage() {
             )}
           </aside>
         </div>
+        )}
       </div>
     </PageLayout>
   )
@@ -610,5 +620,167 @@ function ActionButton({
       <Icon size={15} />
       {busy ? '处理中…' : label}
     </button>
+  )
+}
+
+/** 处置动作 → 中文。没列到的原样显示，宁可露英文也别显示成空。 */
+const ACTION_LABELS: Record<string, string> = {
+  COMMUNITY_POST_APPROVED: '帖子通过',
+  COMMUNITY_POST_REJECTED: '帖子驳回',
+  COMMUNITY_POST_NEEDS_CHANGES: '退回修改',
+  COMMUNITY_POST_OFFLINE: '帖子下线',
+  COMMUNITY_POST_PINNED: '置顶',
+  COMMUNITY_POST_UNPINNED: '取消置顶',
+  COMMUNITY_POST_DELETED: '删除帖子',
+  COMMUNITY_POST_ARCHIVED: '归档',
+  COMMUNITY_COMMENT_APPROVED: '评论通过',
+  COMMUNITY_COMMENT_REJECTED: '评论驳回',
+  COMMUNITY_COMMENT_OFFLINE: '评论下线',
+  COMMUNITY_REPORT_RESOLVED: '举报成立',
+  COMMUNITY_REPORT_DISMISSED: '举报忽略',
+  COMMUNITY_REPORT_ASSIGNED: '举报指派',
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: '站长',
+  ADMIN: '管理员',
+  HELPER: '协助者',
+  USER: '成员',
+}
+
+/** 从 afterState 里取对象名。拿不到就退回 targetId —— 显示 ID 总比显示空白强。 */
+function auditTargetName(afterState: string | null | undefined, targetId: string): string {
+  if (!afterState) return targetId
+  try {
+    const parsed = JSON.parse(afterState) as Record<string, unknown>
+    return (
+      str(parsed.title) ||
+      str(parsed.body).slice(0, 60) ||
+      str(parsed.summary).slice(0, 60) ||
+      targetId
+    )
+  } catch {
+    return targetId
+  }
+}
+
+/**
+ * 处理记录：读库里的审计轨迹，不是内存队列。
+ *
+ * <p>三张数卡是「还有什么没做」，这张表是「已经做过的」。两者缺一，
+ * 审核员都没法证明自己当天干了什么 —— 处置完的条目会立刻从队列里消失。
+ */
+function ModerationHistory() {
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState<ModerationAuditPage | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const pageSize = 20
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setError('')
+    getModerationHistory({ page, pageSize })
+      .then((result) => {
+        if (alive) setData(result)
+      })
+      .catch((err: unknown) => {
+        if (alive) setError(err instanceof ApiError ? err.message : '处理记录没取到，请稍后再试。')
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [page])
+
+  if (loading) return <LoadingState text="正在取处理记录" />
+
+  if (error) {
+    return (
+      <div className="panel-ink p-6 text-sm text-cinnabar">
+        {error}
+        <button type="button" onClick={() => setPage((p) => p)} className="ml-3 underline">
+          重试
+        </button>
+      </div>
+    )
+  }
+
+  const items = data?.items ?? []
+  const total = data?.total ?? 0
+
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={<History size={28} />}
+        title="还没有处置记录"
+        text="通过、驳回、下线、结案这类动作都会留在这里，重启也不会丢。"
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-sm text-text-secondary">
+          一共 <span className="text-ochre font-medium">{total}</span> 条处置记录
+        </p>
+        <p className="text-xs text-text-muted">读的是落库的审计，不是本次运行的内存</p>
+      </div>
+
+      <div className="panel-ink divide-y divide-rim">
+        {items.map((item) => (
+          <article key={item.auditId} className="p-5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="text-[0.95rem] text-text-primary font-medium">
+                {ACTION_LABELS[item.action] ?? item.action}
+              </span>
+              <span className="text-xs px-2 py-0.5 border border-rim text-text-muted">
+                {ROLE_LABELS[item.actorRole ?? ''] ?? item.actorRole ?? '未知身份'}
+              </span>
+              <span className="text-xs text-text-muted ml-auto">
+                <TimeDisplay iso={item.createdAt} />
+              </span>
+            </div>
+
+            <p className="text-sm text-text-secondary leading-relaxed break-words">
+              {auditTargetName(item.afterState, item.targetId)}
+            </p>
+
+            {item.reason ? (
+              <p className="text-xs text-text-muted leading-relaxed border-l-2 border-rim pl-3">
+                {item.reason}
+              </p>
+            ) : null}
+          </article>
+        ))}
+      </div>
+
+      {(page > 1 || data?.hasMore) && (
+        <div className="flex items-center justify-between gap-4">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="btn-ink-ghost text-xs disabled:opacity-40"
+          >
+            上一页
+          </button>
+          <span className="text-xs text-text-muted">第 {page} 页</span>
+          <button
+            type="button"
+            disabled={!data?.hasMore}
+            onClick={() => setPage((p) => p + 1)}
+            className="btn-ink-ghost text-xs disabled:opacity-40"
+          >
+            下一页
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

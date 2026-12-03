@@ -123,6 +123,40 @@ export const replyTicket = (ticketId: string, body: unknown) => post<unknown>(`/
 // 状态只允许 OPEN / UNDER_REVIEW，否则 409/49014 —— 页面必须把这个码翻成「已被别人处理」。
 export const getAdminReports = (params?: Record<string, string | number | boolean | undefined>) =>
   get<CommunityReportPage>('/api/v1/community/admin/reports', { params })
+/** 审核轨迹的一条：谁、什么时候、对哪个对象做了什么处置。 */
+export interface ModerationAuditView {
+  auditId: string
+  requestId?: string | null
+  actorUserId?: string | null
+  actorRole?: string | null
+  targetType: string
+  targetId: string
+  action: string
+  riskLevel?: string | null
+  reason?: string | null
+  /** jsonb 原样文本，取标题用；后端不解析，避免为展示字符串去理解各模块快照。 */
+  afterState?: string | null
+  result: string
+  createdAt: string
+}
+
+export interface ModerationAuditPage {
+  items: ModerationAuditView[]
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+/**
+ * 审核轨迹（跨重启）。
+ *
+ * <p>和 /community/admin/audit-logs 的区别：那个读后端内存，重启即空，
+ * 只能看「本次运行内」调过什么。这里读库，回答的是「上周谁把这篇下线了」。
+ */
+export const getModerationHistory = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<ModerationAuditPage>('/api/v1/community/admin/moderation-history', { params })
+
 export const getAdminReport = (reportId: string) =>
   get<CommunityReportView>(`/api/v1/community/admin/reports/${encodeURIComponent(reportId)}`)
 export const assignCommunityReport = (reportId: string, body: unknown) =>

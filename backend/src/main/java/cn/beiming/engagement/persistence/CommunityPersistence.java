@@ -55,4 +55,19 @@ public interface CommunityPersistence {
     List<Map<String, Object>> loadTicketMessages();
 
     List<Map<String, Object>> loadPenalties();
+
+    /**
+     * 审核轨迹：从 app_audit_logs 读社区模块的处置记录（时间倒序）。
+     *
+     * <p>内存里的 audits 是重启即清的，管理台「处理记录」要的是跨重启还在的账，
+     * 所以单独读库。只取审核/处置类动作 —— 点赞、收藏这类计数动作一天几百条，
+     * 混进来会把真正的处置记录淹掉。
+     *
+     * @param limit  取多少条
+     * @param offset 跳过多少条
+     */
+    List<Map<String, Object>> loadModerationAudits(int limit, int offset);
+
+    /** 审核轨迹总条数，分页用。 */
+    long countModerationAudits();
 }

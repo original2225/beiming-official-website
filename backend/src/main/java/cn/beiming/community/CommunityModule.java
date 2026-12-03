@@ -669,6 +669,20 @@ class CommunityController {
         return ok(store.auditLogs(query));
     }
 
+    /**
+     * 审核轨迹：管理台「处理记录」的数据源。
+     *
+     * <p>和上面的 /admin/audit-logs 不是一回事 —— 那个读的是内存 audits，
+     * 后端一重启就空；这里读 app_audit_logs，是跨重启还在的账。
+     * 也正因为要跨重启，权限放到 HELPER：审核员得能看到自己上周处理了什么。
+     */
+    @GetMapping("/admin/moderation-history")
+    Map<String, Object> moderationHistory(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @RequestParam Map<String, String> query) {
+        auth.requireAny(authorization, "HELPER", "ADMIN", "OWNER");
+        return ok(store.moderationHistory(query));
+    }
+
     @GetMapping("/admin/ops/summary")
     Map<String, Object> opsSummary(@RequestHeader(value = "Authorization", required = false) String authorization) {
         CommunityUser actor = auth.requireAny(authorization, "HELPER", "ADMIN", "OWNER");
@@ -688,6 +702,11 @@ class CommunityController {
         return response;
     }
 
+    /** 处置人填的文案优先，没填才退回英文动作名 —— 审计里写「review post」等于没写。 */
+    static String orDefault(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
     static String requestId() {
         ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         Object value = attrs == null ? null : attrs.getRequest().getAttribute("requestId");
@@ -700,6 +719,11 @@ class CommunityController {
 }
 
 class CommunityStore {
+
+    /** 处置人填的文案优先，没填才退回英文动作名 —— 审计里写「review post」等于没写。 */
+    private static String orDefault(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
     /** 仅 {@link #seedBoard()} 的默认板块用它；运行时字段一律走 nowIso()。
      *  以前 68 处全引用这个常量，社区里所有时间（发帖/评论/点赞/审核/最后活跃）
      *  都停在 2026-05-24T12:00:00Z，按时间排序实际退化成了插入顺序。 */
@@ -1212,10 +1236,10 @@ class CommunityStore {
         post.updatedAt = nowIso();
         post.notificationStatus = notificationStatus(request);
         post.notificationFailure = notificationFailure(request);
-        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_" + targetStatus, "MEDIUM", null, post.status, "review post");
+        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_" + targetStatus, "MEDIUM", null, post.status, orDefault(string(body.get("reviewComment")), "review post"));
         auditNotificationFailure(actor, "COMMUNITY_POST", post.postId, post.notificationFailure);
         Map<String, Object> value = postView(post, true);
-        persist(request, actor, "community.post.review", "COMMUNITY_POST_" + targetStatus, "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, "review post", withSnapshotType("POST", value), body, value, 200);
+        persist(request, actor, "community.post.review", "COMMUNITY_POST_" + targetStatus, "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, orDefault(string(body.get("reviewComment")), "review post"), withSnapshotType("POST", value), body, value, 200);
         if (post.notificationFailure != null) {
             persist(request, actor, null, "COMMUNITY_NOTIFICATION_FAILED", "COMMUNITY_POST", post.postId, "LOW", null, "FAILED", "notification failed", withSnapshotType("POST", value), Map.of(), value, 200);
         }
@@ -1234,10 +1258,10 @@ class CommunityStore {
         post.updatedAt = nowIso();
         post.notificationStatus = notificationStatus(request);
         post.notificationFailure = notificationFailure(request);
-        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_OFFLINE", "MEDIUM", null, post.status, "offline post");
+        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_OFFLINE", "MEDIUM", null, post.status, orDefault(string(body.get("publicReason")), "offline post"));
         auditNotificationFailure(actor, "COMMUNITY_POST", post.postId, post.notificationFailure);
         Map<String, Object> value = postView(post, true);
-        persist(request, actor, "community.post.offline", "COMMUNITY_POST_OFFLINE", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, "offline post", withSnapshotType("POST", value), body, value, 200);
+        persist(request, actor, "community.post.offline", "COMMUNITY_POST_OFFLINE", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, orDefault(string(body.get("publicReason")), "offline post"), withSnapshotType("POST", value), body, value, 200);
         if (post.notificationFailure != null) {
             persist(request, actor, null, "COMMUNITY_NOTIFICATION_FAILED", "COMMUNITY_POST", post.postId, "LOW", null, "FAILED", "notification failed", withSnapshotType("POST", value), Map.of(), value, 200);
         }
@@ -1265,9 +1289,9 @@ class CommunityStore {
         post.status = "DELETED";
         post.deletedAt = nowIso();
         post.updatedAt = nowIso();
-        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_DELETED", "HIGH", null, post.status, "delete post");
+        audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_DELETED", "HIGH", null, post.status, orDefault(string(body.get("reason")), "delete post"));
         Map<String, Object> value = postView(post, true);
-        persist(request, actor, "community.post.delete", "COMMUNITY_POST_DELETED", "COMMUNITY_POST", post.postId, "HIGH", null, post.status, "delete post", withSnapshotType("POST", value), body, value, 200);
+        persist(request, actor, "community.post.delete", "COMMUNITY_POST_DELETED", "COMMUNITY_POST", post.postId, "HIGH", null, post.status, orDefault(string(body.get("reason")), "delete post"), withSnapshotType("POST", value), body, value, 200);
         return value;
     }
 
@@ -1685,9 +1709,9 @@ class CommunityStore {
         }
         report.updatedAt = nowIso();
         report.resolvedAt = nowIso();
-        audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_" + status, "MEDIUM", null, report.status, "finish report");
+        audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_" + status, "MEDIUM", null, report.status, orDefault(string(body.get("resolution")), "finish report"));
         Map<String, Object> value = reportView(report, true);
-        persist(request, actor, "community.report.finish", "COMMUNITY_REPORT_" + status, "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, "finish report", withSnapshotType("REPORT", value), body, value, 200);
+        persist(request, actor, "community.report.finish", "COMMUNITY_REPORT_" + status, "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, orDefault(string(body.get("resolution")), "finish report"), withSnapshotType("REPORT", value), body, value, 200);
         notifyReportFinished(report, actor);
         return value;
     }
@@ -1956,6 +1980,28 @@ class CommunityStore {
                 .sorted(Comparator.comparing((Map<String, Object> audit) -> Objects.toString(audit.get("createdAt"))).reversed())
                 .toList();
         return pageRows(rows, page, pageSize);
+    }
+
+    /**
+     * 审核轨迹：从库里读跨重启仍在的处置记录。
+     *
+     * <p>内存 audits 只服务 /admin/audit-logs 那种「本次运行内」的调试视角；
+     * 管理台要回答的是「上周谁把这篇下线了」，重启就清零的账答不了。
+     *
+     * <p>afterState 是 jsonb 原样文本，前端拿它取标题；这里不解析，
+     * 免得后端为了拼一个展示字符串去理解每个模块的快照结构。
+     */
+    Map<String, Object> moderationHistory(Map<String, String> query) {
+        int page = page(query);
+        int pageSize = pageSize(query);
+        long total = persistence.countModerationAudits();
+        List<Map<String, Object>> items = persistence.loadModerationAudits(pageSize, (page - 1) * pageSize);
+        return linkedMap(
+                "items", items,
+                "total", total,
+                "page", page,
+                "pageSize", pageSize,
+                "hasMore", (long) page * pageSize < total);
     }
 
     Map<String, Object> opsSummary(CommunityUser actor) {

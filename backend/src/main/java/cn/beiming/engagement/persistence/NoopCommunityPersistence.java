@@ -89,4 +89,14 @@ public class NoopCommunityPersistence implements CommunityPersistence {
     public List<Map<String, Object>> loadPenalties() {
         return List.of();
     }
+
+    @Override
+    public List<Map<String, Object>> loadModerationAudits(int limit, int offset) {
+        return List.of();
+    }
+
+    @Override
+    public long countModerationAudits() {
+        return 0L;
+    }
 }

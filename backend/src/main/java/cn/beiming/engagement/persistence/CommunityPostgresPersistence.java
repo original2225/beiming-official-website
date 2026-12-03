@@ -6,6 +6,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -576,6 +578,46 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
                 FROM community_penalties
                 ORDER BY created_at ASC
                 """);
+    }
+
+    /**
+     * 只认处置类动作。点赞、收藏、浏览这些计数动作一天几百条，
+     * 混进来会把「谁在哪天审了什么」淹掉 —— 那才是这张表存在的意义。
+     */
+    private static final List<String> MODERATION_ACTIONS = List.of(
+            "COMMUNITY_POST_APPROVED", "COMMUNITY_POST_REJECTED", "COMMUNITY_POST_NEEDS_CHANGES",
+            "COMMUNITY_POST_OFFLINE", "COMMUNITY_POST_PINNED", "COMMUNITY_POST_UNPINNED",
+            "COMMUNITY_POST_DELETED", "COMMUNITY_POST_ARCHIVED",
+            "COMMUNITY_COMMENT_APPROVED", "COMMUNITY_COMMENT_REJECTED", "COMMUNITY_COMMENT_OFFLINE",
+            "COMMUNITY_REPORT_RESOLVED", "COMMUNITY_REPORT_DISMISSED", "COMMUNITY_REPORT_ASSIGNED");
+
+    @Override
+    public List<Map<String, Object>> loadModerationAudits(int limit, int offset) {
+        String placeholders = String.join(", ", Collections.nCopies(MODERATION_ACTIONS.size(), "?"));
+        List<Object> args = new ArrayList<>(MODERATION_ACTIONS);
+        args.add(Math.max(1, limit));
+        args.add(Math.max(0, offset));
+        return jdbc.queryForList("""
+                SELECT id::text AS "auditId", request_id AS "requestId",
+                       actor_user_id AS "actorUserId", actor_role AS "actorRole",
+                       target_type AS "targetType", target_id AS "targetId",
+                       action, risk_level AS "riskLevel", reason,
+                       after_state::text AS "afterState", result,
+                       created_at AS "createdAt"
+                FROM app_audit_logs
+                WHERE action IN (%s)
+                ORDER BY created_at DESC
+                LIMIT ? OFFSET ?
+                """.formatted(placeholders), args.toArray());
+    }
+
+    @Override
+    public long countModerationAudits() {
+        String placeholders = String.join(", ", Collections.nCopies(MODERATION_ACTIONS.size(), "?"));
+        Long total = jdbc.queryForObject("""
+                SELECT count(*) FROM app_audit_logs WHERE action IN (%s)
+                """.formatted(placeholders), Long.class, MODERATION_ACTIONS.toArray());
+        return total == null ? 0L : total;
     }
 
     private String text(Map<String, Object> source, String key) {
