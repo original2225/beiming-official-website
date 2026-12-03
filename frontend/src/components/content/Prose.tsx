@@ -30,6 +30,8 @@ type Block =
   | { kind: 'quote'; text: string }
   | { kind: 'code'; code: string }
   | { kind: 'image'; alt: string; src: string }
+  | { kind: 'table'; header: string[]; rows: string[][] }
+  | { kind: 'embed'; src: string; title: string }
   | { kind: 'rule' }
 
 const FENCE = /^\s*```/
@@ -37,12 +39,63 @@ const HEADING = /^(#{1,6})\s+(.*)$/
 const RULE = /^\s*([-*_])\1{2,}\s*$/
 const IMAGE_ONLY = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/
 const UNORDERED = /^\s*[-*+]\s+(.*)$/
-const ORDERED = /^\s*\d+[.)]\s+(.*)$/
+// 原文档站里大量「1.必须遵守」这种数字后不带空格的写法，
+// 强制要求空格会把整段列表降级成普通段落。
+const ORDERED = /^\s*\d+[.)]\s*(.+)$/
 const QUOTE = /^\s*>\s?(.*)$/
+const TABLE_ROW = /^\s*\|(.+)\|\s*$/
+const TABLE_SEP = /^\s*\|?[\s:-]*-[\s:|-]*\|?\s*$/
+const EMBED = /^\[\[embed:([^\]]+)\]\]$/
+
+/**
+ * 把文档站原稿里的少量 HTML 降级成 Markdown。
+ *
+ * 原稿是 VitePress 写的，里面混着 `<center>`、`<div align>`、`<br>`、`<img>`
+ * 和 B 站 `<iframe>`。不做这层，页面上会原样露出标签。
+ *
+ * 只处理已知的几种标签，不做通用 HTML 解析 —— 这里的输入是我们自己的文档，
+ * 不是用户提交的任意 HTML，没必要为了通用性引入解析器和 XSS 面。
+ */
+function normalizeSource(source: string): string {
+  let out = source.replace(/\r\n?/g, '\n')
+
+  // 代码块里的 HTML 是内容，不是标记，先整体摘出来占位
+  const fences: string[] = []
+  out = out.replace(/```[\s\S]*?```/g, (m) => {
+    fences.push(m)
+    return `\u0000FENCE${fences.length - 1}\u0000`
+  })
+
+  // VitePress 的 ::: tip / ::: danger 容器 → 引用块，保留标题与正文
+  out = out.replace(/^:::\s*([a-zA-Z-]*)\s*(.*)$\n([\s\S]*?)^:::\s*$/gm, (_m, kind, label, inner) => {
+    const name = (label || '').trim() || ({ tip: '提示', warning: '注意', danger: '注意', info: '说明' } as Record<string, string>)[kind] || ''
+    const lines = inner.trim().split('\n').filter((l: string) => l.trim() !== '')
+    const head = name ? [`> **${name}**`, '>'] : []
+    return ['', ...head, ...lines.map((l: string) => `> ${l}`), ''].join('\n')
+  })
+
+  // B 站等播放器 → 单独的 embed 行，交给渲染层做白名单嵌入
+  out = out.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>\s*<\/iframe>/gi,
+    (_m, src) => `\n[[embed:${src}]]\n`)
+
+  // 内联图片标签 → 图片语法（顺手取 alt）
+  out = out.replace(/<img[^>]*?src=["']([^"']+)["'][^>]*?>/gi, (_m, src) => `![](${src})`)
+
+  out = out.replace(/<br\s*\/?>/gi, '\n')
+  out = out.replace(/<\/?center[^>]*>/gi, '')
+  out = out.replace(/<\/?div[^>]*>/gi, '')
+  out = out.replace(/<\/?(?:span|small|sub|sup|p|b|i|strong|u|font)[^>]*>/gi, '')
+  out = out.replace(/<hr\s*\/?>/gi, '\n---\n')
+  // 标题标签换算成 Markdown 标题，别让 <h3> 这种直接露出来
+  out = out.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lv, txt) => `\n${'#'.repeat(Number(lv))} ${txt.trim()}\n`)
+
+  out = out.replace(/\u0000FENCE(\d+)\u0000/g, (_m, i) => fences[Number(i)] ?? '')
+  return out
+}
 
 /** 行级解析：把正文切成段落 / 标题 / 列表 / 代码块等块，一行只归一类 */
 function parseBlocks(source: string): Block[] {
-  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  const lines = normalizeSource(source).split('\n')
   const blocks: Block[] = []
   let paragraph: string[] = []
   let list: { ordered: boolean; items: string[] } | null = null
@@ -65,7 +118,8 @@ function parseBlocks(source: string): Block[] {
     flushList()
   }
 
-  for (const raw of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const raw = lines[lineIndex]
     // 代码块内部原样保留缩进和空行，先于其它规则判断，否则 ``` 里的 # 会被当标题
     if (fence) {
       if (FENCE.test(raw)) {
@@ -90,6 +144,30 @@ function parseBlocks(source: string): Block[] {
     if (heading) {
       flush()
       blocks.push({ kind: 'heading', level: heading[1].length <= 2 ? 2 : 3, text: heading[2].trim() })
+      continue
+    }
+
+    // 表格：首行是表头，第二行是 |---| 分隔，后续直到不匹配为止都是数据行
+    if (TABLE_ROW.test(raw) && lineIndex + 1 < lines.length && TABLE_SEP.test(lines[lineIndex + 1])) {
+      flush()
+      const splitCells = (line: string) =>
+        line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
+      const header = splitCells(raw)
+      const rows: string[][] = []
+      lineIndex += 2
+      while (lineIndex < lines.length && TABLE_ROW.test(lines[lineIndex])) {
+        rows.push(splitCells(lines[lineIndex]))
+        lineIndex += 1
+      }
+      lineIndex -= 1
+      blocks.push({ kind: 'table', header, rows })
+      continue
+    }
+
+    const embed = EMBED.exec(raw.trim())
+    if (embed) {
+      flush()
+      blocks.push({ kind: 'embed', src: embed[1], title: '' })
       continue
     }
 
@@ -146,7 +224,7 @@ function safeHref(raw: string): string | null {
   return null
 }
 
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g
+const INLINE = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = []
@@ -161,6 +239,8 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
     if (token.startsWith('**')) {
       nodes.push(<strong key={key} className="font-semibold text-text-primary">{token.slice(2, -2)}</strong>)
+    } else if (token.startsWith('~~')) {
+      nodes.push(<del key={key} className="text-text-muted">{token.slice(2, -2)}</del>)
     } else if (token.startsWith('`')) {
       nodes.push(<code key={key} className="rounded border border-rim bg-surface-light px-1.5 py-0.5 font-mono text-[0.9em] text-text-primary">{token.slice(1, -1)}</code>)
     } else {
@@ -237,6 +317,62 @@ function renderBlock(block: Block, index: number): ReactNode {
           <code className="font-mono text-text-primary">{block.code}</code>
         </pre>
       )
+    case 'table': {
+      return (
+        <div key={index} className={cn('overflow-x-auto', top ?? 'my-[1.5em]')}>
+          <table className="w-full border-collapse text-[0.9em]">
+            <thead>
+              <tr>
+                {block.header.map((cell, ci) => (
+                  <th key={ci} className="border border-rim bg-surface-light px-3 py-2 text-left font-semibold text-text-primary">
+                    {renderInline(cell, `th-${index}-${ci}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, ri) => (
+                <tr key={ri}>
+                  {block.header.map((_h, ci) => (
+                    <td key={ci} className="border border-rim px-3 py-2 align-top">
+                      {renderInline(row[ci] ?? '', `td-${index}-${ri}-${ci}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+    case 'embed': {
+      // 只放行播放器域名。原稿里嵌的是 B 站，其余一律退化成普通链接，
+      // 免得一篇文档把任意站点塞进 iframe。
+      const src = safeHref(block.src)
+      if (!src) return null
+      const allowed = /^https:\/\/(player\.bilibili\.com|www\.youtube\.com|player\.vimeo\.com)\//i.test(src)
+      if (!allowed) {
+        return (
+          <p key={index} className={cn(top ?? 'my-[1em]')}>
+            <a href={src} target="_blank" rel="noreferrer noopener" className="text-indigo underline decoration-indigo/40 underline-offset-4">
+              {src}
+            </a>
+          </p>
+        )
+      }
+      return (
+        <div key={index} className={cn('aspect-video w-full overflow-hidden rounded-lg border border-rim', top ?? 'my-[1.5em]')}>
+          <iframe
+            src={src}
+            title={block.title || 'embedded video'}
+            allowFullScreen
+            loading="lazy"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            className="h-full w-full"
+          />
+        </div>
+      )
+    }
     case 'image': {
       const src = safeHref(block.src)
       if (!src) return null
