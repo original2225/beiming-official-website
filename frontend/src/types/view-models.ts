@@ -424,11 +424,43 @@ export interface ContentDetailView {
   content?: string
 }
 
-export interface GuideDetailView {
+/** 指南目录项（后端 `toc[]`）。 */
+export interface GuideTocItem {
   title: string
+  anchor: string
+  level?: number
+  sortOrder?: number
+}
+
+/** 指令参考项（后端 `commandEntries[]`）。 */
+export interface GuideCommandEntry {
+  command: string
+  usage?: string
+  permissionHint?: string
+}
+
+export interface GuideDetailView {
+  guideId?: string
+  title: string
+  slug?: string
   updatedAt: string
   body?: string
   content?: string
+  summary?: string
+  category?: string
+  type?: string
+  tags?: string[]
+  pinned?: boolean
+  audience?: string
+  visibility?: string
+  verifiedAt?: string
+  expiresAt?: string
+  maintainerName?: string
+  currentVersion?: number
+  degraded?: boolean
+  degradeReasons?: string[]
+  toc: GuideTocItem[]
+  commandEntries: GuideCommandEntry[]
 }
 
 /** 公开资源版本。`downloadEntryId` 是下载票据接口的必填字段。 */

@@ -139,7 +139,19 @@ export interface GuideSummary {
   title: string
   slug: string
   category: string
+  categoryId?: string
   updatedAt: string
+  summary?: string
+  tags?: string[]
+  pinned?: boolean
+  type?: string
+  audience?: string
+  visibility?: string
+  verifiedAt?: string
+  expiresAt?: string
+  currentVersion?: number
+  degraded?: boolean
+  degradeReasons?: string[]
 }
 
 /** 素材列表项。后端 `coverAsset.publicAssetUrl` / `author.displayName` 经 public.ts 归一到 coverUrl / authorName。 */

@@ -184,12 +184,32 @@ export function GuideDetailPage() {
 
   useEffect(() => { if (id) run(() => getGuideDetail(id)) }, [run, id])
 
+  const body = data?.body || data?.content || ''
+
   return (
     <PageLayout variant="public">
-      <Link to={ROUTES.GUIDES} className="text-xs text-ochre hover:text-indigo mb-4 inline-block">← 返回指南</Link>
+      <Link to={ROUTES.GUIDES} className="text-xs text-ochre hover:text-indigo mb-4 inline-block">
+        ← 返回指南
+      </Link>
+
       {loading && <LoadingState />}
-      {error && <ErrorState message="指南加载失败" />}
-      {(initialTitle || data?.title) && (
+
+      {!loading && error && (
+        <ErrorState
+          message={
+            error.code === 43900
+              ? '这篇指南不存在，或还没有公开。'
+              : error.code === 41000 || error.code === 41001
+                ? '这篇指南需要登录后才能查看。'
+                : error.code < 0
+                  ? '网络异常，请检查连接后重试'
+                  : describeApiError(error.code, error.message)
+          }
+          onRetry={() => id && run(() => getGuideDetail(id))}
+        />
+      )}
+
+      {!loading && !error && (initialTitle || data?.title) && (
         <h1
           style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
           className="font-display text-2xl text-indigo mb-2 flex items-center gap-2"
@@ -198,15 +218,102 @@ export function GuideDetailPage() {
           {initialTitle ?? data?.title}
         </h1>
       )}
-      {data && (
-        <article>
-          <InkStroke className="mb-4" />
-          <p className="text-xs text-text-muted mb-4">更新于 <TimeDisplay iso={data.updatedAt} /></p>
-          <div className="text-text-secondary text-sm leading-relaxed">
-            {data.body || data.content ? <Prose text={data.body || data.content} /> : '暂无内容'}
-          </div>
-          <GuideFeedbackSection guideId={id ?? ''} currentBody={data.body || data.content || ''} />
-        </article>
+
+      {!loading && !error && data && (
+        <div className="lg:grid lg:grid-cols-[1fr_200px] lg:gap-8">
+          <article className="min-w-0">
+            <InkStroke className="mb-3" />
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted mb-4">
+              {data.pinned && (
+                <span className="px-1.5 py-0.5 border border-ochre/50 text-ochre">置顶</span>
+              )}
+              {data.category && <span>{data.category}</span>}
+              {data.audience && <span>面向 {data.audience}</span>}
+              {data.visibility && data.visibility !== 'PUBLIC' && (
+                <span className="px-1.5 py-0.5 border border-rim text-ochre">
+                  {data.visibility === 'AUTHENTICATED'
+                    ? '需登录'
+                    : data.visibility === 'MEMBER_ONLY'
+                      ? '仅成员'
+                      : data.visibility}
+                </span>
+              )}
+              <span>更新于 <TimeDisplay iso={data.updatedAt} /></span>
+              {data.verifiedAt && (
+                <span>核对于 <TimeDisplay iso={data.verifiedAt} /></span>
+              )}
+              {data.maintainerName && <span>维护人 {data.maintainerName}</span>}
+              {data.degraded && <span className="text-ochre">内容可能已过时</span>}
+            </div>
+
+            {data.summary && (
+              <p className="mb-4 border-l-2 border-ochre/40 pl-3 text-sm text-text-secondary">
+                {data.summary}
+              </p>
+            )}
+
+            <div className="text-text-secondary text-sm leading-relaxed">
+              {body ? <Prose text={body} /> : '暂无内容'}
+            </div>
+
+            {data.commandEntries.length > 0 && (
+              <section className="mt-8">
+                <h2 className="font-display text-base text-ochre mb-2">指令速查</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-rim text-left text-[11px] text-text-muted">
+                        <th className="py-2 pr-3 font-normal">指令</th>
+                        <th className="py-2 pr-3 font-normal">用法</th>
+                        <th className="py-2 font-normal">权限</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.commandEntries.map((entry) => (
+                        <tr key={entry.command} className="border-b border-rim/50">
+                          <td className="py-2 pr-3 font-mono text-xs text-text-primary">{entry.command}</td>
+                          <td className="py-2 pr-3 text-text-secondary">{entry.usage ?? '—'}</td>
+                          <td className="py-2 text-text-muted text-xs">{entry.permissionHint ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
+            {data.tags?.length ? (
+              <div className="mt-6 flex flex-wrap gap-2">
+                {data.tags.map((tag) => (
+                  <span key={tag} className="px-2 py-0.5 border border-rim text-[10px] text-text-muted">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            <GuideFeedbackSection guideId={id ?? ''} currentBody={body} />
+          </article>
+
+          {data.toc.length > 0 && (
+            <aside className="hidden lg:block">
+              <div className="sticky top-24 border-l border-rim pl-4">
+                <p className="text-[11px] text-text-muted mb-2">本篇章节</p>
+                <ul className="space-y-1.5">
+                  {data.toc.map((item, index) => (
+                    <li
+                      key={`${item.title}-${index}`}
+                      className={`text-xs text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
+                    >
+                      {item.title}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </aside>
+          )}
+        </div>
       )}
     </PageLayout>
   )

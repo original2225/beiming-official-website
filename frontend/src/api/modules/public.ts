@@ -169,7 +169,67 @@ function mapGuide<T extends BackendGuide>(guide: T): T & GuideSummary {
     title: String(guide.title ?? ''),
     slug: String(guide.slug ?? ''),
     category: categoryName(guide.category),
+    categoryId: categoryIdOf(guide.category),
     updatedAt: String(guide.updatedAt ?? ''),
+    summary: textOf(guide.summary),
+    tags: stringsOf(guide.tags),
+    pinned: guide.pinned === true,
+    type: textOf(guide.type),
+    audience: textOf(guide.audience),
+    visibility: textOf(guide.visibility),
+    verifiedAt: textOf(guide.verifiedAt),
+    expiresAt: textOf(guide.expiresAt),
+    currentVersion: typeof guide.currentVersion === 'number' ? guide.currentVersion : undefined,
+    degraded: guide.degraded === true,
+    degradeReasons: stringsOf(guide.degradeReasons),
+  }
+}
+
+/** 详情比列表多目录、指令表和正文；toc 项缺 anchor 时按标题生成锚点。 */
+function mapGuideDetail(guide: BackendGuide): GuideDetailView {
+  const summary = mapGuide(guide)
+  const detail = guide as BackendGuide & {
+    body?: unknown
+    content?: unknown
+    toc?: unknown
+    commandEntries?: unknown
+    maintainer?: { displayName?: unknown } | null
+    maintainerSnapshot?: { displayName?: unknown } | null
+  }
+  const maintainer = detail.maintainerSnapshot ?? detail.maintainer
+  const toc = Array.isArray(detail.toc)
+    ? detail.toc
+        .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+        .map((item) => ({
+          title: String(item.title ?? ''),
+          anchor: String(item.anchor ?? ''),
+          level: typeof item.level === 'number' ? item.level : undefined,
+          sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : undefined,
+        }))
+        .filter((item) => item.title.length > 0)
+    : []
+  const commandEntries = Array.isArray(detail.commandEntries)
+    ? detail.commandEntries
+        .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+        .map((item) => ({
+          command: String(item.command ?? ''),
+          usage: textOf(item.usage),
+          permissionHint: textOf(item.permissionHint),
+        }))
+        .filter((item) => item.command.length > 0)
+    : []
+
+  return {
+    ...summary,
+    guideId: summary.guideId,
+    title: summary.title,
+    slug: summary.slug,
+    updatedAt: summary.updatedAt,
+    body: textOf(detail.body),
+    content: textOf(detail.content),
+    maintainerName: maintainer ? textOf(maintainer.displayName) : undefined,
+    toc,
+    commandEntries,
   }
 }
 
@@ -363,7 +423,8 @@ export const downloadResource = (
 // ── 指南 ──
 export const getGuideHome = () => get<unknown>(ep.guide.home())
 export const getGuides = async (params?: Record<string, string | number | boolean | undefined>) => mapPage(await get<PageResult<BackendGuide>>(ep.guide.articles(), { params }), mapGuide)
-export const getGuideDetail = async (guideId: string) => mapGuide(await get<BackendGuide>(ep.guide.article(guideId))) as GuideDetailView
+export const getGuideDetail = async (guideId: string) =>
+  mapGuideDetail(await get<BackendGuide>(ep.guide.article(guideId)))
 export const getGuideBySlug = (slug: string) => get<unknown>(ep.guide.articleBySlug(slug))
 export const getGuideCategories = () => get<unknown>(ep.guide.categories())
 export const getGuideSearch = (q: string) => get<unknown>(ep.guide.search(), { params: { q } })
