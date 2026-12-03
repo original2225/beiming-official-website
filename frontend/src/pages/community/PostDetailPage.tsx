@@ -20,6 +20,7 @@ import {
   ThumbsUp,
   X, Bookmark } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
+import { Prose } from '../../components/content/Prose'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -165,7 +166,7 @@ function FloorBlock({
         </div>
       </div>
       <div className="text-sm text-text-secondary leading-[1.8] whitespace-pre-wrap break-words">
-        {floor.body}
+        <Prose text={floor.body} />
       </div>
     </article>
   )

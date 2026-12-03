@@ -620,6 +620,30 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
         return total == null ? 0L : total;
     }
 
+    @Override
+    public void insertMedia(String mediaId, String uploaderUserId, String kind, String fileName,
+                            String mimeType, long bytes) {
+        // created_at 用库的 now()，不用应用侧时间：配额按自然日算，
+        // 应用时钟和库时钟差几小时会让「今天」跨错天。
+        jdbc.update("""
+                INSERT INTO community_media
+                    (media_id, uploader_user_id, kind, file_name, mime_type, bytes)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, mediaId, uploaderUserId, kind, fileName, mimeType, bytes);
+    }
+
+    @Override
+    public long videoBytesToday(String uploaderUserId) {
+        Long used = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(bytes), 0)
+                FROM community_media
+                WHERE uploader_user_id = ?
+                  AND kind = 'VIDEO'
+                  AND created_at >= date_trunc('day', now())
+                """, Long.class, uploaderUserId);
+        return used == null ? 0L : used;
+    }
+
     private String text(Map<String, Object> source, String key) {
         if (source == null) {
             return null;

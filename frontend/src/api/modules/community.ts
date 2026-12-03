@@ -69,3 +69,26 @@ export const unwatchEvent = (eventId: string) => post<unknown>(ep.calendar.unwat
 export const getMyBookmarks = () => get<unknown>(ep.changelog.meBookmarks())
 export const bookmarkRelease = (releaseId: string) => post<unknown>(ep.changelog.bookmark(releaseId))
 export const unbookmarkRelease = (releaseId: string) => post<unknown>(ep.changelog.unbookmark(releaseId))
+
+/** 上传成功后的附件信息。url 是可直接嵌进正文的相对地址。 */
+export interface CommunityMediaView {
+  mediaId: string
+  url: string
+  kind: 'IMAGE' | 'VIDEO'
+  mimeType: string
+  bytes: number
+}
+
+/**
+ * 上传一张图片或一段视频。
+ *
+ * <p>FormData 交给 client 那层处理 —— 它会跳过手写 Content-Type，
+ * 让浏览器自己带 boundary；手写会让后端收到坏请求体。
+ *
+ * <p>视频每人每天 200 MB，超了后端回 429/42901，错误文案里带剩余额度。
+ */
+export const uploadCommunityMedia = (file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return post<CommunityMediaView>('/api/v1/community/me/media', form)
+}

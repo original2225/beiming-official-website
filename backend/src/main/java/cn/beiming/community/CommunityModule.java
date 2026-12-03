@@ -47,11 +47,20 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
 class CommunityModule {
+    /** 附件目录：默认落在 /app/data/community-media（volume 已覆盖 /app/data）。 */
+    @Bean
+    CommunityMediaStorage communityMediaStorage(
+            @Value("${beiming.community.media-dir:./data/community-media}") String directory) {
+        return new CommunityMediaStorage(directory);
+    }
+
     @Bean
     CommunityStore communityStore(CommunityTestControls testControls, CommunityPersistence persistence,
+                                  CommunityMediaStorage mediaStorage,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.notification.NotificationDelivery> notificationDelivery,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.auth.AuthRecipientDirectory> recipientDirectory) {
         CommunityStore store = new CommunityStore(testControls, persistence);
+        store.wireMediaStorage(mediaStorage);
         // 启动回读：让库成为真实存储，而不是只在写的时候碰一下库。
         // 漏了这行，接口照旧 200、库里有行、审计也写，但重启后全部静默消失（第五次假持久化）。
         store.hydrate();
@@ -87,11 +96,53 @@ class CommunityController {
     private final CommunityStore store;
     private final TestCommunityAuthProvider auth;
     private final CommunityFlowEvidenceRecorder evidenceRecorder;
+    private final CommunityMediaStorage mediaStorage;
 
-    CommunityController(CommunityStore store, TestCommunityAuthProvider auth, CommunityFlowEvidenceRecorder evidenceRecorder) {
+    CommunityController(CommunityStore store, TestCommunityAuthProvider auth,
+                        CommunityFlowEvidenceRecorder evidenceRecorder, CommunityMediaStorage mediaStorage) {
         this.store = store;
         this.auth = auth;
         this.evidenceRecorder = evidenceRecorder;
+        this.mediaStorage = mediaStorage;
+    }
+
+    /**
+     * 上传社区附件（图片或视频）。
+     *
+     * <p>登录即可传，不要求任何角色 —— 发帖和评论都要用，卡角色等于把
+     * 「能不能发图」和「是不是会员」绑在一起，没这个必要。
+     */
+    @PostMapping("/me/media")
+    ResponseEntity<Map<String, Object>> uploadMedia(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "file", required = false) org.springframework.web.multipart.MultipartFile file,
+            HttpServletRequest request) throws java.io.IOException {
+        CommunityUser actor = auth.requireUser(authorization);
+        ResponseEntity<Map<String, Object>> response =
+                ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                        .body(okBody(store.uploadMedia(actor, file, request)));
+        evidenceRecorder.recordPostWrite(request, "COMMUNITY_MEDIA_UPLOADED", response.getBody(), 201);
+        return response;
+    }
+
+    /**
+     * 读取附件。**免鉴权**：{@code <img src>} 和 {@code <video src>} 都带不上
+     * Authorization 头，加鉴权的结果是全站裂图裂视频。
+     *
+     * <p>返回 {@code Resource} 而不是 {@code byte[]}：视频动辄上百 MB，
+     * 读进内存会直接 OOM；交给 Spring 的 Resource 转换器还能自动支持
+     * Range 请求，视频才能拖动进度条。
+     */
+    @GetMapping("/media/{fileName}")
+    ResponseEntity<org.springframework.core.io.Resource> media(@PathVariable String fileName) {
+        java.nio.file.Path path = mediaStorage.resolve(fileName)
+                .orElseThrow(() -> new CommunityException(404, 40401, "media not found"));
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        CommunityMediaStorage.contentType(fileName)))
+                .header("Cache-Control", "public, max-age=31536000, immutable")
+                .header("Accept-Ranges", "bytes")
+                .body(new org.springframework.core.io.FileSystemResource(path));
     }
 
     @GetMapping("/boards")
@@ -764,6 +815,8 @@ class CommunityStore {
     /** 按角色取收件人（举报提醒发给有审核权限的人）。同样可为 null。 */
     private AuthRecipientDirectory recipientDirectory;
     private int idSeq = 1000;
+    /** 附件存储。**可为 null**：只跑社区切片测试时不装配，上传接口会明确报错而不是 NPE。 */
+    private CommunityMediaStorage mediaStorage;
 
     CommunityStore(CommunityTestControls testControls, CommunityPersistence persistence) {
         this.testControls = testControls;
@@ -777,6 +830,10 @@ class CommunityStore {
      * <p>用 setter 而不是构造参数：{@code new CommunityStore(...)} 在几十个测试里被直接调用，
      * 改构造签名要同步改一遍，且测试本来就不需要通知。
      */
+    void wireMediaStorage(CommunityMediaStorage mediaStorage) {
+        this.mediaStorage = mediaStorage;
+    }
+
     void wireNotifications(NotificationDelivery delivery, AuthRecipientDirectory directory) {
         this.notificationDelivery = delivery;
         this.recipientDirectory = directory;
@@ -1692,6 +1749,74 @@ class CommunityStore {
         Map<String, Object> value = reportView(report, true);
         persist(request, actor, "community.report.assign", "COMMUNITY_REPORT_ASSIGNED", "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, "assign report", withSnapshotType("REPORT", value), body, value, 200);
         return value;
+    }
+
+    /**
+     * 上传一张图片或一段视频，返回可嵌进正文的地址。
+     *
+     * <p>三道关，顺序不能换：**先判型**（魔术字节），再**看单文件上限**，
+     * 最后**算每日视频配额**。反过来先算配额的话，一个伪装成 mp4 的
+     * 200 MB 压缩包也能把额度吃掉。
+     *
+     * <p>配额按自然日、只算视频。图片不算 —— 5 MB 上限本身就把滥用空间压得
+     * 很小，再给图片也套日配额，正常用户发个图帖就会被拦，体验很差。
+     */
+    synchronized Map<String, Object> uploadMedia(CommunityUser actor,
+                                                 org.springframework.web.multipart.MultipartFile file,
+                                                 HttpServletRequest request) throws java.io.IOException {
+        if (mediaStorage == null) {
+            throw new CommunityException(503, 50301, "media storage unavailable");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new CommunityException(400, 40001, "file is required");
+        }
+
+        CommunityMediaStorage.Sniff sniff;
+        try (java.io.InputStream in = file.getInputStream()) {
+            sniff = CommunityMediaStorage.sniffStream(in).orElse(null);
+        }
+        if (sniff == null) {
+            throw new CommunityException(400, 40002, "只支持 png/jpg/gif/webp 图片与 mp4/webm/mov 视频");
+        }
+
+        boolean video = sniff.kind() == CommunityMediaStorage.Kind.VIDEO;
+        long maxBytes = video ? CommunityMediaStorage.MAX_VIDEO_BYTES : CommunityMediaStorage.MAX_IMAGE_BYTES;
+        if (file.getSize() > maxBytes) {
+            throw new CommunityException(413, 41301, video ? "视频超过 200 MB" : "图片超过 5 MB");
+        }
+
+        if (video) {
+            long used = persistence.videoBytesToday(actor.userId());
+            if (used + file.getSize() > CommunityMediaStorage.DAILY_VIDEO_QUOTA) {
+                long leftMb = Math.max(0, CommunityMediaStorage.DAILY_VIDEO_QUOTA - used) / (1024 * 1024);
+                throw new CommunityException(429, 42901, "今天的视频额度只剩 " + leftMb + " MB");
+            }
+        }
+
+        String fileName = CommunityMediaStorage.newFileName(sniff.extension());
+        long written;
+        try (java.io.InputStream in = file.getInputStream()) {
+            written = mediaStorage.store(fileName, in, maxBytes);
+        } catch (CommunityMediaStorage.MediaTooLargeException error) {
+            throw new CommunityException(413, 41301, video ? "视频超过 200 MB" : "图片超过 5 MB");
+        }
+
+        String mediaId = "media-" + (++idSeq);
+        try {
+            persistence.insertMedia(mediaId, actor.userId(), sniff.kind().name(), fileName, sniff.mimeType(), written);
+        } catch (RuntimeException error) {
+            // 先落盘再写库，写库失败必须把文件删掉，否则留下一个谁都不知道的孤儿
+            mediaStorage.delete(fileName);
+            throw error;
+        }
+
+        audit(actor, "COMMUNITY_MEDIA", mediaId, "COMMUNITY_MEDIA_UPLOADED", "LOW", null, sniff.kind().name(), "upload media");
+        return linkedMap(
+                "mediaId", mediaId,
+                "url", "/api/v1/community/media/" + fileName,
+                "kind", sniff.kind().name(),
+                "mimeType", sniff.mimeType(),
+                "bytes", written);
     }
 
     synchronized Map<String, Object> finishReport(CommunityUser actor, String reportId, String status, Map<String, Object> body, HttpServletRequest request) {

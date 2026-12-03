@@ -99,4 +99,15 @@ public class NoopCommunityPersistence implements CommunityPersistence {
     public long countModerationAudits() {
         return 0L;
     }
+
+    @Override
+    public void insertMedia(String mediaId, String uploaderUserId, String kind, String fileName,
+                            String mimeType, long bytes) {
+        // 无库模式不记账；配额因此形同不设限，只在本机没接 Postgres 时才会走到。
+    }
+
+    @Override
+    public long videoBytesToday(String uploaderUserId) {
+        return 0L;
+    }
 }

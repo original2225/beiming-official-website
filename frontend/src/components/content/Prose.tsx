@@ -240,6 +240,25 @@ function renderBlock(block: Block, index: number): ReactNode {
     case 'image': {
       const src = safeHref(block.src)
       if (!src) return null
+
+      // 视频和图片共用 `![]()` 语法，按扩展名分流。
+      // 让作者记两套写法没有意义 —— 他要传的是「一段内容」，不是「一个 img 标签」。
+      // preload="metadata"：200 MB 的片子不能一进页面就开始下。
+      if (/\.(mp4|webm|mov)(\?|#|$)/i.test(src)) {
+        return (
+          <figure key={index} className="my-[1.5em]">
+            <video
+              src={src}
+              controls
+              preload="metadata"
+              playsInline
+              className="h-auto w-full max-w-full rounded-lg border border-rim bg-black"
+            />
+            {block.alt && <figcaption className="mt-2 text-center text-xs text-text-muted">{block.alt}</figcaption>}
+          </figure>
+        )
+      }
+
       return (
         <figure key={index} className="my-[1.5em]">
           <img src={src} alt={block.alt} loading="lazy" className="h-auto w-full max-w-full rounded-lg border border-rim" />

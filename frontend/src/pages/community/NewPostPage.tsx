@@ -9,9 +9,9 @@
  * 提示，不让用户提交后才收到一句笼统的失败。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Send } from 'lucide-react'
+import { ImagePlus, Loader2, Send, Video } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -20,7 +20,7 @@ import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
 import { usePermissions } from '../../hooks/usePermissions'
-import { createPost, getBoards, getTopics, submitPost, type TopicView } from '../../api/modules/community'
+import { createPost, getBoards, getTopics, submitPost, uploadCommunityMedia, type TopicView } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
 import { toBoard, type CommunityBoard } from './communityAdapters'
@@ -57,6 +57,15 @@ export function NewPostPage() {
   const [topics, setTopics] = useState<TopicView[]>([])
   const [lastCreateResult, setLastCreateResult] = useState<{ skippedTopics?: string[] } | null>(null)
   const [mode, setMode] = useState<'edit' | 'preview'>('edit')
+  // 附件上传：一次只传一个，传的过程中把按钮禁掉，避免有人连点堆出几个并发大文件。
+  const [uploading, setUploading] = useState<'IMAGE' | 'VIDEO' | null>(null)
+  const [uploadError, setUploadError] = useState('')
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const videoInputRef = useRef<HTMLInputElement | null>(null)
+  // 必须用 state：它是渲染输出（input 的 accept），用 ref 改它不会重渲染，
+  // 点「视频」后文件选择框仍然只列图片。
+  // 两个 input 各固定一类 accept：用「一个 input + state 切 accept」会踩到
+  // setState 异步 —— 点击发生在重渲染之前，选择框还是旧类型。
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -177,6 +186,46 @@ export function NewPostPage() {
       setSubmitError(message)
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  /** 打开文件选择框。accept 不同，所以分两次点，用 ref 记住这次要传哪类。 */
+  const pickMedia = (kind: 'IMAGE' | 'VIDEO') => {
+    setUploadError('')
+    if (kind === 'VIDEO') {
+      videoInputRef.current?.click()
+    } else {
+      fileInputRef.current?.click()
+    }
+  }
+
+  /**
+   * 选完文件就传，成功后把 `![](url)` 追加到正文末尾。
+   *
+   * <p>不插到光标处：textarea 的 selectionStart 在 React 受控组件里
+   * 会随重渲染漂移，插错位置的代价比「插到末尾、作者自己挪」大得多。
+   */
+  const onMediaPicked = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // 直接问「刚才是哪个 input 被点」，不用 state —— setState 是异步的，
+    // 在事件回调里读它可能还是上一轮的值。
+    const kind: 'IMAGE' | 'VIDEO' = (event.target.getAttribute('accept') ?? '').startsWith('video')
+      ? 'VIDEO'
+      : 'IMAGE'
+    event.target.value = ''
+    if (!file) return
+    setUploading(kind)
+    setUploadError('')
+    try {
+      const media = await uploadCommunityMedia(file)
+      setBody((prev) => {
+        const glue = prev.length === 0 || prev.endsWith('\n') ? '' : '\n'
+        return `${prev}${glue}![](${media.url})\n`
+      })
+    } catch (error) {
+      setUploadError(error instanceof ApiError ? error.message : '上传失败，请稍后再试。')
+    } finally {
+      setUploading(null)
     }
   }
 
@@ -314,6 +363,48 @@ export function NewPostPage() {
 
             {mode === 'edit' ? (
               <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    className="hidden"
+                    onChange={(event) => void onMediaPicked(event)}
+                  />
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    className="hidden"
+                    onChange={(event) => void onMediaPicked(event)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => pickMedia('IMAGE')}
+                    disabled={Boolean(uploading) || Boolean(draftPostId)}
+                    className="inline-flex items-center gap-1.5 border border-rim px-2.5 py-1 text-xs text-text-secondary transition-colors hover:border-ochre hover:text-ochre disabled:opacity-40"
+                  >
+                    <ImagePlus size={13} />
+                    图片
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => pickMedia('VIDEO')}
+                    disabled={Boolean(uploading) || Boolean(draftPostId)}
+                    className="inline-flex items-center gap-1.5 border border-rim px-2.5 py-1 text-xs text-text-secondary transition-colors hover:border-ochre hover:text-ochre disabled:opacity-40"
+                  >
+                    <Video size={13} />
+                    视频
+                  </button>
+                  {uploading && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-text-muted">
+                      <Loader2 size={13} className="animate-spin" />
+                      正在上传{uploading === 'VIDEO' ? '视频' : '图片'}…
+                    </span>
+                  )}
+                  <span className="text-xs text-text-muted">图片 5 MB 内，视频每天最多 200 MB</span>
+                </div>
+                {uploadError && <span className="text-xs text-cinnabar">{uploadError}</span>}
                 <textarea
                   value={body}
                   onChange={(event) => {

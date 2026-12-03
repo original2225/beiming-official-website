@@ -70,4 +70,21 @@ public interface CommunityPersistence {
 
     /** 审核轨迹总条数，分页用。 */
     long countModerationAudits();
+
+    /**
+     * 记录一条附件元数据。文件本体已经在磁盘上了，这里只落账。
+     *
+     * <p>顺序不能反：先落盘再写库，写库失败时调用方删掉文件。
+     * 反过来库里有记录、磁盘没文件，就是永久图裂/视频裂。
+     */
+    void insertMedia(String mediaId, String uploaderUserId, String kind, String fileName,
+                     String mimeType, long bytes);
+
+    /**
+     * 今天这个人在视频上已经用了多少字节。配额判断读它。
+     *
+     * <p>按自然日算（服务器时区零点起），不滚动 24 小时 —— 用户理解得了
+     * 「今天还能传多少」，理解不了「过去 24 小时窗口」。
+     */
+    long videoBytesToday(String uploaderUserId);
 }

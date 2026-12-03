@@ -30,9 +30,11 @@ spring:
           writetimeout: 8000
   servlet:
     multipart:
-      # 头像上限 2 MB，容器层放宽到 3 MB，让「超限」由业务代码回 400/40001，而不是被容器直接 500。
-      max-file-size: 3MB
-      max-request-size: 4MB
+      # 容器层必须比业务上限宽，否则「超限」被容器先挡掉，业务层回不了自己的错误码。
+      # 现在两条上限并存：头像 2 MB、社区图片 5 MB / 视频 200 MB（见 CommunityMediaStorage）。
+      # 取 210 MB 给视频留出 multipart 封装开销；头像的超限仍由业务层回 400/40001。
+      max-file-size: 210MB
+      max-request-size: 220MB
 
 api-gateway:
   internal-signing-secret: local-test-gateway-signing-secret
