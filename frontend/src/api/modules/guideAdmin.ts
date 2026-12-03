@@ -131,3 +131,56 @@ export async function submitGuideFeedback(
     idempotencyKey: `fb-${guideId}-${Date.now()}`,
   })
 }
+
+/** 新建文章的入参。后端 `validateGuideBody(body, true)` 的必填项都在这里。 */
+export interface CreateGuidePayload {
+  slug: string
+  title: string
+  /** 15 种类型之一；SERVER_RULE 必须带 ruleVersion */
+  type: string
+  body: string
+  categoryId: string
+  reason: string
+  summary?: string
+  tags?: string[]
+  audience?: string[]
+  visibility?: string
+  pinned?: boolean
+  ruleVersion?: string
+}
+
+/** 新建指南。成功返回后台视图（含 guideId 与 currentVersion）。 */
+export async function createAdminGuide(payload: CreateGuidePayload) {
+  return post<AdminGuideArticle>(ep.guide.adminArticles(), {
+    ...payload,
+    idempotencyKey: `create-${payload.slug}-${Date.now()}`,
+  })
+}
+
+export type GuideTransition =
+  | 'submit-review'
+  | 'approve'
+  | 'reject'
+  | 'request-changes'
+  | 'publish'
+  | 'offline'
+  | 'archive'
+
+/**
+ * 状态流转。后端状态机：
+ * submit-review: DRAFT/REJECTED/NEEDS_CHANGES → PENDING_REVIEW
+ * approve/reject/request-changes: 只在 PENDING_REVIEW 上可用，其中 request-changes 必须带 publicComment
+ * publish: APPROVED/OFFLINE → PUBLISHED；offline: PUBLISHED → OFFLINE
+ * archive: DRAFT/REJECTED/NEEDS_CHANGES/OFFLINE → ARCHIVED
+ */
+export async function transitionAdminGuide(
+  guideId: string,
+  action: GuideTransition,
+  payload: { reason: string; publicComment?: string },
+) {
+  return patch<AdminGuideArticle>(`${ep.guide.adminArticle(guideId)}/${action}`, {
+    reason: payload.reason,
+    ...(payload.publicComment ? { publicComment: payload.publicComment } : {}),
+    idempotencyKey: `${action}-${guideId}-${Date.now()}`,
+  })
+}

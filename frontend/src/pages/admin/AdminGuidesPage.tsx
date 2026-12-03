@@ -27,14 +27,18 @@ import { usePermissions } from '../../hooks/usePermissions'
 import { describeApiError } from '../../api/errorMessages'
 import { ApiError } from '../../types/api'
 import {
+  createAdminGuide,
   getAdminGuide,
   listAdminGuides,
   listGuideVersions,
   patchAdminGuide,
   restoreGuideVersion,
+  transitionAdminGuide,
   type AdminGuideArticle,
+  type GuideTransition,
   type GuideVersionItem,
 } from '../../api/modules/guideAdmin'
+import { getGuideCategories } from '../../api/modules/public'
 
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
@@ -49,6 +53,62 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const RESTORE_WINDOW_DAYS = 7
+
+/** 后端 `GUIDE_TYPES` 的 15 种类型，新建表单用。 */
+const GUIDE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'PLAY_GUIDE', label: '游玩指南' },
+  { value: 'JOIN_GUIDE', label: '入服指南' },
+  { value: 'SERVER_RULE', label: '服务器规则' },
+  { value: 'GAMEPLAY', label: '玩法说明' },
+  { value: 'ENGINEERING', label: '生电/工程' },
+  { value: 'COMMAND_REFERENCE', label: '指令参考' },
+  { value: 'CLIENT_SETUP', label: '客户端安装' },
+  { value: 'JAVA_ENVIRONMENT', label: 'Java 环境' },
+  { value: 'SERVER_ADDRESS', label: '服务器地址' },
+  { value: 'DOWNLOAD_ACCELERATION', label: '下载加速' },
+  { value: 'EXTERNAL_CHANNEL', label: '外部渠道' },
+  { value: 'TROUBLESHOOTING', label: '故障排查' },
+  { value: 'PLUGIN_GUIDE', label: '插件说明' },
+  { value: 'ACTIVITY_GUIDE', label: '活动指南' },
+  { value: 'PLAYER_GUIDE', label: '玩家指南' },
+  { value: 'OTHER', label: '其他' },
+]
+
+/**
+ * 状态 → 可执行的流转。顺序按正常流程排，破坏性的放后面。
+ * `adminOnly` 对应后端 `auth.requireAny(... ADMIN, OWNER)`；审核三件套 HELPER 也能做。
+ * `needsComment` 对应后端强制要求的 `publicComment`（缺了回 400/40001）。
+ */
+const TRANSITIONS: Record<
+  string,
+  Array<{ action: GuideTransition; label: string; adminOnly?: boolean; needsComment?: boolean }>
+> = {
+  DRAFT: [
+    { action: 'submit-review', label: '提交审核', adminOnly: true },
+    { action: 'archive', label: '归档', adminOnly: true },
+  ],
+  REJECTED: [
+    { action: 'submit-review', label: '重新提交审核', adminOnly: true },
+    { action: 'archive', label: '归档', adminOnly: true },
+  ],
+  NEEDS_CHANGES: [
+    { action: 'submit-review', label: '重新提交审核', adminOnly: true },
+    { action: 'archive', label: '归档', adminOnly: true },
+  ],
+  PENDING_REVIEW: [
+    { action: 'approve', label: '审核通过' },
+    { action: 'request-changes', label: '要求修改', needsComment: true },
+    { action: 'reject', label: '驳回' },
+  ],
+  APPROVED: [{ action: 'publish', label: '发布', adminOnly: true }],
+  OFFLINE: [
+    { action: 'publish', label: '重新发布', adminOnly: true },
+    { action: 'archive', label: '归档', adminOnly: true },
+  ],
+  PUBLISHED: [{ action: 'offline', label: '下线', adminOnly: true }],
+  ARCHIVED: [],
+  DELETED: [],
+}
 
 /** 版本是否还在撤回窗口内。用后端给的时间算，不猜。 */
 function canRestore(version: GuideVersionItem): boolean {
@@ -83,6 +143,47 @@ export function AdminGuidesPage() {
 
   const [versions, setVersions] = useState<GuideVersionItem[]>([])
   const [showVersions, setShowVersions] = useState(false)
+
+  /** 新建面板。`creating` 为真时右侧换成一空表单，不覆盖正在编辑的文章。 */
+  const [creating, setCreating] = useState(false)
+  const [categories, setCategories] = useState<Array<{ categoryId: string; name: string }>>([])
+  const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState({
+    slug: '',
+    title: '',
+    type: 'PLAY_GUIDE',
+    categoryId: '',
+    summary: '',
+    body: '',
+    reason: '',
+  })
+
+  /** 分类下拉的数据源是公开接口；取不到就不让人建（categoryId 是后端必填）。 */
+  useEffect(() => {
+    let alive = true
+    void getGuideCategories()
+      .then((raw) => {
+        if (!alive) return
+        const value = raw as { items?: unknown[] } | unknown[]
+        const list = Array.isArray(value) ? value : (value?.items ?? [])
+        setCategories(
+          list
+            .map((item) => {
+              const record = item as { categoryId?: string; id?: string; name?: string; title?: string }
+              const categoryId = record.categoryId ?? record.id ?? ''
+              const name = record.name ?? record.title ?? ''
+              return categoryId && name ? { categoryId, name } : null
+            })
+            .filter((item): item is { categoryId: string; name: string } => item !== null),
+        )
+      })
+      .catch(() => {
+        if (alive) setCategories([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const loadList = useCallback(async () => {
     setLoading(true)
@@ -201,6 +302,86 @@ export function AdminGuidesPage() {
     }
   }
 
+  /** 新建一篇草稿。成功后直接打开它，省得再在列表里找。 */
+  const createArticle = async () => {
+    if (!canEdit) return
+    const slug = draft.slug.trim()
+    const title = draft.title.trim()
+    const reason = draft.reason.trim()
+    if (!slug || !title || !draft.categoryId || !draft.body.trim()) {
+      setFormError('slug、标题、分类、正文都是必填项。')
+      return
+    }
+    if (title.length < 2) {
+      setFormError('标题至少 2 个字。')
+      return
+    }
+    if (!reason) {
+      setFormError('新建也要填写原因，这条会进审计记录。')
+      return
+    }
+    setBusy(true)
+    setFormError(null)
+    setNotice(null)
+    try {
+      const created = await createAdminGuide({
+        slug,
+        title,
+        type: draft.type,
+        body: draft.body,
+        categoryId: draft.categoryId,
+        reason,
+        summary: draft.summary.trim() || undefined,
+      })
+      setCreating(false)
+      setDraft({ slug: '', title: '', type: 'PLAY_GUIDE', categoryId: '', summary: '', body: '', reason: '' })
+      await loadList()
+      await openArticle(created)
+      setNotice(`已创建《${created.title}》，现在是草稿，提交审核后才会进入发布流程。`)
+    } catch (err) {
+      setFormError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** 状态流转。原因照例必填；「要求修改」还要一段给作者看的说明。 */
+  const runTransition = async (action: GuideTransition, label: string, needsComment?: boolean) => {
+    if (!selected) return
+    const input = window.prompt(`「${label}」需要填写原因（会进审计并通知相关管理员）：`, '')
+    if (input === null) return
+    if (!input.trim()) {
+      setFormError('动作需要填写原因。')
+      return
+    }
+    let publicComment: string | undefined
+    if (needsComment) {
+      const note = window.prompt('给作者看的说明（会写在指南状态里）：', '')
+      if (note === null) return
+      if (!note.trim()) {
+        setFormError('「要求修改」必须写一段给作者看的说明。')
+        return
+      }
+      publicComment = note.trim()
+    }
+    setBusy(true)
+    setFormError(null)
+    setNotice(null)
+    try {
+      const updated = await transitionAdminGuide(selected.guideId, action, {
+        reason: input.trim(),
+        publicComment,
+      })
+      setSelected(updated)
+      setNotice(`已${label}。当前状态：${STATUS_LABELS[updated.status] ?? updated.status}`)
+      await loadList()
+    } catch (err) {
+      setFormError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <PageLayout variant="admin">
       <h1 className="font-display text-2xl text-indigo mb-2 flex items-center gap-2">
@@ -226,11 +407,27 @@ export function AdminGuidesPage() {
           查询
         </button>
         <span className="text-xs text-text-muted">共 {articles.length} 篇</span>
+        {canEdit && (
+          <button
+            className="border border-rim px-4 py-2 text-sm text-jade hover:border-jade"
+            onClick={() => {
+              setCreating(true)
+              setSelected(null)
+              setFormError(null)
+              setNotice(null)
+            }}
+          >
+            新建指南
+          </button>
+        )}
       </div>
 
       {error && <p className="mb-3 text-sm text-oxblood">{error}</p>}
       {loading && <LoadingState />}
-      {!loading && articles.length === 0 && <EmptyState title="没有匹配的指南" text="换个关键词试试。" />}
+      {/* 失败时不再叠一层「没有匹配」：空态只表示「查到了，确实没有」。 */}
+      {!loading && !error && articles.length === 0 && (
+        <EmptyState title="没有匹配的指南" text="换个关键词试试。" />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
         <div className="panel-ink max-h-[36rem] overflow-auto">
@@ -258,7 +455,122 @@ export function AdminGuidesPage() {
         </div>
 
         <div className="panel-ink p-4">
-          {!selected && (
+          {creating && canEdit && (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-text-primary">新建指南</span>
+                <button
+                  className="text-xs text-text-muted hover:text-ochre"
+                  onClick={() => {
+                    setCreating(false)
+                    setFormError(null)
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-text-muted">slug（唯一，英文与短横线）</span>
+                  <input
+                    className="border border-rim bg-transparent px-3 py-2 font-mono text-xs text-text-primary outline-none"
+                    placeholder="guide-client-setup-windows"
+                    value={draft.slug}
+                    onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-text-muted">类型</span>
+                  <select
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    value={draft.type}
+                    onChange={(event) => setDraft({ ...draft, type: event.target.value })}
+                  >
+                    {GUIDE_TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">标题</span>
+                <input
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  value={draft.title}
+                  onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">分类</span>
+                <select
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  value={draft.categoryId}
+                  onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}
+                >
+                  <option value="">选择分类</option>
+                  {categories.map((item) => (
+                    <option key={item.categoryId} value={item.categoryId}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                {categories.length === 0 && (
+                  <span className="text-xs text-oxblood">分类加载失败，没有分类无法新建（后端的 categoryId 必填）。</span>
+                )}
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">摘要（可选，列表页显示）</span>
+                <input
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  value={draft.summary}
+                  onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">正文（Markdown）</span>
+                <textarea
+                  className="min-h-[16rem] border border-rim bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-text-primary outline-none"
+                  value={draft.body}
+                  onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">原因（必填，会进审计并通知其他管理员）</span>
+                <input
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  placeholder="例如：补充 Windows 客户端安装步骤"
+                  value={draft.reason}
+                  onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
+                />
+              </label>
+
+              {formError && <p className="text-sm text-oxblood">{formError}</p>}
+              {notice && <p className="text-sm text-jade">{notice}</p>}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  className="border border-ochre bg-ochre/10 px-4 py-2 text-sm text-ochre hover:bg-ochre/20 disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => void createArticle()}
+                >
+                  {busy ? '创建中…' : '创建草稿'}
+                </button>
+                <span className="text-xs text-text-muted">
+                  创建后是草稿，要依次走「提交审核 → 审核通过 → 发布」，外站才看得到。
+                </span>
+              </div>
+            </div>
+          )}
+
+          {!creating && !selected && (
             <p className="text-sm text-text-muted">左侧选一篇指南开始编辑。</p>
           )}
           {selected && (
@@ -267,7 +579,10 @@ export function AdminGuidesPage() {
                 <span className="text-xs text-text-muted">
                   {selected.guideId} · 第 {selected.currentVersion} 版
                 </span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="border border-rim px-2 py-0.5 text-xs text-ochre">
+                    {STATUS_LABELS[selected.status] ?? selected.status}
+                  </span>
                   {canEdit && (
                     <button
                       className="border border-rim px-3 py-1 text-xs text-ochre hover:border-ochre"
@@ -276,6 +591,20 @@ export function AdminGuidesPage() {
                       版本记录
                     </button>
                   )}
+                  {(TRANSITIONS[selected.status] ?? []).map((item) => {
+                    const allowed = item.adminOnly ? canEdit : hasRole('HELPER')
+                    if (!allowed) return null
+                    return (
+                      <button
+                        key={item.action}
+                        className="border border-rim px-3 py-1 text-xs text-jade hover:border-jade disabled:opacity-50"
+                        disabled={busy}
+                        onClick={() => void runTransition(item.action, item.label, item.needsComment)}
+                      >
+                        {item.label}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
 
