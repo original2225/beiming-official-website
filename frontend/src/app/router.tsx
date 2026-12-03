@@ -68,6 +68,7 @@ import { AdminCommentsPage } from '../pages/admin/AdminCommentsPage'
 import { AdminReportsPage } from '../pages/admin/AdminReportsPage'
 import { AdminBoardsPage } from '../pages/admin/AdminBoardsPage'
 import { AdminGuidesPage } from '../pages/admin/AdminGuidesPage'
+import { AdminMaterialsPage } from '../pages/admin/AdminMaterialsPage'
 import { AdminGuideFeedbackPage } from '../pages/admin/AdminGuideFeedbackPage'
 import { AdminNotificationsPage } from '../pages/admin/AdminNotificationsPage'
 
@@ -230,6 +231,7 @@ export function AppRouter() {
       {/* 静态路径放在参数路径前面，避免 /admin/guides/feedback 被当成某篇指南的 id */}
       {shell(ROUTES.ADMIN_GUIDE_FEEDBACK, <ProtectedRoute requiredRole="HELPER"><AdminGuideFeedbackPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_GUIDES, <ProtectedRoute requiredRole="HELPER"><AdminGuidesPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_MATERIALS, <ProtectedRoute requiredRole="HELPER"><AdminMaterialsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_GUIDE_DETAIL, <ProtectedRoute requiredRole="HELPER"><AdminGuidesPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_NOTIFICATIONS, <ProtectedRoute requiredRole="HELPER"><AdminNotificationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_COMMENTS, <ProtectedRoute requiredRole="HELPER"><AdminCommentsPage /></ProtectedRoute>, direction)}

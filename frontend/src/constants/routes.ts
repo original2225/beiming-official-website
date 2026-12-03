@@ -61,6 +61,7 @@ export const ROUTES = {
   ADMIN_REPORTS: '/admin/reports',
   ADMIN_BOARDS: '/admin/boards',
   ADMIN_GUIDES: '/admin/guides',
+  ADMIN_MATERIALS: '/admin/materials',
   ADMIN_GUIDE_DETAIL: '/admin/guides/:guideId',
   ADMIN_GUIDE_FEEDBACK: '/admin/guides/feedback',
   ADMIN_NOTIFICATIONS: '/admin/notifications',
