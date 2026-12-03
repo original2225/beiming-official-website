@@ -8,9 +8,11 @@
  * 提前注册不会读到过期 token。
  */
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useAuthStore } from '../store/authStore'
-import { setTokenGetter, setUnauthorizedHandler } from '../api/client'
+import { get, setTokenGetter, setUnauthorizedHandler } from '../api/client'
+import * as ep from '../api/endpoints'
+import { mapBackendUser, type BackendUserSummary } from '../api/modules/account'
 import { StationMenuProvider } from '../components/context-menu/StationMenu'
 
 setTokenGetter(() => useAuthStore.getState().token)
@@ -32,7 +34,45 @@ setUnauthorizedHandler(() => {
   }
 })
 
+/**
+ * 启动时用 `/auth/me` 覆盖本地缓存的 user。
+ *
+ * <p>zustand 的 persist 会把整个 user 连同 token 一起存进 localStorage，
+ * 页面加载时直接读快照、不再问后端。后果是账号侧改了任何东西（最典型的是
+ * 对外编号从丙午-0014 改成丙午-0001）界面上要等下一次登录才变 ——
+ * 2026-12-04 花蝉改完编号，页面还显示旧号，就是这个原因。
+ *
+ * <p>token 失效时这里拿 401，交给上面注册的 unauthorizedHandler 统一跳登录页。
+ */
+function SessionBootstrap() {
+  useEffect(() => {
+    const { token, setUser } = useAuthStore.getState()
+    if (!token) return
+    let alive = true
+    // 后端给的是 roles: string[]，store 要的是 role: Role（单数），
+    // 直接塞原始响应会让角色字段消失、管理员显示成「玩家」。走同一个映射函数。
+    get<BackendUserSummary | { data?: BackendUserSummary }>(ep.auth.me())
+      .then((payload) => {
+        if (!alive || !payload) return
+        const raw = (payload as { data?: BackendUserSummary }).data ?? (payload as BackendUserSummary)
+        if (raw && typeof raw.username === 'string') setUser(mapBackendUser(raw))
+      })
+      .catch(() => {
+        // 401 由 unauthorizedHandler 接管；网络抖动不该把人踢下线，静默保留旧快照
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+  return null
+}
+
 export function AppProviders({ children }: { children: ReactNode }) {
   // 站内右键菜单：只在带 data-ctx-scope 的内容区接管，输入框放行原生。
-  return <StationMenuProvider>{children}</StationMenuProvider>
+  return (
+    <StationMenuProvider>
+      <SessionBootstrap />
+      {children}
+    </StationMenuProvider>
+  )
 }

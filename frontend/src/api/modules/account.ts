@@ -30,7 +30,7 @@ interface BackendMinecraftBinding {
   minecraftUuid?: string
 }
 
-interface BackendUserSummary {
+export interface BackendUserSummary {
   id: string
   /** 后端 2026-12-02 起返回；老响应没有这一列时前端回落到 userId。 */
   publicId?: string | null
@@ -55,7 +55,7 @@ interface LoginResult {
   user: CurrentUser
 }
 
-function mapBackendUser(user: BackendUserSummary): CurrentUser {
+export function mapBackendUser(user: BackendUserSummary): CurrentUser {
   const roles = user.roles ?? []
   const role = ROLE_PRIORITY.find((candidate) => roles.includes(candidate)) ?? 'USER'
   const minecraftBinding = user.minecraftBinding ?? null
