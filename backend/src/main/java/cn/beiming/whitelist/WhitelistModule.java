@@ -813,7 +813,10 @@ class WhitelistStore {
     Map<String, Object> adminApplications(WhitelistUser actor, Map<String, String> query, HttpServletRequest request) {
         int page = page(query);
         int pageSize = pageSize(query);
-        String status = enumQuery(query, "status", APPLICATION_STATUSES);
+        // 2026-12-03：status 接受逗号分隔的多值（status=PENDING_REVIEW,UNDER_REVIEW）。
+        // 之前只认单值，审核页只能并发查三次再在客户端合并分页，队列超过
+        // 「每状态 100 条 × 3」就会漏单 —— 漏的是待审申请，不是样式问题。
+        List<String> statuses = enumListQuery(query, "status", APPLICATION_STATUSES);
         String result = enumQuery(query, "result", RESULTS);
         String direction = enumQuery(query, "reviewDirection", DIRECTIONS);
         String attemptType = enumQuery(query, "attemptType", ATTEMPT_TYPES);
@@ -821,7 +824,7 @@ class WhitelistStore {
         String keyword = lower(query.get("keyword"));
         String sort = sort(query, Set.of("createdAt_desc", "updatedAt_desc", "submittedAt_desc", "reviewedAt_desc", "approvedAt_desc"), "createdAt_desc");
         List<Map<String, Object>> rows = applications.values().stream()
-                .filter(app -> status == null || status.equals(app.status))
+                .filter(app -> statuses == null || statuses.contains(app.status))
                 .filter(app -> result == null || result.equals(app.result))
                 .filter(app -> direction == null || direction.equals(app.reviewDirection))
                 .filter(app -> attemptType == null || attemptType.equals(app.attemptType))
@@ -1530,6 +1533,24 @@ class WhitelistStore {
         String value = query.get(key);
         if (!allowed.contains(value)) throw new WhitelistException(400, 40001, "invalid " + key);
         return value;
+    }
+
+    /**
+     * 逗号分隔的多值枚举过滤。单值（status=PENDING_REVIEW）与 {@link #enumQuery} 行为一致，
+     * 老调用方与既有测试不受影响；多值里出现不认识的枚举同样 400/40001，不静默丢弃。
+     */
+    private List<String> enumListQuery(Map<String, String> query, String key, Set<String> allowed) {
+        if (!query.containsKey(key)) return null;
+        String raw = query.get(key);
+        if (raw == null || raw.isBlank()) return null;
+        List<String> values = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String value = part.trim();
+            if (value.isEmpty()) continue;
+            if (!allowed.contains(value)) throw new WhitelistException(400, 40001, "invalid " + key);
+            values.add(value);
+        }
+        return values.isEmpty() ? null : values;
     }
 
     private void validateTimeRange(Map<String, String> query) {

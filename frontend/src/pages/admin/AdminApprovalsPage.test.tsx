@@ -42,7 +42,10 @@ let queueMode: 'empty' | 'one' | 'two' = 'empty'
 let rejectFailureId: string | null = null
 
 const getAdminWhitelistApplications = vi.fn(async (params?: Record<string, string | number | undefined>) => {
-  if (params?.status !== 'PENDING_REVIEW') return emptyPage
+  // 2026-12-03：组件改成一次请求带逗号分隔的多个状态（PENDING_REVIEW,UNDER_REVIEW,...），
+  // 所以这里按集合判断而不是全等 —— 否则 mock 一条都匹配不上，队列永远是空的。
+  const statuses = String(params?.status ?? '').split(',')
+  if (!statuses.includes('PENDING_REVIEW')) return emptyPage
   if (queueMode === 'one') return pendingPage
   if (queueMode === 'two') return twoPage
   return emptyPage

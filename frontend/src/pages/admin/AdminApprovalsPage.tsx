@@ -46,7 +46,8 @@ import type {
   WhitelistStatus,
 } from '../../types/view-models'
 
-/** 进入待审队列的三个状态；后端没有「待审」聚合值，只能分三次查。 */
+/** 进入待审队列的三个状态。2026-12-03 起后端 status 支持逗号分隔多值，一次查询拿全；
+ *  仍然没有「待审」这种聚合枚举值，所以这里必须把三个状态写全。 */
 const QUEUE_STATUSES = ['PENDING_REVIEW', 'UNDER_REVIEW', 'SUPPLEMENT_SUBMITTED'] as const
 
 /** 单次最多 100 条（后端 pageSize 上限），队列通常远小于这个量。 */
@@ -113,6 +114,7 @@ export function AdminApprovalsPage() {
   const [queue, setQueue] = useState<WhitelistApplicationView[]>([])
   const [loading, setLoading] = useState(true)
   const [queueError, setQueueError] = useState('')
+  const [queueTruncated, setQueueTruncated] = useState<{ more: boolean; total: number }>({ more: false, total: 0 })
   const [page, setPage] = useState(1)
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -145,17 +147,19 @@ export function AdminApprovalsPage() {
     setLoading(true)
     setQueueError('')
     try {
-      const pages = await Promise.all(
-        QUEUE_STATUSES.map((status) =>
-          getAdminWhitelistApplications({ status, page: 1, pageSize: QUEUE_PAGE_SIZE }),
-        ),
-      )
-      // 按 applicationId 去重：状态在两次请求之间发生流转时，同一条可能被两边同时捞到。
-      const merged = new Map<string, WhitelistApplicationView>()
-      for (const item of pages.flatMap((result) => result?.items ?? [])) {
-        merged.set(item.applicationId, item)
-      }
-      setQueue(Array.from(merged.values()))
+      // 2026-12-03：后端 status 改成支持逗号分隔的多值，一次就能拿全三个状态。
+      // 原来是并发查三次、每状态一页（100 条）再在客户端合并 —— 队列一旦超过
+      // 300 条就会有申请永远排不上队，而漏掉的是**待审申请**本身。
+      const result = (await getAdminWhitelistApplications({
+        status: QUEUE_STATUSES.join(','),
+        page: 1,
+        pageSize: QUEUE_PAGE_SIZE,
+      })) as { items?: WhitelistApplicationView[]; total?: number } | undefined
+      const items = result?.items ?? []
+      const total = result?.total ?? items.length
+      setQueue(items)
+      // 还有没拉回来的就如实说，别让「只有这么几条」看起来像「队列就这么多」。
+      setQueueTruncated({ more: total > items.length, total })
     } catch (e) {
       setQueueError(e instanceof ApiError ? describeApiError(e.code, e.message) : '待审队列加载失败，请稍后重试。')
       setQueue([])
@@ -430,6 +434,14 @@ export function AdminApprovalsPage() {
 
       {loading && <LoadingState />}
       {!loading && queueError && <div className="panel-ink p-4 text-sm text-cinnabar">{queueError}</div>}
+      {/* 单页上限 100（后端超了直接 400，不是截断），队列更长时如实说明，
+          别让人以为待审的就这么多。 */}
+      {!loading && !queueError && queueTruncated.more && (
+        <div className="panel-ink p-4 text-sm text-text-secondary">
+          队列共 {queueTruncated.total} 条，当前列出最早的 {queue.length} 条（单页上限 100 条）。
+          处理完这批后刷新即可看到后面的。
+        </div>
+      )}
 
       {!loading && !queueError && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
