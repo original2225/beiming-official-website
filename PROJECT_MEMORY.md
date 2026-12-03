@@ -1412,3 +1412,66 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 **教训**：多路并行改代码时不要用 `git add -A`，子代理的产物会悄悄混进不相干的提交。
 要提交自己那批就显式列路径（`git add <file...>`），或者等所有子代理回来一次性提交。
+
+## 2026-12-04｜指南 CMS：markdown 原稿导入 + 玩家 PR 式提稿
+
+详细方案与未完成项见 `.local-docs/plan-2026-12-04.md`。两个提交：`a2a8cb0`、`ee59f3d`。
+
+### 已完成
+
+- **37 篇指南改成直接吃 GitHub 源 markdown**（`a2a8cb0`）。之前是抓渲染后 HTML 再清洗，
+  每篇开头带 `URL: https://docs.beiming.games/2-%E5%8E%9F...` 和百分号编码。
+  现在读 `ragingbulld/Beiming-Docs` 的 `.md` 原稿，`tools/import-docs.py` 可重跑。
+  37 篇 / 62880 字 / 140 张图（17 MB，落在 `frontend/public/guide-img/docs/`）/
+  19 条站内链 / 空正文 0。
+- **顺序口径 = 文件名数字前缀**，跟 VitePress `sortMenusByFrontmatterOrder` 同套，没另建 order 字段。
+- **slug 保留库里已有的语义值**（`guide-basics-1-1-join-server`），只换 title/body/summary。
+  slug 已对外暴露，改了等于断链；37/37 全配上，4 篇无编号的手工映射。
+- **两篇是上游自己的空壳**：`2.441` 仅 8 字符、`2.452` 仅 15 字符，保留旧正文 + `adminNote`。
+  不是转换丢内容，别再去修。
+- **`Prose.tsx` 扩六类语法**（不引 markdown 库）：表格、`::: tip`、HTML 降级、
+  `[[embed]]` 视频白名单、`~~删除线~~`、宽松有序列表（原稿大量 `1.必须遵守` 无空格）。
+  HTML 降级只处理已知标签，代码块先摘出占位，禁 `dangerouslySetInnerHTML`。
+- **列表页按分类分组**（`766cae5`）：`PAGE_SIZE=100` 一次取完去掉分页 ——
+  分页会把同一章拆两页，分组就断了。
+- **玩家像提 PR 一样提修改稿**（`ee59f3d`）：详情页「直接改一版提上来」预填整篇正文，
+  提交落 `suggestedBody`(≤50000) + `suggestedFromVersion`，跟 `message`(≤1000) 分开放。
+  管理台显示「附修改稿（N 字符，基于第 X 版）」，处理面板多一个「采纳并应用到正文」。
+  **采纳走 `patchArticle`**（版本 +1、留审计、7 天可撤回），不是直接覆盖 body。
+  端点 `PATCH /api/v1/guides/admin/feedback/{feedbackId}/adopt`，`409/43914` = 这条没稿子。
+- **端到端验过**：提稿 → 采纳 → 版本 3→4、内容确实换成稿子；验完回滚回原文
+  （跟源文件逐字比对一致）、测试反馈全清空。全量契约测试 156 个全绿。
+
+### 踩过的坑
+
+- **`docker cp` 到错路径，所有信号都是绿的**。新路由一直回 `46210 upstream unavailable`，
+  真因是容器启动 `/app/unified-backend-service.jar`，而 `docker cp` 一直往 `/app/app.jar` 写
+  —— 那个文件躺在目录里但没人读。`docker cp` 成功、md5 对得上（比的是错的）、
+  `docker restart` 也成功，只有真正在跑的那份是最旧的。
+  **判据**：先 `docker inspect <c> --format '{{.Config.Entrypoint}}'` 看跑哪个文件，
+  再 `docker exec <c> md5sum /app/<真名>.jar` 对比；两个 md5 相同之后才去怀疑网关。
+  这个仓库里 `46210` 有两副面孔：网关兜底抢先，和根本没跑到你改的代码。
+- `GuideModule.class` 只有 3160 字节是**正常**的 —— `GuideModule` 是 `@Configuration` 壳，
+  实现在 `GuideController.class`（路由）和 `GuideStore.class`（业务）。
+  查新字段去 `GuideStore.class`，别拿壳的大小判编译成败。
+- slug 两次返工：先撞车 4 篇（`愚者TheFool/` 下文件名没数字前缀，都退化成
+  `guide-modpack--md`），改用完整路径数字段后又出现 `guide-basics-1-1-1`（目录编号
+  和文件编号拼一起），最终只取文件自身编号。
+- 内部链接没重写：源链接**不带 `.md`**。改成三种候选键（原样 / 去 `.md|.html` / 补 `.md`）都试。
+- `/guides/:id` 收的是 **`guideId`**（`guide-guide-basics-1-2-rules`，双前缀），不是 slug。
+- 回滚测试数据撞上 `43916 restore window expired`：导入时版本时间戳是伪造的 `2026-05-30`，
+  早过 7 天窗口。这种情况只能从源文件重取正文写回，不能指望 `restore`。
+
+### 待办 / 下一批
+
+1. **P1 管理员新增/在线编辑指南的界面** —— 后端 `createArticle`/`patchArticle` 都在，
+   但 `AdminGuidesPage.tsx`(403 行) 只有只读版本列表，零写调用。用户侧提稿已通，
+   管理侧没有编辑入口，是当前最明显的一块空。
+2. **P1 各板块独立管理页** —— 现在只有 `/admin/guides` 和 `/admin/guides/feedback` 两个扁平入口。
+   **分法还没跟花蝉确认**（按 4 个一级文件夹拆，还是按分类动态生成）；倾向后者，
+   分类是数据，写死 4 个页面以后加分类又要改代码。
+3. P2 文档库增量同步（只同步变更篇目、新增自动建、删除标记归档、识别站内编辑冲突）。
+4. P2 分类层级（库里扁平无 `parentId`，源文档有 `2.4-玩家指南` 子级）、
+   P3 `toc` 目录（37 篇全为 `[]`，长篇翻起来全靠滚）。
+
+节奏照旧：一次只动一个模块，测试绿 → 容器验完 → 提交才开下一个。
