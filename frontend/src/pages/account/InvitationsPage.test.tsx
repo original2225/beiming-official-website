@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { ApiError } from '../../types/api'
 import type {
   InvitationPage,
   InvitationUsageRecordPage,
@@ -134,5 +135,30 @@ describe('InvitationsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /使用记录/ }))
 
     expect(await screen.findByText('还没有人使用这个码')).toBeTruthy()
+  })
+
+  it('加载失败时显示可读原因并可重试，不把失败当成空列表', async () => {
+    getMyInvitations.mockRejectedValueOnce(new ApiError(41001, 'session invalid'))
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/登录状态已失效/)).toBeTruthy()
+    expect(screen.queryByText('没有可显示的邀请码')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  })
+
+  it('网络异常时给出重试按钮，重试后显示列表', async () => {
+    getMyInvitations.mockRejectedValueOnce(Object.assign(new Error('boom'), { code: -1 }))
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/网络异常/)).toBeTruthy()
+    getMyInvitations.mockResolvedValueOnce(filledPage)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('BM-7K2Q-9XPD')).toBeTruthy()
+  })
+
+  it('总数超过一页时渲染分页', async () => {
+    getMyInvitations.mockResolvedValueOnce({ items: [activeInvitation], page: 1, pageSize: 20, total: 45 })
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+    expect(await screen.findByText('1 / 3')).toBeTruthy()
   })
 })

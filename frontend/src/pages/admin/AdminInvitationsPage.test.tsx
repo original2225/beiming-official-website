@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
+import { ApiError } from '../../types/api'
 import type { InvitationRow } from './AdminInvitationsPage'
 
 const rowActive: InvitationRow = {
@@ -56,7 +57,7 @@ const getInvitationUsageRecords = vi.fn(async (_invitationId: string, _params?: 
   total: 1,
 }))
 
-const createInvitation = vi.fn(async (_body: unknown) => ({ codeValue: 'BM-TEST' }))
+const createInvitation = vi.fn(async (_body: unknown) => ({ rawCode: 'BM-TEST-CODE', invitation: { codePrefix: 'BM-TEST' } }))
 const disableInvitation = vi.fn(async (_invitationId: string, _body: unknown) => ({}))
 
 vi.mock('../../api/modules/admin', () => ({
@@ -147,5 +148,53 @@ describe('AdminInvitationsPage 邀请码后台', () => {
       expect(getInvitationUsageRecords).toHaveBeenCalledWith('inv_1', { page: 1, pageSize: 100 })
     })
     expect(await screen.findByText('丙午-0007')).toBeTruthy()
+  })
+
+  it('列表加载失败时显示错误并可重试，不把失败伪装成空列表', async () => {
+    getAdminInvitations.mockRejectedValueOnce(new ApiError(42001, 'forbidden'))
+    render(<MemoryRouter><AdminInvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/没有查看邀请码的权限/)).toBeTruthy()
+    expect(screen.queryByText('没有符合条件的邀请码')).toBeNull()
+  })
+
+  it('网络失败时给出重试按钮，重试后恢复列表', async () => {
+    getAdminInvitations.mockRejectedValueOnce(Object.assign(new Error('boom'), { code: -1 }))
+    render(<MemoryRouter><AdminInvitationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/网络异常/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('BM-AAAA1111')).toBeTruthy()
+  })
+
+  it('创建成功后显示一次性明文码（rawCode），而不是只说「已创建」', async () => {
+    render(<MemoryRouter><AdminInvitationsPage /></MemoryRouter>)
+    await screen.findByText('BM-AAAA1111')
+
+    fireEvent.click(screen.getByRole('button', { name: '新建邀请码' }))
+    fireEvent.change(screen.getByPlaceholderText('例如：给新加入的成员发码'), {
+      target: { value: '给新成员发码' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    expect(await screen.findByText(/BM-TEST-CODE/)).toBeTruthy()
+    expect(screen.getByText(/只显示这一次/)).toBeTruthy()
+    expect(createInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PLAYER', maxUses: 10, reason: '给新成员发码' }),
+    )
+  })
+
+  it('创建失败时显示可读原因（例如 ADMIN 码需 OWNER）', async () => {
+    createInvitation.mockRejectedValueOnce(new ApiError(42102, 'only owner'))
+    render(<MemoryRouter><AdminInvitationsPage /></MemoryRouter>)
+    await screen.findByText('BM-AAAA1111')
+
+    fireEvent.click(screen.getByRole('button', { name: '新建邀请码' }))
+    fireEvent.change(screen.getByPlaceholderText('例如：给新加入的成员发码'), {
+      target: { value: '给管理员发码' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    expect(await screen.findByText(/只有 OWNER 才能发放 ADMIN 邀请码/)).toBeTruthy()
   })
 })

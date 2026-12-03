@@ -15,6 +15,7 @@ import { Check, ChevronDown, Copy } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Pagination } from '../../components/data-display/Pagination'
 import { Seal } from '../../components/common/Seal'
@@ -23,6 +24,7 @@ import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { useAuthStore } from '../../store/authStore'
 import { getMyInvitationUsageRecords, getMyInvitations } from '../../api/modules/account'
+import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
 import type {
   InvitationPage,
@@ -263,9 +265,20 @@ export function InvitationsPage() {
       {loading && <LoadingState />}
 
       {!loading && error && (
-        <p className="panel-ink px-4 py-3 text-xs text-cinnabar">
-          邀请码列表加载失败，请稍后刷新重试。
-        </p>
+        <ErrorState
+          message={
+            error.code === 41000 || error.code === 41001 || error.code === 41002
+              ? '登录状态已失效，请重新登录后再看邀请码。'
+              : error.code < 0
+                ? '网络异常，请检查连接后重试'
+                : describeApiError(error.code, error.message)
+          }
+          onRetry={
+            error.code === 41000 || error.code === 41001 || error.code === 41002
+              ? undefined
+              : () => run(() => getMyInvitations(page, pageSize))
+          }
+        />
       )}
 
       {!loading && !error && items.length === 0 && (

@@ -128,7 +128,7 @@ function downloadCsv(content: string, filename: string) {
 
 export function AdminInvitationsPage() {
   const { page, pageSize, goTo, reset } = usePagination()
-  const { data, loading, run } = useRequest<InvitationPage>()
+  const { data, loading, error, run } = useRequest<InvitationPage>()
   const [statusFilter, setStatusFilter] = useState('')
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -185,10 +185,11 @@ export function AdminInvitationsPage() {
         boundPermissions: [],
         maxUses,
         reason: newReason.trim(),
-      })) as { codeValue?: string; codePrefix?: string }
+      })) as { rawCode?: string; code?: string; invitation?: { codePrefix?: string } }
 
-      // 明文码只在创建时返回一次，务必提示管理员立刻复制保存
-      const plain = created?.codeValue
+      // 明文码字段是 rawCode（文档：成功返回 invitation + rawCode，之后只回 codePrefix）。
+      // 只在创建这一刻出现，务必提示管理员立刻复制保存。
+      const plain = created?.rawCode ?? created?.code
       setMsg(
         plain
           ? `已生成邀请码：${plain}（只显示这一次，请立即复制保存）`
@@ -385,9 +386,27 @@ export function AdminInvitationsPage() {
       )}
 
       {loading && <LoadingState />}
-      {!loading && rows.length === 0 && <EmptyState title="没有符合条件的邀请码" />}
 
-      {!loading && rows.length > 0 && (
+      {!loading && error && (
+        <div className="panel-ink p-4 mb-4">
+          <p className="text-sm text-cinnabar">
+            {error.code === 42001
+              ? '当前账号没有查看邀请码的权限（需要 ADMIN 或 OWNER）。'
+              : error.code < 0
+                ? '网络异常，请检查连接后重试。'
+                : describeApiError(error.code, error.message)}
+          </p>
+          {error.code !== 42001 && (
+            <button className="btn-ink-ghost text-xs mt-2" onClick={reload}>
+              重试
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && rows.length === 0 && <EmptyState title="没有符合条件的邀请码" />}
+
+      {!loading && !error && rows.length > 0 && (
         <>
           <DataTable
             columns={[
