@@ -211,7 +211,36 @@ export const verifyEmailCode = (email: string, code: string) =>
   post<unknown>('/auth/me/email/verify', { email, code })
 
 // ── notification ──
-export const getMyNotifications = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<NotificationSummary>>(ep.notification.meList(), { params })
+/**
+ * 后端用 `status: UNREAD|READ|ARCHIVED` 表达收件人状态，页面里的 read/archived
+ * 是旧内存态的布尔口径。这里统一归一，页面只认布尔，避免直接读 status 漏字段。
+ */
+function mapNotification(raw: Record<string, unknown>): NotificationSummary {
+  const status = typeof raw.status === 'string' ? raw.status : undefined
+  const textOf = (value: unknown) => (typeof value === 'string' && value.length > 0 ? value : undefined)
+  return {
+    notificationId: String(raw.notificationId ?? ''),
+    title: String(raw.title ?? ''),
+    read: status ? status === 'READ' || status === 'ARCHIVED' : raw.read === true,
+    archived: status ? status === 'ARCHIVED' : raw.archived === true,
+    createdAt: String(raw.createdAt ?? ''),
+    body: textOf(raw.body),
+    type: textOf(raw.type),
+    sourceModule: textOf(raw.sourceModule),
+    riskLevel: textOf(raw.riskLevel),
+    actionUrl: textOf(raw.actionUrl),
+    readAt: textOf(raw.readAt),
+    expiresAt: textOf(raw.expiresAt),
+    deliveryStatus: textOf(raw.deliveryStatus),
+  }
+}
+
+export const getMyNotifications = async (
+  params?: Record<string, string | number | boolean | undefined>,
+) => {
+  const page = await get<PageResult<Record<string, unknown>>>(ep.notification.meList(), { params })
+  return { ...page, items: page.items.map(mapNotification) }
+}
 export const getUnreadCount = () => get<{ unreadCount: number }>(ep.notification.meUnreadCount())
 export const getNotificationDetail = (notificationId: string) => get<unknown>(ep.notification.meDetail(notificationId))
 export const markNotificationRead = (notificationId: string) => patch<unknown>(ep.notification.meRead(notificationId))

@@ -6,12 +6,21 @@
 import type { Status } from './common'
 
 /** 通知列表项，通知中心和导航栏未读气泡用 */
+/** 站内通知。后端用 `status`（UNREAD/READ/ARCHIVED）表达状态，经 account.ts 归一成 read/archived。 */
 export interface NotificationSummary {
   notificationId: string
   title: string
   read: boolean
   archived: boolean
   createdAt: string
+  body?: string
+  type?: string
+  sourceModule?: string
+  riskLevel?: string
+  actionUrl?: string
+  readAt?: string
+  expiresAt?: string
+  deliveryStatus?: string
 }
 
 /** 内容列表项，首页公告区、公告列表页、后台内容管理共用 */
