@@ -300,7 +300,11 @@ class AttendanceController {
 }
 
 class AttendanceStore {
+    /** 保留给可能的演示数据；运行时字段一律走 nowIso()。
+     *  以前 33 处引用它，考勤发放、调整、候选、扣除的时间全停在 2026-05-23T12:00:00Z。 */
     private static final String NOW = "2026-05-23T12:00:00Z";
+    /** 运行时的真实时间戳（UTC 带 Z）。 */
+    private static String nowIso() { return java.time.Instant.now().toString(); }
     private static final Set<String> ACCOUNT_STATUSES = Set.of("PENDING_INITIALIZATION", "ACTIVE", "FROZEN", "REMOVAL_CANDIDATE", "REMOVED", "ARCHIVED");
     private static final Set<String> LEDGER_TYPES = Set.of("INITIAL_GRANT", "ADMIN_ADJUSTMENT", "ACTIVITY_REWARD", "CONTRIBUTION_REWARD", "MONTHLY_DEDUCTION", "REVERSAL");
     private static final Set<String> CONTRIBUTION_TYPES = Set.of("ONLINE_ACTIVE", "PROJECT_BUILD", "EVENT_PARTICIPATION", "WORK_SUBMISSION", "HELPER_SUPPORT", "MANUAL");
@@ -696,7 +700,7 @@ class AttendanceStore {
         account.initialScore = 100;
         account.totalEarned = 100;
         account.totalDeducted = 0;
-        account.lastPositiveActivityAt = NOW;
+        account.lastPositiveActivityAt = nowIso();
         account.whitelistApplicationId = handoff.applicationId();
         account.whitelistHandoffId = handoff.handoffId();
         account.whitelistHandoffVersion = handoff.handoffVersion();
@@ -705,8 +709,8 @@ class AttendanceStore {
         account.notificationStatus = notificationStatus(request);
         account.notificationFailure = notificationFailure(request);
         account.profileSnapshotStale = false;
-        account.createdAt = NOW;
-        account.updatedAt = NOW;
+        account.createdAt = nowIso();
+        account.updatedAt = nowIso();
         AttendanceLedgerRecord ledger = ledger(account, "INITIAL_GRANT", 100, 0, 100, "whitelist", handoff.handoffId(), null, "符合白名单初始化", "初始化考勤积分", actor.userId(), idempotencyKey(body), null, request);
         account.lastLedgerId = ledger.ledgerId;
         accounts.put(account.accountId, account);
@@ -860,7 +864,7 @@ class AttendanceStore {
         AttendanceLedgerRecord reversal = ledger(account, "REVERSAL", delta, before, after, "attendance", ledgerId, original.cycleKey, validateRequiredString(body, "reason", 1, 500), publicReason, actor.userId(), idempotencyKey(body), ledgerId, request);
         ledgers.put(reversal.ledgerId, reversal);
         original.status = "REVERSED";
-        original.reversedAt = NOW;
+        original.reversedAt = nowIso();
         original.reversedByLedgerId = reversal.ledgerId;
         applyBalance(account, after, delta, reversal.ledgerId);
         audit(actor, "ATTENDANCE_LEDGER", ledgerId, "ATTENDANCE_LEDGER_REVERSED", "MEDIUM", "POSTED", "REVERSED", reversal.reason);
@@ -907,8 +911,8 @@ class AttendanceStore {
         contribution.occurredAt = occurredAt;
         contribution.scoreDelta = scoreDelta;
         contribution.operatorUserId = actor.userId();
-        contribution.createdAt = NOW;
-        contribution.updatedAt = NOW;
+        contribution.createdAt = nowIso();
+        contribution.updatedAt = nowIso();
         AttendanceLedgerRecord ledger = null;
         if (scoreDelta > 0) {
             failLedger(request);
@@ -919,8 +923,8 @@ class AttendanceStore {
             applyBalance(account, after, scoreDelta, ledger.ledgerId);
             contribution.ledgerId = ledger.ledgerId;
         } else {
-            account.lastPositiveActivityAt = NOW;
-            account.updatedAt = NOW;
+            account.lastPositiveActivityAt = nowIso();
+            account.updatedAt = nowIso();
         }
         contributions.put(contribution.contributionId, contribution);
         sourceContribution.put(sourceKey, contribution.contributionId);
@@ -946,7 +950,7 @@ class AttendanceStore {
             contribution.occurredAt = validateRequiredString(body, "occurredAt", 1, 40);
             parseTime(contribution.occurredAt);
         }
-        contribution.updatedAt = NOW;
+        contribution.updatedAt = nowIso();
         contribution.correctionOfContributionId = contributionId;
         audit(actor, "ATTENDANCE_CONTRIBUTION", contributionId, "ATTENDANCE_CONTRIBUTION_CORRECTED", "MEDIUM", null, contribution.type, validateRequiredString(body, "reason", 1, 500));
         Map<String, Object> value = contributionView(contribution, true);
@@ -979,8 +983,8 @@ class AttendanceStore {
         run.runId = "att-run-" + (++idSeq);
         run.dryRun = false;
         run.status = "COMPLETED";
-        run.startedAt = NOW;
-        run.completedAt = NOW;
+        run.startedAt = nowIso();
+        run.completedAt = nowIso();
         run.idempotencyKey = idempotencyKey(body);
         List<Map<String, Object>> persistedAccounts = new ArrayList<>();
         List<Map<String, Object>> persistedLedgers = new ArrayList<>();
@@ -1041,8 +1045,8 @@ class AttendanceStore {
         if (!"OPEN".equals(candidate.status)) throw new AttendanceException(409, 45018, "candidate status conflict");
         candidate.status = "CONFIRMED";
         candidate.confirmedBy = actor.userId();
-        candidate.confirmedAt = NOW;
-        candidate.updatedAt = NOW;
+        candidate.confirmedAt = nowIso();
+        candidate.updatedAt = nowIso();
         AttendanceAccountRecord account = requireAccount(candidate.accountId);
         account.status = "REMOVAL_CANDIDATE";
         audit(actor, "ATTENDANCE_REMOVAL_CANDIDATE", candidateId, "ATTENDANCE_REMOVAL_CANDIDATE_CONFIRMED", "HIGH", "OPEN", "CONFIRMED", validateRequiredString(body, "reason", 1, 500));
@@ -1063,9 +1067,9 @@ class AttendanceStore {
         if (!"OPEN".equals(candidate.status)) throw new AttendanceException(409, 45018, "candidate status conflict");
         candidate.status = "DISMISSED";
         candidate.dismissedBy = actor.userId();
-        candidate.dismissedAt = NOW;
+        candidate.dismissedAt = nowIso();
         candidate.dismissReason = validateRequiredString(body, "reason", 1, 500);
-        candidate.updatedAt = NOW;
+        candidate.updatedAt = nowIso();
         audit(actor, "ATTENDANCE_REMOVAL_CANDIDATE", candidateId, "ATTENDANCE_REMOVAL_CANDIDATE_DISMISSED", "MEDIUM", "OPEN", "DISMISSED", candidate.dismissReason);
         Map<String, Object> value = linkedMap("candidate", candidateView(candidate, true), "account", accountView(requireAccount(candidate.accountId), true, request));
         persistence.persistCandidateWrite(request, actor.userId(), actorRole(actor), "attendance.candidate.dismiss", "ATTENDANCE_REMOVAL_CANDIDATE_DISMISSED", "MEDIUM", "OPEN", "DISMISSED", candidate.dismissReason, idempotencyKey(body), canonical(body), accountView(requireAccount(candidate.accountId), true, request), candidateView(candidate, true), value, 200);
@@ -1086,7 +1090,7 @@ class AttendanceStore {
             filters.put("cycleKey", cycle);
         }
         List<Map<String, Object>> entries = leaderboardEntries(filters, request);
-        Map<String, Object> value = linkedMap("rebuiltAt", NOW, "entriesTotal", entries.size(), "items", entries.subList(0, Math.min(20, entries.size())));
+        Map<String, Object> value = linkedMap("rebuiltAt", nowIso(), "entriesTotal", entries.size(), "items", entries.subList(0, Math.min(20, entries.size())));
         audit(actor, "ATTENDANCE_LEADERBOARD", "current", "ATTENDANCE_LEADERBOARD_REBUILT", "MEDIUM", null, "REBUILT", validateRequiredString(body, "reason", 1, 500));
         persistence.persistLeaderboardRebuild(request, actor.userId(), actorRole(actor), idempotencyKey(body), canonical(body), value, value, 200);
         remember(actor.userId(), "leaderboard", body, value);
@@ -1118,7 +1122,7 @@ class AttendanceStore {
     Map<String, Object> opsSummary(HttpServletRequest request) {
         long active = accounts.values().stream().filter(account -> "ACTIVE".equals(account.status)).count();
         long openCandidates = candidates.values().stream().filter(candidate -> "OPEN".equals(candidate.status)).count();
-        return linkedMap("service", "attendance", "port", 8131, "legacyPort", 8111, "storageMode", "IN_MEMORY", "authMode", "TEST_STUB", "whitelistMode", "TEST_STUB", "profileMode", "TEST_STUB", "notificationMode", "TEST_STUB", "testControlsEnabled", testControls.enabled(), "accountsTotal", accounts.size(), "activeAccountsTotal", active, "removalCandidatesOpenTotal", openCandidates, "monthlyRunsTotal", monthlyRuns.size(), "ledgerEntriesTotal", ledgers.size(), "contributionsTotal", contributions.size(), "auditsTotal", audits.size(), "idempotencyRecordsTotal", idempotency.size(), "lastMonthlyRunAt", monthlyRuns.isEmpty() ? null : NOW, "lastAuditAt", audits.isEmpty() ? null : NOW, "productionGaps", List.of("P0_IN_MEMORY_STORAGE", "P0_AUTH_STUB", "P0_WHITELIST_STUB", "P0_PROFILE_STUB", "P0_NOTIFICATION_STUB", testControls.enabled() ? "TEST_CONTROLS_ENABLED_FOR_LOCAL_TEST" : "TEST_CONTROLS_DISABLED_OUTSIDE_TEST", "REAL_ACTIVITY_EVENTS_NOT_CONNECTED", "REAL_ONLINE_TIME_NOT_CONNECTED", "WHITELIST_REMOVAL_NOT_CONNECTED"));
+        return linkedMap("service", "attendance", "port", 8131, "legacyPort", 8111, "storageMode", "IN_MEMORY", "authMode", "TEST_STUB", "whitelistMode", "TEST_STUB", "profileMode", "TEST_STUB", "notificationMode", "TEST_STUB", "testControlsEnabled", testControls.enabled(), "accountsTotal", accounts.size(), "activeAccountsTotal", active, "removalCandidatesOpenTotal", openCandidates, "monthlyRunsTotal", monthlyRuns.size(), "ledgerEntriesTotal", ledgers.size(), "contributionsTotal", contributions.size(), "auditsTotal", audits.size(), "idempotencyRecordsTotal", idempotency.size(), "lastMonthlyRunAt", monthlyRuns.isEmpty() ? null : nowIso(), "lastAuditAt", audits.isEmpty() ? null : nowIso(), "productionGaps", List.of("P0_IN_MEMORY_STORAGE", "P0_AUTH_STUB", "P0_WHITELIST_STUB", "P0_PROFILE_STUB", "P0_NOTIFICATION_STUB", testControls.enabled() ? "TEST_CONTROLS_ENABLED_FOR_LOCAL_TEST" : "TEST_CONTROLS_DISABLED_OUTSIDE_TEST", "REAL_ACTIVITY_EVENTS_NOT_CONNECTED", "REAL_ONLINE_TIME_NOT_CONNECTED", "WHITELIST_REMOVAL_NOT_CONNECTED"));
     }
 
     private Handoff handoff(Map<String, Object> body, HttpServletRequest request) {
@@ -1140,7 +1144,7 @@ class AttendanceStore {
             throw new AttendanceException(502, 48010, "whitelist handoff unavailable");
         }
         String suffix = applicationId.endsWith("2") ? "2" : "1";
-        return new Handoff(handoffId, applicationId, "member-user-" + suffix, "member-" + suffix, minecraft("MemberMC" + suffix, "uuid-" + suffix), "GENERAL", "FIRST_TIME", 1, NOW, score());
+        return new Handoff(handoffId, applicationId, "member-user-" + suffix, "member-" + suffix, minecraft("MemberMC" + suffix, "uuid-" + suffix), "GENERAL", "FIRST_TIME", 1, nowIso(), score());
     }
 
     private void profileCheck(String memberId, HttpServletRequest request) {
@@ -1170,7 +1174,7 @@ class AttendanceStore {
         List<Map<String, Object>> entries = new ArrayList<>();
         int rank = 1;
         for (AttendanceAccountRecord account : ranked) {
-            entries.add(linkedMap("rank", rank++, "accountId", account.accountId, "memberId", account.memberId, "displayNameSnapshot", account.displayNameSnapshot, "avatarUrlSnapshot", account.avatarUrlSnapshot, "memberGroupSnapshot", account.memberGroupSnapshot, "scoreBalance", account.scoreBalance, "totalEarned", account.totalEarned, "lastPositiveActivityAt", account.lastPositiveActivityAt, "profileSnapshotStale", stale || account.profileSnapshotStale, "generatedAt", NOW));
+            entries.add(linkedMap("rank", rank++, "accountId", account.accountId, "memberId", account.memberId, "displayNameSnapshot", account.displayNameSnapshot, "avatarUrlSnapshot", account.avatarUrlSnapshot, "memberGroupSnapshot", account.memberGroupSnapshot, "scoreBalance", account.scoreBalance, "totalEarned", account.totalEarned, "lastPositiveActivityAt", account.lastPositiveActivityAt, "profileSnapshotStale", stale || account.profileSnapshotStale, "generatedAt", nowIso()));
         }
         return entries;
     }
@@ -1196,7 +1200,7 @@ class AttendanceStore {
         ledger.reversalOfLedgerId = reversalOf;
         ledger.notificationStatus = notificationStatus(request);
         ledger.notificationFailure = notificationFailure(request);
-        ledger.createdAt = NOW;
+        ledger.createdAt = nowIso();
         return ledger;
     }
 
@@ -1204,15 +1208,15 @@ class AttendanceStore {
         account.scoreBalance = after;
         if (delta > 0) {
             account.totalEarned += delta;
-            account.lastPositiveActivityAt = NOW;
+            account.lastPositiveActivityAt = nowIso();
             if ("REMOVAL_CANDIDATE".equals(account.status) && after > 0) account.status = "ACTIVE";
         } else if (delta < 0) {
             account.totalDeducted += Math.abs(delta);
-            account.lastDeductedAt = NOW;
+            account.lastDeductedAt = nowIso();
             if (after <= 0) account.status = "REMOVAL_CANDIDATE";
         }
         account.lastLedgerId = ledgerId;
-        account.updatedAt = NOW;
+        account.updatedAt = nowIso();
     }
 
     private RemovalCandidateRecord ensureCandidateIfNeeded(AttendanceAccountRecord account, String cycleKey, AttendanceUser actor, String publicReason, String reason) {
@@ -1232,8 +1236,8 @@ class AttendanceStore {
         candidate.reason = reason;
         candidate.publicReason = publicReason;
         candidate.recommendedAction = "WHITELIST_REVIEW_REQUIRED";
-        candidate.createdAt = NOW;
-        candidate.updatedAt = NOW;
+        candidate.createdAt = nowIso();
+        candidate.updatedAt = nowIso();
         candidates.put(candidate.candidateId, candidate);
         audit(actor, "ATTENDANCE_REMOVAL_CANDIDATE", candidate.candidateId, "ATTENDANCE_REMOVAL_CANDIDATE_CREATED", "MEDIUM", null, "OPEN", reason);
         return candidate;
@@ -1265,7 +1269,7 @@ class AttendanceStore {
         run.skippedAccounts = run.eligibleAccounts - run.deductedAccounts;
         run.candidateCreated = (int) items.stream().filter(item -> item.deduct() && item.balanceAfter() <= 0).count();
         run.createdBy = actor.userId();
-        run.createdAt = NOW;
+        run.createdAt = nowIso();
         return run;
     }
 
@@ -1319,7 +1323,7 @@ class AttendanceStore {
     }
 
     private Map<String, Object> handoffView(Handoff handoff) {
-        return linkedMap("handoffId", handoff.handoffId(), "applicationId", handoff.applicationId(), "userId", handoff.userId(), "memberId", handoff.memberId(), "minecraftBindingSnapshot", handoff.minecraftBinding(), "reviewDirection", handoff.reviewDirection(), "attemptType", handoff.attemptType(), "approvedAt", handoff.approvedAt(), "scoreSummary", handoff.scoreSummary(), "initializationStatus", "WAITING_MODULE", "handoffVersion", handoff.handoffVersion(), "generatedAt", NOW, "consumedAt", null);
+        return linkedMap("handoffId", handoff.handoffId(), "applicationId", handoff.applicationId(), "userId", handoff.userId(), "memberId", handoff.memberId(), "minecraftBindingSnapshot", handoff.minecraftBinding(), "reviewDirection", handoff.reviewDirection(), "attemptType", handoff.attemptType(), "approvedAt", handoff.approvedAt(), "scoreSummary", handoff.scoreSummary(), "initializationStatus", "WAITING_MODULE", "handoffVersion", handoff.handoffVersion(), "generatedAt", nowIso(), "consumedAt", null);
     }
 
     private Map<String, Object> dependencyStatus(HttpServletRequest request) {
@@ -1327,7 +1331,7 @@ class AttendanceStore {
     }
 
     private void audit(AttendanceUser actor, String targetType, String targetId, String action, String risk, String before, String after, String reason) {
-        audits.add(linkedMap("id", "att-audit-" + (++idSeq), "requestId", AttendanceController.requestId(), "actorUserId", actor.userId(), "actorRole", actor.roles().iterator().next(), "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", targetType, "targetId", targetId, "action", action, "riskLevel", risk, "reason", reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", "SUCCESS", "failureReason", null, "createdAt", NOW));
+        audits.add(linkedMap("id", "att-audit-" + (++idSeq), "requestId", AttendanceController.requestId(), "actorUserId", actor.userId(), "actorRole", actor.roles().iterator().next(), "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", targetType, "targetId", targetId, "action", action, "riskLevel", risk, "reason", reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", "SUCCESS", "failureReason", null, "createdAt", nowIso()));
     }
 
     private String actorRole(AttendanceUser actor) {
@@ -1346,9 +1350,9 @@ class AttendanceStore {
 
     private Map<String, Object> notificationFailure(HttpServletRequest request) {
         return switch (testHeader(request, "X-Test-Notification-Mode")) {
-            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "48030", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", NOW);
-            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "48031", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", NOW);
-            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "48032", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", NOW);
+            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "48030", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", nowIso());
+            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "48031", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", nowIso());
+            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "48032", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", nowIso());
             default -> null;
         };
     }
@@ -1584,11 +1588,11 @@ class AttendanceStore {
     }
 
     private static Map<String, Object> minecraft(String id, String uuid) {
-        return linkedMap("minecraftId", id, "minecraftUuid", uuid, "verifiedAt", NOW, "source", "WHITELIST_HANDOFF");
+        return linkedMap("minecraftId", id, "minecraftUuid", uuid, "verifiedAt", nowIso(), "source", "WHITELIST_HANDOFF");
     }
 
     private static Map<String, Object> score() {
-        return linkedMap("objectiveScore", 20, "manualScore", 30, "totalScore", 50, "finalPassed", true, "scoredAt", NOW);
+        return linkedMap("objectiveScore", 20, "manualScore", 30, "totalScore", 50, "finalPassed", true, "scoredAt", nowIso());
     }
 
     static Map<String, Object> linkedMap(Object... values) {
