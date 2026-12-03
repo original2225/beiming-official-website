@@ -79,6 +79,14 @@ export const guide = {
   rulesCurrent: () => `${V1}/guides/rules/current`,
   rulesVersion: (ruleVersion: string) => `${V1}/guides/rules/versions/${ruleVersion}`,
   feedback: (guideId: string) => `${V1}/guides/articles/${guideId}/feedback`,
+  // 后台：编辑、版本、撤回、修正建议处理
+  adminArticles: () => `${V1}/guides/admin/articles`,
+  adminArticle: (guideId: string) => `${V1}/guides/admin/articles/${guideId}`,
+  adminVersions: (guideId: string) => `${V1}/guides/admin/articles/${guideId}/versions`,
+  adminRestore: (guideId: string, version: number) => `${V1}/guides/admin/articles/${guideId}/versions/${version}/restore`,
+  adminFeedback: () => `${V1}/guides/admin/feedback`,
+  adminFeedbackResolve: (feedbackId: string) => `${V1}/guides/admin/feedback/${feedbackId}/resolve`,
+  adminFeedbackIgnore: (feedbackId: string) => `${V1}/guides/admin/feedback/${feedbackId}/ignore`,
 } as const
 
 // ── material ──

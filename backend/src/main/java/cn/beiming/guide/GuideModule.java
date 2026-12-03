@@ -64,8 +64,9 @@ class GuideModule {
     }
 
     @Bean
-    TestGuideAuthProvider guideAuthProvider() {
-        return new TestGuideAuthProvider();
+    TestGuideAuthProvider guideAuthProvider(
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        return new TestGuideAuthProvider(sessionResolver);
     }
 }
 
@@ -1893,6 +1894,17 @@ record AuthUser(String id, Set<String> roles, String status) {
 }
 
 class TestGuideAuthProvider {
+
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    TestGuideAuthProvider() {
+        this(null);
+    }
+
+    TestGuideAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     AuthUser requireAuthenticated(String authorization) {
         AuthUser gateway = trustedGatewayActor();
         if (gateway != null) return gateway;
@@ -1908,8 +1920,39 @@ class TestGuideAuthProvider {
             case "helper-token" -> new AuthUser("helper", Set.of("HELPER"), "ACTIVE");
             case "member-token" -> new AuthUser("member", Set.of("USER"), "ACTIVE");
             case "user-token" -> new AuthUser("user", Set.of("USER"), "ACTIVE");
-            default -> new AuthUser("user", Set.of("USER"), "ACTIVE");
+            default -> resolveRealSession(authorization) != null
+                    ? resolveRealSession(authorization)
+                    : new AuthUser("user", Set.of("USER"), "ACTIVE");
         };
+    }
+
+    /**
+     * 真实会话优先：浏览器登录拿到的是 {@code ses_*} token，硬编码 switch 里没有它。
+     *
+     * <p>不做这一步的后果不是「报错」，而是更难看的一种 —— 所有真实用户都被当成
+     * 一个叫 user 的普通角色，后台页一打开就 403，前端把它当掉线踢回登录页。
+     * 桩 token 仍然优先命中，既有测试造角色的能力不受影响。
+     */
+    private AuthUser resolveRealSession(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ") || sessionResolver == null) {
+            return null;
+        }
+        cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+        if (resolver == null) {
+            return null;
+        }
+        cn.beiming.core.AuthSessionResolver.ResolvedSession resolved = resolver.resolve(authorization);
+        if (resolved == null) {
+            return null;
+        }
+        Set<String> roles = new LinkedHashSet<>();
+        if (resolved.role() != null && !resolved.role().isBlank()) {
+            roles.add(resolved.role());
+        }
+        if (roles.isEmpty()) {
+            roles.add("USER");
+        }
+        return new AuthUser(resolved.userId(), roles, "ACTIVE");
     }
 
     AuthUser requireAny(String authorization, String... roles) {

@@ -1,5 +1,5 @@
 /** 指南详情页 */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useLocation, Link } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -9,9 +9,123 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
+import { useAuth } from '../../hooks/useAuth'
+import { describeApiError } from '../../api/errorMessages'
+import { ApiError } from '../../types/api'
 import { getGuideDetail } from '../../api/modules/public'
+import { submitGuideFeedback } from '../../api/modules/guideAdmin'
 import { ROUTES } from '../../constants/routes'
 import type { GuideDetailView } from '../../types/view-models'
+
+const FEEDBACK_TYPES = [
+  { value: 'OUTDATED', label: '内容过时' },
+  { value: 'BROKEN_LINK', label: '链接失效' },
+  { value: 'UNCLEAR_STEP', label: '步骤不清楚' },
+  { value: 'WRONG_COMMAND', label: '命令写错' },
+  { value: 'OTHER', label: '其他' },
+]
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) return describeApiError(error.code, error.message)
+  return '提交失败，请稍后重试。'
+}
+
+/**
+ * 「提修正建议」区块 —— 相当于给这份文档提个 PR。
+ *
+ * 只收集意见，不改正文：正文只有管理员能改，玩家提的建议进后台待办，
+ * 处理完会回执给提交的人。未登录时只提示，不摆一个点了会 401 的表单。
+ */
+function GuideFeedbackSection({ guideId }: { guideId: string }) {
+  const { isAuthenticated } = useAuth()
+  const [type, setType] = useState('OUTDATED')
+  const [message, setMessage] = useState('')
+  const [anchor, setAnchor] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (!isAuthenticated) {
+    return (
+      <p className="mt-10 text-xs text-text-muted">
+        登录后可以给这篇指南提修正建议。
+      </p>
+    )
+  }
+
+  if (done) {
+    return (
+      <div className="panel-ink mt-10 p-4">
+        <p className="text-sm text-jade">已提交。管理员处理完会通知你。</p>
+      </div>
+    )
+  }
+
+  const submit = async () => {
+    if (!message.trim()) {
+      setError('写一句哪里不对，管理员才知道要改什么。')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await submitGuideFeedback(guideId, {
+        type,
+        message: message.trim(),
+        anchor: anchor.trim() || undefined,
+      })
+      setDone(true)
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="panel-ink mt-10 p-4">
+      <h2 className="font-display text-base text-indigo mb-1">这篇有错？提个修正建议</h2>
+      <p className="text-xs text-text-muted mb-3">
+        提交后进入后台待办，管理员处理完会通知你。它不是直接改正文 —— 正文只有管理员能编辑。
+      </p>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select
+            className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+            value={type}
+            onChange={(event) => setType(event.target.value)}
+          >
+            {FEEDBACK_TYPES.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+          <input
+            className="min-w-[12rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+            placeholder="哪一节？（可选，例如：安装JAVA）"
+            value={anchor}
+            onChange={(event) => setAnchor(event.target.value)}
+          />
+        </div>
+        <textarea
+          className="min-h-[5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+          placeholder="哪里不对、应该是什么样"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+        />
+        {error && <p className="text-sm text-oxblood">{error}</p>}
+        <div>
+          <button
+            className="border border-ochre bg-ochre/10 px-4 py-2 text-sm text-ochre hover:bg-ochre/20 disabled:opacity-50"
+            disabled={busy}
+            onClick={() => void submit()}
+          >
+            {busy ? '提交中…' : '提交建议'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function GuideDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -47,6 +161,7 @@ export function GuideDetailPage() {
           <div className="text-text-secondary text-sm leading-relaxed">
             {data.body || data.content ? <Prose text={data.body || data.content} /> : '暂无内容'}
           </div>
+          <GuideFeedbackSection guideId={id ?? ''} />
         </article>
       )}
     </PageLayout>
