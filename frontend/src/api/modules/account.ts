@@ -257,9 +257,15 @@ export const advanceOnboarding = () => post<unknown>(ep.onboarding.meAdvance())
 export const getNextAction = () => get<NextActionView>(ep.onboarding.meNextAction())
 
 // ── exam ──
-export const getMyExamSessions = () => get<ExamSessionPage>(ep.exam.meSessions())
+export const getMyExamSessions = (params?: Record<string, string | number | undefined>) =>
+  get<ExamSessionPage>(ep.exam.meSessions(), { params })
 export const getCurrentExamSession = () => get<unknown>(ep.exam.meCurrentSession())
-export const createExamSession = () => post<unknown>(ep.exam.meSessions())
+/**
+ * 创建考试会话。文档要求 `applicationId` + `idempotencyKey`（8-80 字符）：
+ * 之前这里不带 body，真发起必然 400/40001，所以「开始考试」一直没接上。
+ */
+export const createExamSession = (body: { applicationId: string; idempotencyKey: string }) =>
+  post<unknown>(ep.exam.meSessions(), body)
 export const getExamPaper = (sessionId: string) => get<unknown>(ep.exam.meSessionPaper(sessionId))
 export const saveExamAnswers = (sessionId: string, body: unknown) => put<unknown>(ep.exam.meSessionAnswers(sessionId), body)
 export const submitExam = (sessionId: string) => post<unknown>(ep.exam.meSessionSubmit(sessionId))

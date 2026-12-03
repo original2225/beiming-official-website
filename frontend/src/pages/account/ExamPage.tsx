@@ -13,20 +13,32 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { ErrorState } from '../../components/feedback/ErrorState'
+import { Pagination } from '../../components/data-display/Pagination'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
+import { usePagination } from '../../hooks/usePagination'
 import {
+  createExamSession,
   getAdminExamSession,
   getAdminExamSessions,
+  getCurrentExamSession,
+  getCurrentWhitelistApplication,
+  getExamPaper,
   getMyExamSessions,
   manualReviewExam,
+  saveExamAnswers,
+  submitExam,
 } from '../../api/modules/account'
+import { newIdempotencyKey } from '../../utils/idempotency'
+import { ROUTES } from '../../constants/routes'
 import { describeApiError } from '../../api/errorMessages'
 import { EXAM_STATUS_LABELS, EXAM_STATUS_TONE } from '../../constants/admission'
 import { ApiError } from '../../types/api'
@@ -38,6 +50,31 @@ import type {
   ExamSessionView,
   ExamStatus,
 } from '../../types/view-models'
+
+/**
+ * 考生侧试卷（`GET /exams/me/sessions/{id}/paper`）。
+ * 公开响应不会带 correctOptionIds / referenceAnswer，所以这里也不声明，
+ * 避免有人顺手在答题界面里把答案渲染出来。
+ */
+interface ExamPaperQuestion {
+  questionId: string
+  type?: string
+  stem?: string
+  score?: number
+  options?: { optionId: string; text?: string }[]
+}
+
+interface ExamPaperView {
+  sessionId?: string
+  paperId?: string
+  timeLimitMinutes?: number
+  passScore?: number
+  questions?: ExamPaperQuestion[]
+  /** 某些版本的响应把题目放在 items 里，读取时两种都认。 */
+  items?: ExamPaperQuestion[]
+  answers?: ExamAnswerView[]
+  savedAnswers?: ExamAnswerView[]
+}
 
 /** 需要人工批改的两个状态：初次交卷待阅 / 补交后待阅。 */
 const PENDING_STATUSES = ['PENDING_MANUAL_REVIEW', 'SUPPLEMENT_SUBMITTED'] as const
@@ -120,10 +157,12 @@ function objectiveCorrect(question: ExamQuestionView, answer?: ExamAnswerView): 
 export function ExamPage() {
   const user = useCurrentUser()
   const isReviewer = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'HELPER'
-  // 后端只允许 ADMIN / OWNER 提交阅卷；HELPER 可以看，不能打分。
-  const canReview = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  // 后端 manual-review 放行 HELPER / ADMIN / OWNER（ExamApiContractTest 实测 helper-token 可通过），
+  // 白名单通过/拒绝才只给 ADMIN 与 OWNER。
+  const canReview = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'HELPER'
 
-  const { data, loading, run } = useRequest<ExamSessionPage>()
+  const { page, pageSize, goTo } = usePagination()
+  const { data, loading, error: listError, run } = useRequest<ExamSessionPage>()
   const { data: pending, loading: pendingLoading, run: runPending } = useRequest<ExamSessionPage>()
 
   const [reviewTargetId, setReviewTargetId] = useState<string | null>(null)
@@ -138,7 +177,7 @@ export function ExamPage() {
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewFeedback, setReviewFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
-  useEffect(() => { run(() => getMyExamSessions()) }, [run])
+  useEffect(() => { run(() => getMyExamSessions({ page, pageSize })) }, [run, page, pageSize])
 
   const loadPending = () => runPending(async () => {
     // 2026-12-03：后端 adminSessions 的 status 支持逗号分隔多值，一次就拿全两个状态。
@@ -241,13 +280,169 @@ export function ExamPage() {
       })
       closeReview()
       await Promise.all([
-        run(() => getMyExamSessions()),
+        run(() => getMyExamSessions({ page, pageSize })),
         loadPending(),
       ])
     } catch (e) {
       setReviewActionError(e instanceof ApiError ? describeApiError(e.code, e.message) : '阅卷提交失败，请稍后重试。')
     } finally {
       setReviewSubmitting(false)
+    }
+  }
+
+  // ── 考生侧：进行中考试 / 开始考试 / 答题 ──
+  const [currentSession, setCurrentSession] = useState<ExamSessionView | null>(null)
+  const [currentChecked, setCurrentChecked] = useState(false)
+  const [paper, setPaper] = useState<ExamPaperView | null>(null)
+  const [answers, setAnswers] = useState<
+    Record<string, { selectedOptionIds: string[]; textAnswer: string }>
+  >({})
+  const [examBusy, setExamBusy] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [submittingPaper, setSubmittingPaper] = useState(false)
+  const [examError, setExamError] = useState('')
+  const [examNotice, setExamNotice] = useState('')
+
+  const refreshCurrent = () => {
+    // 没有进行中考试时后端返回 404/43900，这属于正常情况，不当错误展示。
+    getCurrentExamSession()
+      .then((raw) => setCurrentSession(raw ? (raw as ExamSessionView) : null))
+      .catch(() => setCurrentSession(null))
+      .finally(() => setCurrentChecked(true))
+  }
+
+  useEffect(() => {
+    refreshCurrent()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const paperQuestions = paper?.questions ?? paper?.items ?? []
+  const answeredCount = paperQuestions.filter((question) => {
+    const value = answers[question.questionId]
+    if (!value) return false
+    return question.type === 'SHORT_TEXT'
+      ? value.textAnswer.trim().length > 0
+      : value.selectedOptionIds.length > 0
+  }).length
+
+  const fillAnswers = (next: ExamPaperView) => {
+    const initial: Record<string, { selectedOptionIds: string[]; textAnswer: string }> = {}
+    for (const answer of next.answers ?? next.savedAnswers ?? []) {
+      initial[answer.questionId] = {
+        selectedOptionIds: answer.selectedOptionIds ?? [],
+        textAnswer: answer.textAnswer ?? '',
+      }
+    }
+    setAnswers(initial)
+  }
+
+  const openPaper = async (sessionId: string) => {
+    setExamBusy(true)
+    setExamError('')
+    setExamNotice('')
+    try {
+      const next = (await getExamPaper(sessionId)) as ExamPaperView
+      setPaper(next)
+      fillAnswers(next)
+    } catch (e) {
+      setExamError(e instanceof ApiError ? describeApiError(e.code, e.message) : '试卷加载失败，请稍后重试。')
+    } finally {
+      setExamBusy(false)
+    }
+  }
+
+  const startExam = async () => {
+    setStarting(true)
+    setExamError('')
+    setExamNotice('')
+    try {
+      // 创建会话必须带 applicationId（onboarding 正式交接），否则后端 400/40001。
+      const application = (await getCurrentWhitelistApplication()) as { applicationId?: string } | null
+      if (!application?.applicationId) {
+        setExamError('还没有入服申请记录。先在「入服申请」页提交申请，再回来开始考核。')
+        return
+      }
+      const created = (await createExamSession({
+        applicationId: application.applicationId,
+        idempotencyKey: newIdempotencyKey(),
+      })) as ExamSessionView
+      setCurrentSession(created)
+      await openPaper(created.sessionId)
+    } catch (e) {
+      setExamError(e instanceof ApiError ? describeApiError(e.code, e.message) : '创建考试失败，请稍后重试。')
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const toggleOption = (questionId: string, optionId: string, multiple: boolean) => {
+    setExamError('')
+    setAnswers((current) => {
+      const previous = current[questionId] ?? { selectedOptionIds: [], textAnswer: '' }
+      const selected = previous.selectedOptionIds
+      const nextIds = multiple
+        ? selected.includes(optionId)
+          ? selected.filter((id) => id !== optionId)
+          : [...selected, optionId]
+        : [optionId]
+      return { ...current, [questionId]: { ...previous, selectedOptionIds: nextIds } }
+    })
+  }
+
+  const answerPayload = () =>
+    Object.entries(answers).map(([questionId, value]) => ({
+      questionId,
+      ...(value.textAnswer.trim() ? { textAnswer: value.textAnswer } : {}),
+      ...(value.selectedOptionIds.length ? { selectedOptionIds: value.selectedOptionIds } : {}),
+    }))
+
+  const saveDraft = async () => {
+    if (!currentSession) return
+    setExamBusy(true)
+    setExamError('')
+    setExamNotice('')
+    try {
+      await saveExamAnswers(currentSession.sessionId, {
+        answers: answerPayload(),
+        idempotencyKey: newIdempotencyKey(),
+      })
+      setExamNotice('草稿已保存，可以关掉页面稍后继续。')
+    } catch (e) {
+      setExamError(e instanceof ApiError ? describeApiError(e.code, e.message) : '草稿保存失败，请稍后重试。')
+    } finally {
+      setExamBusy(false)
+    }
+  }
+
+  const submitPaper = async () => {
+    if (!currentSession) return
+    const unanswered = paperQuestions.filter((question) => {
+      const value = answers[question.questionId]
+      if (!value) return true
+      return question.type === 'SHORT_TEXT'
+        ? value.textAnswer.trim().length === 0
+        : value.selectedOptionIds.length === 0
+    })
+    const tip =
+      unanswered.length > 0
+        ? `还有 ${unanswered.length} 道题没作答，提交后不能再修改。确定提交吗？`
+        : '提交后不能再修改，确定提交吗？'
+    if (typeof window !== 'undefined' && !window.confirm(tip)) return
+
+    setSubmittingPaper(true)
+    setExamError('')
+    setExamNotice('')
+    try {
+      await submitExam(currentSession.sessionId)
+      setPaper(null)
+      setCurrentSession(null)
+      setExamNotice('试卷已提交。判分完成后，结果会出现在下面的考核记录里。')
+      refreshCurrent()
+      void run(() => getMyExamSessions({ page, pageSize }))
+    } catch (e) {
+      setExamError(e instanceof ApiError ? describeApiError(e.code, e.message) : '提交失败，请稍后重试。')
+    } finally {
+      setSubmittingPaper(false)
     }
   }
 
@@ -283,10 +478,214 @@ export function ExamPage() {
       </section>
 
       <section className="mb-4">
+        <h2 className="mb-2 font-display text-sm text-ochre">进行中的考核</h2>
+
+        {!currentChecked && <LoadingState text="正在检查是否有进行中的考试…" />}
+
+        {currentChecked && !currentSession && !paper && (
+          <div className="panel-ink p-4">
+            <p className="text-sm text-text-secondary">当前没有进行中的考试。</p>
+            <p className="mt-1 text-xs text-text-muted">
+              先提交入服申请，管理员初筛通过后即可在这里开始考核；交卷后先自动判分，需要人工复核的题目由管理员或协助者批阅。
+            </p>
+            <button
+              type="button"
+              onClick={() => void startExam()}
+              disabled={starting}
+              className="btn-ink mt-3 px-4 py-1.5 text-xs disabled:opacity-50"
+            >
+              {starting ? '正在创建…' : '开始考试'}
+            </button>
+          </div>
+        )}
+
+        {currentSession && !paper && (
+          <div className="panel-ink flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-sm text-text-primary">
+                {currentSession.title ?? currentSession.direction ?? '入服考核'}
+              </p>
+              <p className="mt-1 text-xs text-text-muted">
+                开始于 <TimeDisplay iso={currentSession.createdAt} />
+                {currentSession.expiresAt ? <> · 截止 <TimeDisplay iso={currentSession.expiresAt} /></> : null}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <StatusPill status={currentSession.status} />
+              <button
+                type="button"
+                onClick={() => void openPaper(currentSession.sessionId)}
+                className="rounded-full bg-ochre/12 px-3 py-1 text-xs text-ochre transition-colors hover:bg-ochre/20"
+              >
+                继续答题
+              </button>
+            </div>
+          </div>
+        )}
+
+        {examError && <p className="mt-2 text-xs text-cinnabar">{examError}</p>}
+        {examNotice && (
+          <p role="status" className="panel-ink mt-2 px-3 py-2 text-xs text-jade">
+            {examNotice}
+          </p>
+        )}
+
+        {paper && currentSession && (
+          <div className="panel-ink mt-3 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-sm text-ochre">
+                  答题 · {currentSession.title ?? currentSession.direction ?? '入服考核'}
+                </h3>
+                <p className="mt-1 text-xs text-text-muted">
+                  {paper.timeLimitMinutes ? `限时 ${paper.timeLimitMinutes} 分钟` : '不限时'}
+                  {paper.passScore != null ? ` · 及格 ${paper.passScore} 分` : ''}
+                  {' · '}共 {paperQuestions.length} 题
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaper(null)}
+                className="text-xs text-text-secondary underline hover:text-text-primary"
+              >
+                收起
+              </button>
+            </div>
+
+            {examBusy && <LoadingState />}
+
+            {!examBusy && paperQuestions.length === 0 && (
+              <EmptyState
+                title="这份试卷还没有题目"
+                text="模板可能还没发布题目，请联系管理员确认后再开始考试。"
+              />
+            )}
+
+            <div className="mt-3 space-y-4">
+              {paperQuestions.map((question, index) => {
+                const value = answers[question.questionId] ?? { selectedOptionIds: [], textAnswer: '' }
+                const isShort = question.type === 'SHORT_TEXT'
+                const multiple = question.type === 'MULTIPLE_CHOICE'
+                return (
+                  <div key={question.questionId} className="rounded-sm border border-ink/20 p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-sm text-text-primary">
+                        {index + 1}. {question.stem ?? '题干缺失'}
+                      </p>
+                      <span className="shrink-0 text-[11px] text-text-muted">
+                        {QUESTION_TYPE_LABELS[question.type ?? ''] ?? question.type ?? '题目'} · {question.score ?? 0} 分
+                      </span>
+                    </div>
+
+                    {isShort ? (
+                      <textarea
+                        value={value.textAnswer}
+                        onChange={(event) => {
+                          const textAnswer = event.target.value
+                          setAnswers((current) => ({
+                            ...current,
+                            [question.questionId]: { ...value, textAnswer },
+                          }))
+                          setExamError('')
+                        }}
+                        rows={4}
+                        maxLength={2000}
+                        aria-label={`第 ${index + 1} 题作答`}
+                        placeholder="写下你的答案（可保存草稿，交卷前都能改）"
+                        className="mt-2 w-full rounded-md border border-ink-600 bg-surface-dark px-3 py-2 text-sm text-text-primary outline-none focus:border-indigo"
+                      />
+                    ) : (
+                      <div className="mt-2 space-y-1">
+                        {(question.options ?? []).map((option) => (
+                          <label
+                            key={option.optionId}
+                            className="flex items-start gap-2 text-sm text-text-secondary"
+                          >
+                            <input
+                              type={multiple ? 'checkbox' : 'radio'}
+                              name={`exam-${question.questionId}`}
+                              checked={value.selectedOptionIds.includes(option.optionId)}
+                              onChange={() => toggleOption(question.questionId, option.optionId, multiple)}
+                              className="mt-1"
+                            />
+                            <span>{option.text ?? option.optionId}</span>
+                          </label>
+                        ))}
+                        {(question.options ?? []).length === 0 && (
+                          <p className="text-xs text-text-muted">这道题还没有选项，请联系管理员。</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-ink/20 pt-3">
+              <button
+                type="button"
+                onClick={() => void saveDraft()}
+                disabled={examBusy || submittingPaper}
+                className="rounded-full bg-ink-700 px-4 py-1.5 text-xs text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
+              >
+                保存草稿
+              </button>
+              <button
+                type="button"
+                onClick={() => void submitPaper()}
+                disabled={examBusy || submittingPaper}
+                className="rounded-full bg-ochre/12 px-4 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/20 disabled:opacity-50"
+              >
+                {submittingPaper ? '提交中…' : '提交试卷'}
+              </button>
+              <span className="text-xs text-text-muted">
+                已答 {answeredCount} / {paperQuestions.length} 题。交卷后不能再修改，未批阅的简答题会进入人工阅卷。
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mb-4">
         <h2 className="mb-2 font-display text-sm text-ochre">我的考核记录</h2>
         {loading && <LoadingState />}
-        {!loading && !data?.items?.length && <EmptyState text="暂无考试记录" />}
-        {data?.items?.map((session) => <SessionRow key={session.sessionId} session={session} />)}
+
+        {!loading && listError && (
+          <ErrorState
+            message={
+              listError.code === 41000 || listError.code === 41001 || listError.code === 41002
+                ? '登录状态已失效，请重新登录后再看考核记录。'
+                : listError.code < 0
+                  ? '网络异常，请检查连接后重试'
+                  : describeApiError(listError.code, listError.message)
+            }
+            onRetry={
+              listError.code === 41000 || listError.code === 41001 || listError.code === 41002
+                ? undefined
+                : () => run(() => getMyExamSessions({ page, pageSize }))
+            }
+          />
+        )}
+
+        {!loading && !listError && !data?.items?.length && (
+          <EmptyState
+            title="还没有考核记录"
+            text="开始一场考核并交卷后，这里会显示判分结果与批阅意见。"
+            action={
+              <Link to={ROUTES.MY_EXAMS} className="text-xs text-ochre underline-offset-2 hover:underline">
+                回到页面顶部开始考试
+              </Link>
+            }
+          />
+        )}
+
+        {!loading && !listError && data?.items?.map((session) => (
+          <SessionRow key={session.sessionId} session={session} />
+        ))}
+
+        {!loading && !listError && data && data.total > pageSize && (
+          <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
+        )}
       </section>
 
       {reviewFeedback && (

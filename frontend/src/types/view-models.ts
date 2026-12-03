@@ -74,6 +74,10 @@ export interface ExamSessionView {
   reviewedAt?: string
   scoreSummary?: ExamScoreSummaryView | null
   manualReview?: ExamManualReviewView | null
+  /** 考试截止时间；过期后交卷会落 EXPIRED。 */
+  expiresAt?: string | null
+  /** 最新一次保存草稿的时间。 */
+  lastSavedAt?: string | null
 }
 
 /** 阅卷详情：比列表多整张卷子、考生作答和评分标准。 */

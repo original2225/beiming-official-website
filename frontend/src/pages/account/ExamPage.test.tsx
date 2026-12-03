@@ -4,7 +4,7 @@
  *   - 阅卷人（OWNER / ADMIN / HELPER）必须多出「待批阅的新人试卷」一段
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const mySessions = {
@@ -21,7 +21,7 @@ const pendingSessions = {
   total: 1,
 }
 
-const getMyExamSessions = vi.fn(async () => mySessions)
+const getMyExamSessions = vi.fn(async (_params?: Record<string, unknown>) => mySessions)
 const getAdminExamSessions = vi.fn(async (params?: Record<string, unknown>) => {
   // 2026-12-03：组件改成一次请求带逗号分隔的多个状态（PENDING_MANUAL_REVIEW,SUPPLEMENT_SUBMITTED），
   // 这里按集合判断，别再全等 —— 否则一条都匹配不上，待阅卷队列永远是空的。
@@ -29,9 +29,49 @@ const getAdminExamSessions = vi.fn(async (params?: Record<string, unknown>) => {
   return statuses.includes('PENDING_MANUAL_REVIEW') ? pendingSessions : { ...pendingSessions, items: [] }
 })
 
+const currentSession = {
+  sessionId: 's-live',
+  title: '生存服考核',
+  status: 'IN_PROGRESS',
+  createdAt: '2026-12-04T01:00:00Z',
+  expiresAt: '2026-12-04T02:00:00Z',
+}
+
+const paper = {
+  sessionId: 's-live',
+  timeLimitMinutes: 60,
+  passScore: 60,
+  questions: [
+    {
+      questionId: 'q-1',
+      type: 'SINGLE_CHOICE',
+      stem: '末影箱能否被活塞推动？',
+      score: 5,
+      options: [
+        { optionId: 'o-1', text: '能' },
+        { optionId: 'o-2', text: '不能' },
+      ],
+    },
+    { questionId: 'q-2', type: 'SHORT_TEXT', stem: '简述红石中继器的作用。', score: 10 },
+  ],
+}
+
+const getCurrentExamSession = vi.fn(async () => null as unknown)
+const getExamPaper = vi.fn(async () => paper)
+const saveExamAnswers = vi.fn(async () => ({}))
+const submitExam = vi.fn(async () => ({}))
+const createExamSession = vi.fn(async () => currentSession)
+const getCurrentWhitelistApplication = vi.fn(async () => ({ applicationId: 'app-1' }))
+
 vi.mock('../../api/modules/account', () => ({
-  getMyExamSessions: () => getMyExamSessions(),
+  getMyExamSessions: (params?: Record<string, unknown>) => getMyExamSessions(params),
   getAdminExamSessions: (params?: Record<string, unknown>) => getAdminExamSessions(params),
+  getCurrentExamSession: () => getCurrentExamSession(),
+  getExamPaper: (sessionId: string) => getExamPaper(sessionId),
+  saveExamAnswers: (sessionId: string, body: unknown) => saveExamAnswers(sessionId, body),
+  submitExam: (sessionId: string) => submitExam(sessionId),
+  createExamSession: (body: unknown) => createExamSession(body),
+  getCurrentWhitelistApplication: () => getCurrentWhitelistApplication(),
 }))
 
 let currentRole: 'USER' | 'HELPER' = 'USER'
@@ -52,6 +92,14 @@ describe('ExamPage 双视图', () => {
     cleanup()
     getMyExamSessions.mockClear()
     getAdminExamSessions.mockClear()
+    getCurrentExamSession.mockClear()
+    getExamPaper.mockClear()
+    saveExamAnswers.mockClear()
+    submitExam.mockClear()
+    createExamSession.mockClear()
+    getCurrentExamSession.mockResolvedValue(null)
+    getCurrentWhitelistApplication.mockResolvedValue({ applicationId: 'app-1' })
+    getMyExamSessions.mockResolvedValue(mySessions)
   })
 
   it('普通玩家不请求阅卷人接口，也看不到待批阅段', async () => {
@@ -75,5 +123,67 @@ describe('ExamPage 双视图', () => {
     currentRole = 'USER'
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
     expect(await screen.findByText('丙午-0001')).toBeTruthy()
+  })
+
+  it('没有进行中的考试时给出开始入口，缺申请就明说而不是报 400', async () => {
+    currentRole = 'USER'
+    getCurrentWhitelistApplication.mockResolvedValueOnce(null)
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText('当前没有进行中的考试。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '开始考试' }))
+    expect(await screen.findByText(/还没有入服申请记录/)).toBeTruthy()
+    expect(createExamSession).not.toHaveBeenCalled()
+  })
+
+  it('有进行中的考试时继续答题，选完选项提交会调 submitExam', async () => {
+    currentRole = 'USER'
+    getCurrentExamSession.mockResolvedValueOnce(currentSession)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: '继续答题' }))
+    expect(await screen.findByText(/末影箱能否被活塞推动/)).toBeTruthy()
+    expect(screen.getByText(/限时 60 分钟/)).toBeTruthy()
+
+    const radios = screen.getAllByRole('radio')
+    fireEvent.click(radios[1])
+    expect(screen.getByText(/已答 1 \/ 2 题/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交试卷' }))
+    await waitFor(() => expect(submitExam).toHaveBeenCalledWith('s-live'))
+    expect(confirmSpy).toHaveBeenCalled()
+    confirmSpy.mockRestore()
+  })
+
+  it('保存草稿会把已选答案交给后端', async () => {
+    currentRole = 'USER'
+    getCurrentExamSession.mockResolvedValueOnce(currentSession)
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: '继续答题' }))
+    await screen.findByText(/末影箱能否被活塞推动/)
+    fireEvent.click(screen.getAllByRole('radio')[0])
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+
+    await waitFor(() => expect(saveExamAnswers).toHaveBeenCalled())
+    expect(saveExamAnswers.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        answers: [expect.objectContaining({ questionId: 'q-1', selectedOptionIds: ['o-1'] })],
+        idempotencyKey: expect.any(String),
+      }),
+    )
+    expect(await screen.findByText(/草稿已保存/)).toBeTruthy()
+  })
+
+  it('记录加载失败时显示网络错误并可重试', async () => {
+    currentRole = 'USER'
+    getMyExamSessions.mockRejectedValueOnce(new Error('boom'))
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/网络异常，请检查连接后重试/)).toBeTruthy()
+    getMyExamSessions.mockResolvedValueOnce(mySessions)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('生存服考核')).toBeTruthy()
   })
 })
