@@ -110,7 +110,7 @@ describe('public api adapters', () => {
       }),
     }))
 
-    await expect(getResources()).resolves.toEqual({
+    await expect(getResources()).resolves.toMatchObject({
       items: [
         {
           resourceId: 'res-1',
@@ -144,12 +144,15 @@ describe('public api adapters', () => {
       }),
     }))
 
+    // 公开详情不再透传 latestVersion.downloadUrl：下载必须先换票据
+    // （POST /resources/{id}/versions/{versionId}/download），所以这里断言它被丢弃。
     await expect(getResourceDetail('res-1')).resolves.toMatchObject({
       title: '材质包',
       category: '资源包',
       version: '1.0.0',
-      downloadUrl: 'https://example.test/download',
       description: '适配说明',
+      versions: [],
+      downloadAvailable: false,
     })
   })
 

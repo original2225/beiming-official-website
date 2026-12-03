@@ -1475,3 +1475,37 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
    P3 `toc` 目录（37 篇全为 `[]`，长篇翻起来全靠滚）。
 
 节奏照旧：一次只动一个模块，测试绿 → 容器验完 → 提交才开下一个。
+
+## 2026-12-04 凌晨：8 个骨架页接入真实接口
+
+**范围**（花蝉点名的批，别的模块一律没动）：成员名录、指南列表 + 详情、考核、邀请码（用户 + 后台）、素材库、资源列表 + 详情、服务器状态、通知中心。
+
+**提交**：`0dd7215` 成员 → `aec2cd1` 素材 → `07d3e22` 资源 → `03a7776` 状态 → `94d84ae` 通知 → `9c942f9` 邀请码 → `96b8ec9` 考核 → `01191fb` 指南。每个模块单独提交并推到 origin。
+
+**共同做法**：所有后端公开响应都在 `api/modules/public.ts`（或 `account.ts`）里先归一成前端类型再给页面 —— 后端用 Map 拼响应，`category` 是对象、通知用 `status` 而非 `read` 布尔、素材封面在 `coverAsset.publicAssetUrl`、资源版本在 `latestVersion.versionName`。页面直接读后端原字段会拿到 `undefined` 而 `tsc` 全绿。
+
+### 这轮挖出来的四个真 bug
+
+1. **邀请码明文永远不显示**：创建响应字段是 `rawCode`，旧代码读 `codeValue`，管理员建完码只看到「已创建」，拿不到码。已修，并在创建成功后明文提示「只显示这一次」。
+2. **考试根本开不起来**：`createExamSession()` 不带 body，后端第一步就 `validateRequiredString(applicationId)` → `400/40001`。已改成 `{applicationId, idempotencyKey}`，`applicationId` 从 `GET /whitelist/me/applications/current` 取，缺申请时前端直接说「先提交入服申请」。
+3. **HELPER 阅卷权限判断过时**：页面写「协助者只能看不能提交」，但 `manual-review` 已在 `0c78afe` 放开 HELPER（契约测试 helper-token 实测 200）。已同步，白名单通过/拒绝仍只给 ADMIN/OWNER。
+4. **加载失败被伪装成空列表**：后台邀请码把 `error` 丢掉，接口 500 时显示「没有符合条件的邀请码」，管理员会以为真的没数据。所有列表页现在都区分「错误」与「空」。
+
+### 环境坑
+
+- `mvn` 脚本会报 `ClassNotFoundException: org.codehaus.plexus.classworlds.launcher.Launcher`，直调 `java -classpath .../boot/plexus-classworlds-*.jar org.codehaus.plexus.classworlds.launcher.Launcher -B test` 即可，别重装。
+- `git push` 偶发 `schannel: failed to receive handshake`：先重试；连续失败用 `git -c http.sslBackend=openssl push`。
+- 前端容器 Dockerfile 只 `COPY dist`：`npm run build` → `docker compose build frontend` → `docker compose up -d frontend`，build 和 up 分开执行。
+
+### 验收
+
+- 单模块：`npx vitest run <该模块测试>` 绿 → `npx tsc -p tsconfig.app.json --noEmit` 0 错 → commit + push。
+- 收尾：`npm run build` 通过；`mvn test` 见本轮执行结果；18080 逐页真点（指南搜索/详情、资源列表与详情、状态、素材、成员、通知、考核、邀请码、后台邀请码）。
+
+### 待办 / 下一批
+
+1. **P1 管理员指南编辑界面** —— 仍未做，`AdminGuidesPage` 只有只读版本列表。
+2. **P1 各板块独立管理页** —— 分法还没跟花蝉确认。
+3. **P2 指南 toc** —— 37 篇 `toc` 全为 `[]`，详情页右侧「本篇章节」因此基本不出现；需要导入时从 `##` 标题生成。
+4. **接口缺口**：公开成员组列表（只有 admin 的 `GET /admin/groups`）、资源公开契约无 `downloads`。
+5. **数据缺口（非代码）**：`profile_members` 0 行、`server_status_*` 全空、`notification_messages` 0 行、28 条资源 0 个版本 —— 这些页面只能验空态。

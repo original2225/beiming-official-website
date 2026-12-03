@@ -57,11 +57,11 @@ const paper = {
 }
 
 const getCurrentExamSession = vi.fn(async () => null as unknown)
-const getExamPaper = vi.fn(async () => paper)
-const saveExamAnswers = vi.fn(async () => ({}))
-const submitExam = vi.fn(async () => ({}))
-const createExamSession = vi.fn(async () => currentSession)
-const getCurrentWhitelistApplication = vi.fn(async () => ({ applicationId: 'app-1' }))
+const getExamPaper = vi.fn(async (_sessionId: string) => paper)
+const saveExamAnswers = vi.fn(async (_sessionId: string, _body: unknown) => ({}))
+const submitExam = vi.fn(async (_sessionId: string) => ({}))
+const createExamSession = vi.fn(async (_body: unknown) => currentSession)
+const getCurrentWhitelistApplication = vi.fn(async (): Promise<{ applicationId: string } | null> => ({ applicationId: 'app-1' }))
 
 vi.mock('../../api/modules/account', () => ({
   getMyExamSessions: (params?: Record<string, unknown>) => getMyExamSessions(params),
@@ -166,12 +166,14 @@ describe('ExamPage 双视图', () => {
     fireEvent.click(screen.getAllByRole('radio')[0])
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
 
-    await waitFor(() => expect(saveExamAnswers).toHaveBeenCalled())
-    expect(saveExamAnswers.mock.calls[0][1]).toEqual(
-      expect.objectContaining({
-        answers: [expect.objectContaining({ questionId: 'q-1', selectedOptionIds: ['o-1'] })],
-        idempotencyKey: expect.any(String),
-      }),
+    await waitFor(() =>
+      expect(saveExamAnswers).toHaveBeenCalledWith(
+        's-live',
+        expect.objectContaining({
+          answers: [expect.objectContaining({ questionId: 'q-1', selectedOptionIds: ['o-1'] })],
+          idempotencyKey: expect.any(String),
+        }),
+      ),
     )
     expect(await screen.findByText(/草稿已保存/)).toBeTruthy()
   })
