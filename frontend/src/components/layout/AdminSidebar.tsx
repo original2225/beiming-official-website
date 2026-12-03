@@ -23,6 +23,7 @@ const ITEMS = [
   { label: '板块管理', to: ROUTES.ADMIN_BOARDS },
   { label: '指南管理', to: ROUTES.ADMIN_GUIDES },
   { label: '素材管理', to: ROUTES.ADMIN_MATERIALS },
+  { label: '资源管理', to: ROUTES.ADMIN_RESOURCES },
   { label: '修正建议', to: ROUTES.ADMIN_GUIDE_FEEDBACK },
   { label: '通知投递', to: ROUTES.ADMIN_NOTIFICATIONS },
   { label: '评论审核', to: ROUTES.ADMIN_COMMENTS },
