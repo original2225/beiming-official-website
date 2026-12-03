@@ -278,7 +278,10 @@ class OnboardingController {
 }
 
 class OnboardingStore {
+    /** 仅 seed() 的演示数据用它；运行时字段一律走 nowIso()。 */
     private static final String NOW = "2026-05-22T12:00:00Z";
+    /** 运行时的真实时间戳（UTC 带 Z）。 */
+    private static String nowIso() { return java.time.Instant.now().toString(); }
     private static final Set<String> STATUSES = Set.of("NOT_STARTED", "IN_PROGRESS", "BLOCKED", "READY_FOR_EXAM", "WAITING_EXAM", "READY_FOR_WHITELIST", "WAITING_WHITELIST", "COMPLETED", "CANCELLED");
     private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL");
     /**
@@ -394,7 +397,7 @@ class OnboardingStore {
         failBeforeWrite(request);
         if (app.profileConfirmation == null) {
             app.profileConfirmation = profileConfirmation(user.displayName(), string(user.minecraftBinding().get("minecraftId")), string(user.minecraftBinding().get("minecraftUuid")));
-            app.updatedAt = NOW;
+            app.updatedAt = nowIso();
             audit(user, app, "ONBOARDING_PROFILE_CONFIRMED", "LOW", app.status, app.status, null);
         }
         applyAuxNotification(app, request);
@@ -419,7 +422,7 @@ class OnboardingStore {
         requireNotBlocked(app);
         failBeforeWrite(request);
         app.ruleConfirmation = ruleConfirmation();
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app, "ONBOARDING_RULES_CONFIRMED", "LOW", app.status, app.status, null);
         applyAuxNotification(app, request);
         Map<String, Object> view = applicationView(app, user, rule, false, List.of());
@@ -451,7 +454,7 @@ class OnboardingStore {
         failBeforeWrite(request);
         app.reviewDirection = direction;
         app.serverType = serverType;
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app, "ONBOARDING_DIRECTION_SELECTED", "LOW", app.status, app.status, null);
         applyAuxNotification(app, request);
         Map<String, Object> view = applicationView(app, user, ruleForRead(user, request, new ArrayList<>()), false, List.of());
@@ -479,7 +482,7 @@ class OnboardingStore {
         failBeforeWrite(request);
         String before = app.status;
         app.status = "READY_FOR_EXAM";
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app, "ONBOARDING_READY_FOR_EXAM", "LOW", before, app.status, null);
         applyAuxNotification(app, request);
         Map<String, Object> view = applicationView(app, user, rule, false, List.of());
@@ -560,7 +563,7 @@ class OnboardingStore {
                 "blocked", false,
                 "blockedReason", null,
                 "handoffVersion", 1,
-                "generatedAt", NOW
+                "generatedAt", nowIso()
         );
     }
 
@@ -591,7 +594,7 @@ class OnboardingStore {
             app.reviewDirection = null;
         }
         app.completedAt = null;
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app, "ONBOARDING_RESET", "MEDIUM", before, app.status, string(body.get("reason")));
         Map<String, Object> view = applicationView(app, null, defaultRule(), false, List.of());
         remember(actor.userId(), "RESET:" + applicationId, body, view);
@@ -614,8 +617,8 @@ class OnboardingStore {
         }
         app.blockedReason = string(body.get("blockReason"));
         app.blockedBy = actor.userId();
-        app.blockedAt = NOW;
-        app.updatedAt = NOW;
+        app.blockedAt = nowIso();
+        app.updatedAt = nowIso();
         audit(actor, app, "ONBOARDING_BLOCKED", "MEDIUM", before, app.status, string(body.get("reason")));
         Map<String, Object> view = applicationView(app, null, defaultRule(), false, List.of());
         remember(actor.userId(), "BLOCK:" + applicationId, body, view);
@@ -637,7 +640,7 @@ class OnboardingStore {
             app.blockedReason = null;
             app.blockedBy = null;
             app.blockedAt = null;
-            app.updatedAt = NOW;
+            app.updatedAt = nowIso();
             audit(actor, app, "ONBOARDING_UNBLOCKED", "MEDIUM", before, app.status, string(body.get("reason")));
         }
         Map<String, Object> view = applicationView(app, null, defaultRule(), false, List.of());
@@ -762,16 +765,16 @@ class OnboardingStore {
         boolean direction = app != null && app.reviewDirection != null;
         boolean ready = app != null && "READY_FOR_EXAM".equals(app.status);
         boolean blocked = app != null && "BLOCKED".equals(app.status);
-        rows.add(step("ACCOUNT_READY", "COMPLETED", "Account ready", true, NOW, null, "/onboarding/start", "/api/v1/onboarding/me/start"));
-        rows.add(step("MINECRAFT_BOUND", bound ? "COMPLETED" : "BLOCKED", "Minecraft bound", true, bound ? NOW : null, bound ? null : "Minecraft identity required", "/profile/minecraft", null));
+        rows.add(step("ACCOUNT_READY", "COMPLETED", "Account ready", true, nowIso(), null, "/onboarding/start", "/api/v1/onboarding/me/start"));
+        rows.add(step("MINECRAFT_BOUND", bound ? "COMPLETED" : "BLOCKED", "Minecraft bound", true, bound ? nowIso() : null, bound ? null : "Minecraft identity required", "/profile/minecraft", null));
         rows.add(step("PROFILE_CONFIRMED", profile ? "COMPLETED" : (bound ? "AVAILABLE" : "LOCKED"), "Confirm profile", true, completed(app == null ? null : app.profileConfirmation), null, "/onboarding/profile", "/api/v1/onboarding/me/profile-confirmation"));
         rows.add(step("RULES_CONFIRMED", rules ? "COMPLETED" : (rule == null ? "BLOCKED" : "AVAILABLE"), "Confirm rules", true, completed(app == null ? null : app.ruleConfirmation), rule == null ? "Rules unavailable" : null, "/rules", "/api/v1/onboarding/me/rules-confirmation"));
-        rows.add(step("DIRECTION_SELECTED", direction ? "COMPLETED" : (profile && rules ? "AVAILABLE" : "LOCKED"), "Select direction", true, direction ? NOW : null, null, "/onboarding/direction", "/api/v1/onboarding/me/direction"));
+        rows.add(step("DIRECTION_SELECTED", direction ? "COMPLETED" : (profile && rules ? "AVAILABLE" : "LOCKED"), "Select direction", true, direction ? nowIso() : null, null, "/onboarding/direction", "/api/v1/onboarding/me/direction"));
         // exam 模块是真实可用的（能建会话、能交卷、能判卷）。
         // 此前这里把「已到 READY_FOR_EXAM」显示成 WAITING_MODULE + "not implemented"，
         // 用户看到的就是「下一步不可用」，整条入服流程卡死在这一步。
         rows.add(step("EXAM_READY", ready ? "AVAILABLE" : (direction ? "AVAILABLE" : "LOCKED"), "Exam ready",
-                true, ready ? NOW : null, null, "/exam/start", "/api/v1/exams/me/sessions"));
+                true, ready ? nowIso() : null, null, "/exam/start", "/api/v1/exams/me/sessions"));
         // whitelist 同样真实可用（能建申请、能审批）。此前无条件写 LOCKED + "not implemented"。
         rows.add(step("WHITELIST_READY", ready ? "AVAILABLE" : "LOCKED", "Whitelist ready",
                 true, null, ready ? null : "Exam not passed yet", "/whitelist", "/api/v1/whitelist/me/applications"));
@@ -812,7 +815,7 @@ class OnboardingStore {
     private Map<String, Object> profileSummary(AuthContext user) {
         if (user == null || user.profileStatus() == null || user.profileStatus().startsWith("PROFILE_")) return null;
         if (!"ACTIVE".equals(user.profileStatus()) && !"INACTIVE".equals(user.profileStatus()) && !"REMOVED".equals(user.profileStatus()) && !"SUSPENDED".equals(user.profileStatus())) return null;
-        return mapOf("memberId", "member-" + user.userId(), "status", user.profileStatus(), "displayName", user.displayName(), "minecraftId", user.minecraftBinding() == null ? null : user.minecraftBinding().get("minecraftId"), "snapshotAt", NOW);
+        return mapOf("memberId", "member-" + user.userId(), "status", user.profileStatus(), "displayName", user.displayName(), "minecraftId", user.minecraftBinding() == null ? null : user.minecraftBinding().get("minecraftId"), "snapshotAt", nowIso());
     }
 
     private RuleSummary ruleForRead(AuthContext user, HttpServletRequest request, List<String> degradeReasons) {
@@ -951,8 +954,8 @@ class OnboardingStore {
         app.displayName = displayName;
         app.minecraftBinding = binding;
         app.status = "IN_PROGRESS";
-        app.createdAt = NOW;
-        app.updatedAt = NOW;
+        app.createdAt = nowIso();
+        app.updatedAt = nowIso();
         return app;
     }
 
@@ -961,7 +964,7 @@ class OnboardingStore {
     }
 
     private Map<String, Object> auditRow(String id, String actorId, String targetId, String action, String result, String risk, String before, String after, String reason) {
-        return mapOf("id", id, "requestId", OnboardingController.requestId(), "actorUserId", actorId, "actorRole", "ADMIN", "targetType", "ONBOARDING_APPLICATION", "targetId", targetId, "action", action, "riskLevel", risk, "reasonSummary", reason == null ? "contract" : reason, "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", NOW);
+        return mapOf("id", id, "requestId", OnboardingController.requestId(), "actorUserId", actorId, "actorRole", "ADMIN", "targetType", "ONBOARDING_APPLICATION", "targetId", targetId, "action", action, "riskLevel", risk, "reasonSummary", reason == null ? "contract" : reason, "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", nowIso());
     }
 
     private IdempotencyRecord replay(String actorId, String operation, Map<String, Object> body) {
@@ -1095,7 +1098,7 @@ class OnboardingStore {
     }
 
     private String completed(Map<String, Object> confirmation) {
-        return confirmation == null ? null : string(confirmation.getOrDefault("confirmedAt", NOW));
+        return confirmation == null ? null : string(confirmation.getOrDefault("confirmedAt", nowIso()));
     }
 
     /**
@@ -1120,11 +1123,11 @@ class OnboardingStore {
 
     private Map<String, Object> ruleConfirmation() {
         RuleSummary rule = defaultRule();
-        return mapOf("confirmed", true, "ruleContentId", rule.ruleContentId(), "ruleVersion", rule.ruleVersion(), "ruleTitle", rule.ruleTitle(), "guideRoute", rule.guideRoute(), "confirmedAt", NOW);
+        return mapOf("confirmed", true, "ruleContentId", rule.ruleContentId(), "ruleVersion", rule.ruleVersion(), "ruleTitle", rule.ruleTitle(), "guideRoute", rule.guideRoute(), "confirmedAt", nowIso());
     }
 
     private Map<String, Object> profileConfirmation(String displayName, String minecraftId, String minecraftUuid) {
-        return mapOf("confirmed", true, "displayNameSnapshot", displayName, "minecraftIdSnapshot", minecraftId, "minecraftUuidSnapshot", minecraftUuid, "confirmedAt", NOW);
+        return mapOf("confirmed", true, "displayNameSnapshot", displayName, "minecraftIdSnapshot", minecraftId, "minecraftUuidSnapshot", minecraftUuid, "confirmedAt", nowIso());
     }
 
     private Map<String, Object> step(String key, String status, String title, boolean required, String completedAt, String blockReason, String route, String api) {
@@ -1136,7 +1139,7 @@ class OnboardingStore {
     }
 
     private static Map<String, Object> minecraft(String id, String uuid) {
-        return mapOf("minecraftId", id, "minecraftUuid", uuid, "verified", true, "snapshotAt", NOW);
+        return mapOf("minecraftId", id, "minecraftUuid", uuid, "verified", true, "snapshotAt", nowIso());
     }
 
     @SafeVarargs
