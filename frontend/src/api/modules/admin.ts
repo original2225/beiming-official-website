@@ -76,6 +76,13 @@ export const rejectPost = (postId: string) => patch<unknown>(`/api/v1/community/
 // 只发空 PATCH 看着点了、实际 400/40001。
 export const offlinePost = (postId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/offline`, body)
 export const offlineComment = (commentId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/comments/${commentId}/offline`, body)
+/** 评论待审队列：机器初筛判「可疑」的才进来，正常内容不会出现在这里。 */
+export const getAdminComments = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<{ items?: unknown[]; total?: number }>('/api/v1/community/admin/comments', { params })
+export const approveComment = (commentId: string, body: unknown) =>
+  patch<unknown>(`/api/v1/community/admin/comments/${commentId}/approve`, body)
+export const rejectComment = (commentId: string, body: unknown) =>
+  patch<unknown>(`/api/v1/community/admin/comments/${commentId}/reject`, body)
 export const getAdminTickets = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/tickets', { params })
 export const getAdminTicket = (ticketId: string) => get<unknown>(`/api/v1/community/admin/tickets/${ticketId}`)
 export const assignTicket = (ticketId: string, body: unknown) => patch<unknown>(`/api/v1/community/admin/tickets/${ticketId}/assign`, body)

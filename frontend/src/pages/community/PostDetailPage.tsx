@@ -4,8 +4,8 @@
  * 楼层号由页面按顺序生成：楼主正文记 1 楼，评论从 2 楼起。
  * 后端评论不带楼层字段，按 createdAt 升序排即是稳定顺序。
  *
- * 点赞状态后端不回传「我是否点过」，所以这里只展示总数，
- * 点击后再以接口返回的 likeCount 为准，不在前端推测初始状态。
+ * 点赞状态：详情接口对已登录用户回传 likedByMe，刷新后按钮不会退回「未赞」。
+ * 游客不带头时不回传，一律按未赞显示（不拿总数反推）。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -74,6 +74,8 @@ interface Floor {
   body: string
   isHost: boolean
   accepted: boolean
+  /** 待人工确认的评论：已发出，只有本人可见 */
+  pending?: boolean
 }
 
 function AuthorCard({ author, name }: { author?: CommunityAuthor; name: string }) {
@@ -124,6 +126,11 @@ function FloorBlock({
           {floor.accepted && (
             <span className="text-[0.65rem] text-indigo border border-indigo/50 px-1.5 py-0.5">
               已采纳
+            </span>
+          )}
+          {floor.pending && (
+            <span className="text-[0.65rem] text-text-muted border border-rim px-1.5 py-0.5">
+              审核中 · 仅自己可见
             </span>
           )}
           {floor.createdAt ? <TimeDisplay iso={floor.createdAt} /> : <span>时间未知</span>}
@@ -285,7 +292,10 @@ export function PostDetailPage() {
   // 会让这个 effect 每轮都跑并把点赞后的计数重置回详情接口的值。
   useEffect(() => {
     const current = rawPost ? toPost(rawPost) : null
-    if (current) setLikeCount(current.likeCount)
+    if (!current) return
+    setLikeCount(current.likeCount)
+    // 刷新后保持「已赞」状态，否则用户会以为没点上、再点一次实际是取消。
+    setLiked(current.likedByMe === true)
   }, [rawPost])
 
   const comments: CommunityComment[] = (rawComments?.items ?? [])
@@ -313,6 +323,7 @@ export function PostDetailPage() {
           body: item.body,
           isHost: false,
           accepted: item.isAcceptedAnswer,
+          pending: item.pendingReview === true,
         })),
       ]
     : []
@@ -359,9 +370,15 @@ export function PostDetailPage() {
     setCommentNotice('')
     setPosting(true)
     try {
-      await createComment(postId, { body: text, idempotencyKey: newIdempotencyKey() })
+      const created = await createComment(postId, { body: text, idempotencyKey: newIdempotencyKey() })
       setComment('')
-      setCommentNotice('评论已提交，审核通过后显示。')
+      // 正常评论直接公开；被判「可疑」的才需要人工确认，那条本人现在就能看到（标着审核中）。
+      const createdStatus = (created as { status?: string } | null)?.status
+      setCommentNotice(
+        createdStatus === 'PENDING_REVIEW'
+          ? '已发出，正在等人工确认——你自己现在就能看到。'
+          : '评论已发布。',
+      )
       await loadComments()
     } catch (e) {
       setCommentError(e instanceof Error ? e.message : '评论提交失败，请稍后重试。')

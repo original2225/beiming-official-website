@@ -134,11 +134,7 @@ class CommunityReloadIntegrationTest {
         String commentId = commentResp.at("/data/commentId").asText();
         assertThat(commentId).isNotBlank();
 
-        Map<String, Object> commentApprove = new LinkedHashMap<>();
-        commentApprove.put("reviewComment", "ok");
-        commentApprove.put("reason", "reload approve comment");
-        commentApprove.put("idempotencyKey", "reload-capprove-" + UUID.randomUUID());
-        send(HttpMethod.PATCH, "/api/v1/community/admin/comments/" + commentId + "/approve", commentApprove, "admin-token", 200);
+        // 2026-12-03：正常评论创建即 APPROVED，重载测试不再需要人工通过这一步。
 
         // ---- 写入：点赞 + 收藏 ----
         Map<String, Object> likeBody = new LinkedHashMap<>();

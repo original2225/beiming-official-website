@@ -143,7 +143,7 @@ class CommunityRequestDatabaseFlowIntegrationTest {
     }
 
     @Test
-    void createCommentRunsThroughBackendAndDatabaseThenReturnsPendingReviewComment() throws Exception {
+    void createCommentRunsThroughBackendAndDatabaseThenReturnsVisibleComment() throws Exception {
         String postId = createApprovedPost("setup-comment");
         String requestId = "req-com-comment-" + FLOW_ID;
 
@@ -158,14 +158,15 @@ class CommunityRequestDatabaseFlowIntegrationTest {
         JsonNode json = objectMapper.readTree(response.body());
         assertThat(json.at("/code").asInt()).isZero();
         assertThat(json.at("/data/postId").asText()).isEqualTo(postId);
-        assertThat(json.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        // 2026-12-03：正常评论直接 APPROVED（机器初筛后不再排队）。
+        assertThat(json.at("/data/status").asText()).isEqualTo("APPROVED");
         assertThat(json.at("/data/author/userId").asText()).isEqualTo("member-user-2");
         String commentId = json.at("/data/commentId").asText();
 
         try (Connection connection = openConnection()) {
             assertSingleValue(connection,
                     "SELECT status FROM community_flow_comments WHERE flow_id = ? AND comment_id = ? AND action = 'COMMUNITY_COMMENT_CREATED'",
-                    FLOW_ID, commentId, "PENDING_REVIEW");
+                    FLOW_ID, commentId, "APPROVED");
             assertSingleValue(connection,
                     "SELECT post_id FROM community_flow_comments WHERE flow_id = ? AND comment_id = ? AND action = 'COMMUNITY_COMMENT_CREATED'",
                     FLOW_ID, commentId, postId);

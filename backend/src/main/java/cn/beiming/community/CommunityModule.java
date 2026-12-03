@@ -128,8 +128,10 @@ class CommunityController {
     }
 
     @GetMapping("/posts/{postId}/comments")
-    Map<String, Object> publicComments(@PathVariable String postId, @RequestParam Map<String, String> query) {
-        return ok(store.publicComments(postId, query));
+    Map<String, Object> publicComments(@PathVariable String postId,
+                                       @RequestParam Map<String, String> query,
+                                       @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return ok(store.publicComments(postId, query, optionalUser(authorization)));
     }
 
     @GetMapping("/polls/{pollId}")
@@ -775,7 +777,11 @@ class CommunityStore {
     Map<String, Object> publicPost(String postId, HttpServletRequest request) {
         PostRecord post = requirePost(postId);
         if (!"APPROVED".equals(post.status)) throw new CommunityException(404, 49001, "post not found");
-        if (postViewFingerprints.add(postId + ":" + accessFingerprint(request))) post.viewCount++;
+        // 2026-12-03：原来是「同一指纹一辈子只算一次」，浏览量永远停在 1，
+        // 看板上「0 阅读 1 阅读」毫无变化。改成按 30 分钟时间桶去重：
+        // 同一个人隔一会儿再来算新的一次，刷屏也不会灌水。
+        String viewBucket = String.valueOf(java.time.Instant.now().getEpochSecond() / 1800L);
+        if (postViewFingerprints.add(postId + ":" + accessFingerprint(request) + "#" + viewBucket)) post.viewCount++;
         return postView(post, false);
     }
 
@@ -784,21 +790,35 @@ class CommunityStore {
         return postLikes.contains(userId + ":POST:" + postId);
     }
 
-    Map<String, Object> publicComments(String postId, Map<String, String> query) {
+    Map<String, Object> publicComments(String postId, Map<String, String> query, CommunityUser viewer) {
         PostRecord post = requirePost(postId);
         if (!"APPROVED".equals(post.status)) throw new CommunityException(404, 49001, "post not found");
         int page = page(query);
         int pageSize = pageSize(query);
         sort(query, Set.of("createdAt_asc", "createdAt_desc", "likeCount_desc"), "createdAt_asc");
         String parent = query.get("parentCommentId");
+        String viewerId = viewer == null ? null : viewer.userId();
         List<Map<String, Object>> rows = comments.values().stream()
                 .filter(comment -> postId.equals(comment.postId))
-                .filter(comment -> "APPROVED".equals(comment.status))
+                .filter(comment -> "APPROVED".equals(comment.status) || visiblePending(comment, viewerId))
                 .filter(comment -> parent == null || Objects.equals(parent, comment.parentCommentId))
                 .sorted(Comparator.comparing(comment -> comment.createdAt))
-                .map(comment -> commentView(comment, false))
+                .map(comment -> {
+                    Map<String, Object> view = commentView(comment, false);
+                    // 让作者知道「已经发出去了，只是在等机器/人工确认」，而不是以为丢了。
+                    if ("PENDING_REVIEW".equals(comment.status)) view.put("pendingReview", true);
+                    return view;
+                })
                 .toList();
         return pageRows(rows, page, pageSize);
+    }
+
+    /** 待审评论只对作者本人可见；其他人看到的是「不存在」。 */
+    private boolean visiblePending(CommentRecord comment, String viewerId) {
+        return "PENDING_REVIEW".equals(comment.status)
+                && viewerId != null
+                && comment.author != null
+                && viewerId.equals(String.valueOf(comment.author.get("userId")));
     }
 
     Map<String, Object> publicPoll(String pollId) {
@@ -1120,7 +1140,14 @@ class CommunityStore {
         comment.postId = postId;
         comment.parentCommentId = parent;
         comment.body = validateRequiredString(body, "body", 1, 10000);
-        comment.status = "PENDING_REVIEW";
+        // 2026-12-03：不再「先全部送审」。机器先判三级：
+        //   明确违规 → 拒绝且不入库；可疑 → 待审（作者本人能看到自己那条）；
+        //   正常 → 立即公开。人工只管机器拿不准的那一小部分。
+        CommentModeration.Verdict verdict = CommentModeration.check(comment.body);
+        if (verdict.blocked()) {
+            throw new CommunityException(400, 49024, "评论包含违规内容，请修改后再发");
+        }
+        comment.status = verdict.needsReview() ? "PENDING_REVIEW" : "APPROVED";
         comment.author = author(actor, false);
         comment.createdAt = nowIso();
         comment.updatedAt = nowIso();

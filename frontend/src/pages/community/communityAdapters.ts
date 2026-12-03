@@ -54,6 +54,8 @@ export interface CommunityPost {
   authorName: string
   commentCount: number
   likeCount: number
+  /** 当前登录用户是否点过赞；游客恒为 false */
+  likedByMe?: boolean
   viewCount: number
   /** 最后回复时间；无人回复时为空 */
   lastCommentAt?: string
@@ -71,6 +73,8 @@ export interface CommunityComment {
   authorName: string
   likeCount: number
   isAcceptedAnswer: boolean
+  /** 机器判定「可疑」的评论：已发出，等人工确认；只有作者本人可见 */
+  pendingReview?: boolean
 }
 
 type Dict = Record<string, unknown>
@@ -184,6 +188,9 @@ export function toPost(value: unknown): CommunityPost | null {
     lastCommentAt: asString(raw.lastCommentAt),
     createdAt: asString(raw.createdAt),
     pinned: raw.pinned === true || raw.isPinned === true,
+    // 2026-12-03：详情接口在用户已登录时会回传 likedByMe。游客没有这个字段，
+    // 一律当 false —— 不能凭总数为 0/非 0 反推，那会把「别人赞过」误当成「我赞过」。
+    likedByMe: raw.likedByMe === true,
   }
 }
 
@@ -201,6 +208,8 @@ export function toComment(value: unknown): CommunityComment | null {
     authorName: authorName(author, raw.authorName),
     likeCount: asNumber(raw.likeCount),
     isAcceptedAnswer: raw.isAcceptedAnswer === true,
+    // 只有作者本人拿得到自己的待审评论，其他人根本看不到这个字段。
+    pendingReview: raw.pendingReview === true,
   }
 }
 

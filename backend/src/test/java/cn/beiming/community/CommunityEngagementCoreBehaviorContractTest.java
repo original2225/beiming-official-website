@@ -128,11 +128,8 @@ class CommunityEngagementCoreBehaviorContractTest {
         JsonNode comment = performJson(post("/api/v1/community/me/posts/" + postId + "/comments").header("Authorization", bearer("member-user-2-token")),
                 Map.of("body", "我来补一个测试评论", "idempotencyKey", "comment-create-1"), 201);
         String commentId = comment.at("/data/commentId").asText();
-        assertThat(comment.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
-
-        JsonNode commentApproved = performJson(patch("/api/v1/community/admin/comments/" + commentId + "/approve").header("Authorization", bearer("helper-token")),
-                reviewBody("comment-approve-1"), 200);
-        assertThat(commentApproved.at("/data/status").asText()).isEqualTo("APPROVED");
+        // 2026-12-03：评论改为机器初筛，正常内容直接公开，不再排队等人工审核。
+        assertThat(comment.at("/data/status").asText()).isEqualTo("APPROVED");
 
         JsonNode comments = performJson(get("/api/v1/community/posts/" + postId + "/comments"), 200);
         assertThat(comments.at("/data/total").asInt()).isEqualTo(1);

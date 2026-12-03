@@ -258,8 +258,11 @@ class CommunityEngagementCoreExhaustiveContractTest {
         if (parentCommentId != null) body.put("parentCommentId", parentCommentId);
         JsonNode comment = performJson(post("/api/v1/community/me/posts/" + postId + "/comments").header("Authorization", bearer("member-user-2-token")), body, 201);
         String commentId = comment.at("/data/commentId").asText();
-        performJson(patch("/api/v1/community/admin/comments/" + commentId + "/approve").header("Authorization", bearer("helper-token")),
-                reviewBody(idempotencyKey + "-approve"), 200);
+        // 2026-12-03：正常内容机器初筛后直接可见；只有被判「可疑」的才需要人工通过。
+        if (!"APPROVED".equals(comment.at("/data/status").asText())) {
+            performJson(patch("/api/v1/community/admin/comments/" + commentId + "/approve").header("Authorization", bearer("helper-token")),
+                    reviewBody(idempotencyKey + "-approve"), 200);
+        }
         return commentId;
     }
 

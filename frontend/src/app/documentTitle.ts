@@ -14,6 +14,7 @@ const TITLES: Array<[string, string]> = [
   ['/admin/approvals', '入服审核'],
   ['/admin/invitations', '邀请码管理'],
   ['/admin/reports', '举报处理'],
+  ['/admin/comments', '评论审核'],
   ['/admin/whitelist-direct', '白名单录入'],
   ['/admin/settings', '后台设置'],
   ['/admin/audit-logs', '操作日志'],
