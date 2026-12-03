@@ -16,9 +16,11 @@ import { EmptyState } from '../../components/feedback/EmptyState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { Prose } from '../../components/content/Prose'
 import { describeApiError } from '../../api/errorMessages'
 import { ApiError } from '../../types/api'
 import {
+  applyGuideFeedback,
   ignoreGuideFeedback,
   listGuideFeedback,
   resolveGuideFeedback,
@@ -76,7 +78,7 @@ export function AdminGuideFeedbackPage() {
     void load()
   }, [load])
 
-  const process = async (item: GuideFeedbackItem, action: 'resolve' | 'ignore') => {
+  const process = async (item: GuideFeedbackItem, action: 'resolve' | 'ignore' | 'apply') => {
     if (!reason.trim()) {
       setError('处理需要填写原因，这条原因会进审计记录。')
       return
@@ -85,15 +87,23 @@ export function AdminGuideFeedbackPage() {
     setError(null)
     setNotice(null)
     try {
-      if (action === 'resolve') {
+      if (action === 'apply') {
+        // 应用修改稿走的是文章的 patch 流程：版本号 +1、留审计、7 天内可撤回。
+        await applyGuideFeedback(item.feedbackId, {
+          reason: reason.trim(),
+          resolutionNote: note.trim() || undefined,
+        })
+      } else if (action === 'resolve') {
         await resolveGuideFeedback(item.feedbackId, reason.trim(), note.trim() || undefined)
       } else {
         await ignoreGuideFeedback(item.feedbackId, reason.trim(), note.trim() || undefined)
       }
       setNotice(
-        action === 'resolve'
-          ? '已采纳，提建议的人会收到一条回执。'
-          : '已忽略，提建议的人也会收到一条回执。',
+        action === 'apply'
+          ? '已把修改稿应用成新版本，可在该指南的版本记录里撤回。'
+          : action === 'resolve'
+            ? '已采纳，提建议的人会收到一条回执。'
+            : '已忽略，提建议的人也会收到一条回执。',
       )
       setActiveId(null)
       setReason('')
@@ -160,6 +170,18 @@ export function AdminGuideFeedbackPage() {
             {item.anchor && (
               <p className="mt-1 text-xs text-text-muted">定位到：{item.anchor}</p>
             )}
+            {item.suggestedBody && (
+              <details className="mt-2 border border-rim/60">
+                <summary className="cursor-pointer px-3 py-2 text-xs text-ochre">
+                  附修改稿（{item.suggestedBody.length} 字符，基于第 {item.suggestedFromVersion ?? item.guideVersion} 版）
+                </summary>
+                <div className="max-h-[28rem] overflow-y-auto border-t border-rim/60 px-3 py-2">
+                  <div className="text-xs leading-relaxed text-text-secondary">
+                    <Prose text={item.suggestedBody} />
+                  </div>
+                </div>
+              </details>
+            )}
             {item.resolutionNote && (
               <p className="mt-1 text-xs text-jade">处理说明：{item.resolutionNote}</p>
             )}
@@ -181,6 +203,15 @@ export function AdminGuideFeedbackPage() {
                       onChange={(event) => setNote(event.target.value)}
                     />
                     <div className="flex flex-wrap gap-2">
+                      {item.suggestedBody && (
+                        <button
+                          className="border border-jade bg-jade/10 px-3 py-1.5 text-sm text-jade hover:bg-jade/20 disabled:opacity-50"
+                          disabled={busy}
+                          onClick={() => void process(item, 'apply')}
+                        >
+                          采纳并应用到正文
+                        </button>
+                      )}
                       <button
                         className="border border-ochre bg-ochre/10 px-3 py-1.5 text-sm text-ochre hover:bg-ochre/20 disabled:opacity-50"
                         disabled={busy}

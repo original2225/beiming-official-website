@@ -33,14 +33,21 @@ function describeError(error: unknown): string {
 /**
  * 「提修正建议」区块 —— 相当于给这份文档提个 PR。
  *
- * 只收集意见，不改正文：正文只有管理员能改，玩家提的建议进后台待办，
- * 处理完会回执给提交的人。未登录时只提示，不摆一个点了会 401 的表单。
+ * 两种提法：
+ * - 说一句哪里不对（message），管理员知道要改什么；
+ * - 直接把改好的正文贴上来（suggestedBody），管理员在后台并排看原文与稿子，
+ *   采纳时一次应用成新版本。
+ *
+ * 无论哪种都不直接改正文：正文的改动要走版本、留审计、7 天内可撤回，
+ * 这个权力只在管理员手上。未登录时只提示，不摆一个点了会 401 的表单。
  */
-function GuideFeedbackSection({ guideId }: { guideId: string }) {
+function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; currentBody: string }) {
   const { isAuthenticated } = useAuth()
   const [type, setType] = useState('OUTDATED')
   const [message, setMessage] = useState('')
   const [anchor, setAnchor] = useState('')
+  const [suggestedBody, setSuggestedBody] = useState('')
+  const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,8 +69,9 @@ function GuideFeedbackSection({ guideId }: { guideId: string }) {
   }
 
   const submit = async () => {
-    if (!message.trim()) {
-      setError('写一句哪里不对，管理员才知道要改什么。')
+    const bodyText = suggestedBody.trim()
+    if (!bodyText && !message.trim()) {
+      setError('写一句哪里不对，或者直接把改好的正文贴上来。')
       return
     }
     setBusy(true)
@@ -71,8 +79,9 @@ function GuideFeedbackSection({ guideId }: { guideId: string }) {
     try {
       await submitGuideFeedback(guideId, {
         type,
-        message: message.trim(),
+        message: message.trim() || (bodyText ? '提交了修改稿' : ''),
         anchor: anchor.trim() || undefined,
+        suggestedBody: bodyText || undefined,
       })
       setDone(true)
     } catch (err) {
@@ -87,6 +96,17 @@ function GuideFeedbackSection({ guideId }: { guideId: string }) {
       <h2 className="font-display text-base text-indigo mb-1">这篇有错？提个修正建议</h2>
       <p className="text-xs text-text-muted mb-3">
         提交后进入后台待办，管理员处理完会通知你。它不是直接改正文 —— 正文只有管理员能编辑。
+        {!editing && (
+          <button
+            className="ml-2 text-ochre hover:text-indigo underline decoration-dotted"
+            onClick={() => {
+              setSuggestedBody(currentBody)
+              setEditing(true)
+            }}
+          >
+            直接改一版提上来
+          </button>
+        )}
       </p>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
@@ -112,6 +132,30 @@ function GuideFeedbackSection({ guideId }: { guideId: string }) {
           value={message}
           onChange={(event) => setMessage(event.target.value)}
         />
+        {editing && (
+          <div>
+            <div className="flex items-baseline justify-between mb-1">
+              <p className="text-xs text-text-muted">
+                下面是整篇正文，改完提交即是修改稿，管理员会拿它和当前版本对比。
+              </p>
+              <button
+                className="text-xs text-text-muted hover:text-oxblood"
+                onClick={() => { setEditing(false); setSuggestedBody('') }}
+              >
+                收起
+              </button>
+            </div>
+            <textarea
+              className="min-h-[24rem] w-full border border-rim bg-transparent px-3 py-2 font-mono text-xs text-text-primary outline-none"
+              value={suggestedBody}
+              onChange={(event) => setSuggestedBody(event.target.value)}
+              spellCheck={false}
+            />
+            <p className="mt-1 text-xs text-text-muted">
+              {suggestedBody.length} 字符
+            </p>
+          </div>
+        )}
         {error && <p className="text-sm text-oxblood">{error}</p>}
         <div>
           <button
@@ -119,7 +163,7 @@ function GuideFeedbackSection({ guideId }: { guideId: string }) {
             disabled={busy}
             onClick={() => void submit()}
           >
-            {busy ? '提交中…' : '提交建议'}
+            {busy ? '提交中…' : suggestedBody.trim() ? '提交修改稿' : '提交建议'}
           </button>
         </div>
       </div>
@@ -161,7 +205,7 @@ export function GuideDetailPage() {
           <div className="text-text-secondary text-sm leading-relaxed">
             {data.body || data.content ? <Prose text={data.body || data.content} /> : '暂无内容'}
           </div>
-          <GuideFeedbackSection guideId={id ?? ''} />
+          <GuideFeedbackSection guideId={id ?? ''} currentBody={data.body || data.content || ''} />
         </article>
       )}
     </PageLayout>

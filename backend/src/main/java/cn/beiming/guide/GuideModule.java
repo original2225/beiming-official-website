@@ -140,6 +140,16 @@ class GuideController {
         return ResponseEntity.status(HttpStatus.CREATED).body(okData(store.createFeedback(actor, guideId, body, request)));
     }
 
+    /** 采纳一份带修改稿的建议，并把稿子应用成正文（走版本与审计，可撤回）。 */
+    @PatchMapping("/admin/feedback/{feedbackId}/adopt")
+    Map<String, Object> applyFeedback(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable String feedbackId,
+                                      @RequestBody Map<String, Object> body,
+                                      HttpServletRequest request) {
+        AuthUser actor = auth.requireAny(authorization, "ADMIN", "OWNER");
+        return ok(store.applyFeedback(actor, feedbackId, body, request));
+    }
+
     @GetMapping("/admin/articles")
     Map<String, Object> adminArticles(@RequestHeader(value = "Authorization", required = false) String authorization,
                                       @RequestParam Map<String, String> query) {
@@ -783,20 +793,59 @@ class GuideStore {
         enumBody(body, "type", FEEDBACK_TYPES);
         String message = optionalString(body, "message", null);
         if (message != null && message.length() > 1000) throw new GuideException(400, 40001, "validation failed");
+        // 用户可以直接把改好的正文连同建议一起提上来，相当于给这篇文档提个 PR。
+        // 正文上限按整篇文档算，比 message 宽得多；不含这份稿子时就是普通建议。
+        String suggestedBody = optionalString(body, "suggestedBody", null);
+        if (suggestedBody != null && suggestedBody.length() > 50000) throw new GuideException(400, 40001, "validation failed");
         String key = optionalString(body, "idempotencyKey", null);
         String idemKey = key == null ? null : actor.id() + ":feedback:" + guideId + ":" + key;
         Map<String, Object> existing = idempotent(idemKey, body, null);
         if (existing != null) return existing;
         String feedbackId = "feedback-" + (++idSeq);
         Map<String, Object> value = mapOf("feedbackId", feedbackId, "guideId", guideId, "guideVersion", guide.currentVersion, "type", body.get("type"), "status", "OPEN", "message", message, "anchor", optionalString(body, "anchor", null), "actorUserId", actor.id(), "actorDisplayNameSnapshot", actor.displayName(), "resolvedBy", null, "resolutionNote", null, "createdAt", now(), "resolvedAt", null);
+        if (suggestedBody != null) {
+            // 提案正文单独放，不混进 message：处理台上要能并排对比原文，采纳时也直接取这份。
+            value.put("suggestedBody", suggestedBody);
+            value.put("suggestedFromVersion", guide.currentVersion);
+        }
         feedback.put(feedbackId, value);
         audit(actor, guideId, "GUIDE_FEEDBACK_CREATED", "SUCCESS", null, value, message);
         notifyStaff(GuideContentEvent.FEEDBACK_CREATED, guide.title,
                 actor.displayName() + " 对《" + guide.title + "》提交了「" + feedbackTypeLabel(String.valueOf(body.get("type")))
-                        + "」建议" + (message == null || message.isBlank() ? "：" : "：" + message),
+                        + "」建议" + (suggestedBody != null ? "（附修改稿）" : "")
+                        + (message == null || message.isBlank() ? "：" : "：" + message),
                 feedbackId, "/admin/guides/feedback");
         idempotent(idemKey, body, value);
         return value;
+    }
+
+    /**
+     * 采纳一份带修改稿的建议，并把稿子应用成正文。
+     *
+     * 走的是 patchArticle 那套逻辑（版本号 +1、留审计、7 天内可撤回），
+     * 不是直接把 body 覆盖掉 —— 否则这份改动在版本记录里查不到，出了问题也退不回来。
+     */
+    synchronized Map<String, Object> applyFeedback(AuthUser actor, String feedbackId, Map<String, Object> body, HttpServletRequest request) {
+        if (request.getHeader("X-Test-Fail-Audit") != null) throw new GuideException(500, 51900, "feedback audit failed");
+        requireReason(body);
+        Map<String, Object> item = feedback.get(feedbackId);
+        if (item == null) throw new GuideException(404, 43912, "feedback not found");
+        if (!"OPEN".equals(item.get("status"))) throw new GuideException(409, 43913, "feedback already handled");
+        String suggestedBody = (String) item.get("suggestedBody");
+        if (suggestedBody == null) throw new GuideException(409, 43914, "feedback has no suggestion");
+        String guideId = (String) item.get("guideId");
+        Map<String, Object> patch = mapOf("body", suggestedBody, "reason", requiredString(body, "reason"));
+        // 也允许处理人顺手改标题；没传就只动正文。
+        if (body.get("title") instanceof String t && !t.isBlank()) patch.put("title", t);
+        patchArticle(actor, guideId, patch, request);
+        String note = optionalString(body, "resolutionNote", null);
+        item.put("status", "RESOLVED");
+        item.put("resolvedBy", actor.id());
+        item.put("resolutionNote", note);
+        item.put("resolvedAt", now());
+        item.put("appliedGuideId", guideId);
+        audit(actor, guideId, "GUIDE_FEEDBACK_APPLIED", "SUCCESS", null, item, requiredString(body, "reason"));
+        return item;
     }
 
     Map<String, Object> adminArticles(Map<String, String> query) {

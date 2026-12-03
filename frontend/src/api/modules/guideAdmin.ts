@@ -56,6 +56,10 @@ export interface GuideFeedbackItem {
   resolutionNote?: string | null
   createdAt: string
   resolvedAt?: string | null
+  /** 玩家随建议一起提上来的修改稿；没有就是普通建议 */
+  suggestedBody?: string | null
+  suggestedFromVersion?: number | null
+  appliedGuideId?: string | null
 }
 
 export async function listAdminGuides(params?: Record<string, string | number | undefined>) {
@@ -101,6 +105,14 @@ export async function resolveGuideFeedback(feedbackId: string, reason: string, r
   })
 }
 
+/** 采纳一份带修改稿的建议并把稿子应用成正文（走版本与审计，可在版本记录里撤回）。 */
+export async function applyGuideFeedback(feedbackId: string, payload: { reason: string; resolutionNote?: string; title?: string }) {
+  return patch<GuideFeedbackItem>(`/api/v1/guides/admin/feedback/${feedbackId}/adopt`, {
+    ...payload,
+    idempotencyKey: `fbapply-${feedbackId}-${Date.now()}`,
+  })
+}
+
 export async function ignoreGuideFeedback(feedbackId: string, reason: string, resolutionNote?: string) {
   return patch<GuideFeedbackItem>(ep.guide.adminFeedbackIgnore(feedbackId), {
     reason,
@@ -112,7 +124,7 @@ export async function ignoreGuideFeedback(feedbackId: string, reason: string, re
 /** 普通用户提交修正建议，走公开接口。 */
 export async function submitGuideFeedback(
   guideId: string,
-  payload: { type: string; message?: string; anchor?: string },
+  payload: { type: string; message?: string; anchor?: string; suggestedBody?: string },
 ) {
   return post<GuideFeedbackItem>(ep.guide.feedback(guideId), {
     ...payload,
