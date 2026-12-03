@@ -79,8 +79,15 @@ export const getAdminBoards = () => get<unknown>('/api/v1/community/admin/boards
 export const createBoard = (body: unknown) => post<unknown>('/api/v1/community/admin/boards', body)
 export const getAdminPosts = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/posts', { params })
 export const getAdminPost = (postId: string) => get<CommunityAdminPostView>(`/api/v1/community/admin/posts/${encodeURIComponent(postId)}`)
-export const approvePost = (postId: string) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/approve`)
-export const rejectPost = (postId: string) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/reject`)
+/**
+ * 审核三连（通过 / 驳回 / 要求修改）。后端 `reviewPost` 的硬性要求：
+ * `reason`（≤500）+ `reviewComment`（1~1000）都必填，且帖子必须处于
+ * `PENDING_REVIEW` 或 `NEEDS_CHANGES`，否则 `409/49011`。
+ * 原来这两个函数不带 body，调了只会拿回 `400/40001`。
+ */
+export const approvePost = (postId: string, body: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/approve`, body)
+export const rejectPost = (postId: string, body: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/reject`, body)
+export const requestPostChanges = (postId: string, body: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/request-changes`, body)
 // 下线必须带 reason + publicReason：后端 validateReason / validateRequiredString 都会拒空，
 // 只发空 PATCH 看着点了、实际 400/40001。
 export const offlinePost = (postId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/offline`, body)
@@ -89,8 +96,15 @@ export const pinPost = (postId: string, body: unknown) =>
   post<unknown>(`/api/v1/community/admin/posts/${postId}/pin`, body)
 export const unpinPost = (postId: string, body: unknown) =>
   post<unknown>(`/api/v1/community/admin/posts/${postId}/unpin`, body)
-export const deleteAdminPost = (postId: string, body: unknown) =>
-  patch<unknown>(`/api/v1/community/admin/posts/${postId}/delete`, body)
+/**
+ * 删帖后端要二次确认：body 里必须带 `confirmText: 'DELETE_COMMUNITY_POST'`，
+ * 少了直接 `403/42003 missing confirmation`。在这里统一补，免得每个调用方各记一遍。
+ */
+export const deleteAdminPost = (postId: string, body: Record<string, unknown>) =>
+  patch<unknown>(`/api/v1/community/admin/posts/${postId}/delete`, {
+    ...body,
+    confirmText: 'DELETE_COMMUNITY_POST',
+  })
 export const offlineComment = (commentId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/comments/${commentId}/offline`, body)
 /** 评论待审队列：机器初筛判「可疑」的才进来，正常内容不会出现在这里。 */
 export const getAdminComments = (params?: Record<string, string | number | boolean | undefined>) =>

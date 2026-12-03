@@ -32,7 +32,17 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
-import { deleteAdminPost, pinPost, unpinPost } from '../../api/modules/admin'
+import {
+  approvePost,
+  deleteAdminPost,
+  getAdminPost,
+  getAdminReports,
+  offlinePost,
+  pinPost,
+  rejectPost,
+  requestPostChanges,
+  unpinPost,
+} from '../../api/modules/admin'
 import {
   createComment,
   getComments,
@@ -269,15 +279,24 @@ export function PostDetailPage() {
   const [commentNotice, setCommentNotice] = useState('')
   const [posting, setPosting] = useState(false)
   const [liked, setLiked] = useState(false)
-  // 管理动作只对 ADMIN / OWNER 开放（后端 pin/unpin/delete 也是这么放的，HELPER 会被 403）
+  // 两档权限，别混成一个：
+  // · 审核（通过/驳回/要求修改）后端放 HELPER —— 协助者管内容；
+  // · 管理（置顶/下线/删除）只放 ADMIN/OWNER，HELPER 调只会拿到 403。
   const currentUser = useCurrentUser()
   const canManage = currentUser?.role === 'ADMIN' || currentUser?.role === 'OWNER'
+  const canReview = canManage || currentUser?.role === 'HELPER'
   const [manageOpen, setManageOpen] = useState(false)
   const [manageReason, setManageReason] = useState('')
+  // 审核意见会原样给作者看；和进审计的 manageReason 不是同一个字段，别共用输入框。
+  const [reviewComment, setReviewComment] = useState('')
+  // 下线还多一段「用户可见的原因」，后端 publicReason 必填，缺了 400。
+  const [publicReason, setPublicReason] = useState('')
   const [manageBusy, setManageBusy] = useState('')
   const [manageNotice, setManageNotice] = useState('')
   const [manageError, setManageError] = useState('')
   const [pinnedNow, setPinnedNow] = useState(false)
+  // 审核员最需要知道「这篇被举报了」：只有进后台举报台才看得见的话，帖子页面等于瞎的。
+  const [openReportCount, setOpenReportCount] = useState<number | null>(null)
   const [likeCount, setLikeCount] = useState(0)
   const [actionError, setActionError] = useState('')
   const [reportOpen, setReportOpen] = useState(false)
@@ -288,6 +307,11 @@ export function PostDetailPage() {
   const replyRef = useRef<HTMLTextAreaElement>(null)
 
   const post = rawPost ? toPost(rawPost) : null
+  const postStatus = post?.status ?? ''
+  // 后端 reviewPost 只在这些状态受理审核动作，其余一律 409/49011。
+  const needsReview = postStatus === 'PENDING_REVIEW' || postStatus === 'NEEDS_CHANGES'
+  // 下线/归档只对已上线的帖子有意义（后端也这么卡）。
+  const isLive = postStatus === 'APPROVED' || postStatus === 'LOCKED'
 
   const loadComments = () => {
     if (!postId) return Promise.resolve(undefined)
@@ -296,9 +320,20 @@ export function PostDetailPage() {
 
   useEffect(() => {
     if (!postId) return
-    run(() => getPost(postId))
+    // 公开接口只回 APPROVED 的帖子，待审 / 被驳回的打开是 404。
+    // 审核员要审它就得先看得见它 —— 读失败时对能审核的人回退到后台详情接口。
+    run(async () => {
+      try {
+        return await getPost(postId)
+      } catch (error) {
+        if (canReview || canManage) {
+          return await getAdminPost(postId)
+        }
+        throw error
+      }
+    })
     runComments(() => getComments(postId, { pageSize: 100, sort: 'createdAt_asc' }))
-  }, [run, runComments, postId])
+  }, [run, runComments, postId, canReview, canManage])
 
   // 依赖原始响应而不是适配后的 post 对象：后者每次渲染都是新引用，
   // 会让这个 effect 每轮都跑并把点赞后的计数重置回详情接口的值。
@@ -310,6 +345,25 @@ export function PostDetailPage() {
     setLiked(current.likedByMe === true)
     setPinnedNow(current.pinned === true)
   }, [rawPost])
+
+  // 待处理举报数：只看 OPEN；拉不到就不显示，不拿 0 冒充「没人举报」。
+  useEffect(() => {
+    if (!postId || !(canReview || canManage)) {
+      setOpenReportCount(null)
+      return
+    }
+    let alive = true
+    void getAdminReports({ targetType: 'POST', targetId: postId, status: 'OPEN', pageSize: 1 })
+      .then((page) => {
+        if (alive) setOpenReportCount(typeof page?.total === 'number' ? page.total : null)
+      })
+      .catch(() => {
+        if (alive) setOpenReportCount(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [postId, canReview, canManage])
 
   const comments: CommunityComment[] = (rawComments?.items ?? [])
     .map(toComment)
@@ -400,29 +454,62 @@ export function PostDetailPage() {
     }
   }
 
-  const handleManage = async (action: 'pin' | 'unpin' | 'delete') => {
+  type ManageAction = 'pin' | 'unpin' | 'delete' | 'offline' | 'approve' | 'reject' | 'request-changes'
+
+  const handleManage = async (action: ManageAction) => {
     if (!postId) return
     const trimmed = manageReason.trim()
     if (trimmed.length === 0) {
       setManageError('请先填写处理说明，它会进审计。')
       return
     }
+    // 审核三连另要一段给作者看的意见；下线要一段给所有人看的理由。
+    const reviewing = action === 'approve' || action === 'reject' || action === 'request-changes'
+    if (reviewing && reviewComment.trim().length === 0) {
+      setManageError('审核意见必填，作者能看到这段话。')
+      return
+    }
+    if (action === 'offline' && publicReason.trim().length === 0) {
+      setManageError('下线要写一段用户可见的原因。')
+      return
+    }
     setManageBusy(action)
     setManageError('')
     setManageNotice('')
     try {
-      const body = { reason: trimmed, idempotencyKey: `admin-${action}-${postId}-${Date.now()}` }
+      const base = { reason: trimmed, idempotencyKey: `admin-${action}-${postId}-${Date.now()}` }
       if (action === 'pin') {
-        await pinPost(postId, body)
+        await pinPost(postId, base)
         setPinnedNow(true)
         setManageNotice('已置顶，列表里会排在最前面。')
       } else if (action === 'unpin') {
-        await unpinPost(postId, body)
+        await unpinPost(postId, base)
         setPinnedNow(false)
         setManageNotice('已取消置顶。')
-      } else {
-        await deleteAdminPost(postId, body)
+      } else if (action === 'delete') {
+        await deleteAdminPost(postId, base)
         setManageNotice('已删除。')
+      } else if (action === 'offline') {
+        await offlinePost(postId, { ...base, publicReason: publicReason.trim() })
+        setManageNotice('已下线，普通用户看不到这篇了。')
+      } else {
+        const body = { ...base, reviewComment: reviewComment.trim() }
+        if (action === 'approve') {
+          await approvePost(postId, body)
+          setManageNotice('已通过，帖子正式公开。')
+        } else if (action === 'reject') {
+          await rejectPost(postId, body)
+          setManageNotice('已驳回，作者会看到审核意见。')
+        } else {
+          await requestPostChanges(postId, body)
+          setManageNotice('已退回修改，作者会看到审核意见。')
+        }
+      }
+      // 状态变了就重新拉一次详情，避免按钮还停在旧状态上。
+      if (reviewing || action === 'offline') {
+        run(() => getPost(postId))
+        setReviewComment('')
+        setPublicReason('')
       }
     } catch (e) {
       setManageError(e instanceof ApiError ? e.message : '操作失败，请稍后重试。')
@@ -546,14 +633,14 @@ export function PostDetailPage() {
                   举报
                 </button>
               )}
-              {canManage && (
+              {(canReview || canManage) && (
                 <button
                   type="button"
                   onClick={() => setManageOpen((open) => !open)}
                   className="btn-ink-ghost inline-flex items-center gap-1 text-xs"
                 >
                   <Shield size={13} />
-                  管理
+                  {needsReview ? '审核' : '管理'}
                 </button>
               )}
             </div>
@@ -561,8 +648,24 @@ export function PostDetailPage() {
 
           {actionError && <span className="text-xs text-cinnabar">{actionError}</span>}
 
-          {canManage && manageOpen && (
+          {(canReview || canManage) && manageOpen && (
             <div className="mt-3 border border-rim p-3 flex flex-col gap-2">
+              <p className="text-xs text-text-muted">
+                当前状态：
+                <span className="text-text-secondary">{postStatus || '未知'}</span>
+                {post?.pinned && <span className="ml-2 text-ochre">已置顶</span>}
+              </p>
+              {openReportCount !== null && openReportCount > 0 && (
+                <p className="text-xs text-cinnabar">
+                  这篇还有 {openReportCount} 条未处理的举报。
+                  <Link
+                    to={ROUTES.ADMIN_REPORTS}
+                    className="ml-1 text-ochre hover:underline underline-offset-2"
+                  >
+                    去举报处理台
+                  </Link>
+                </p>
+              )}
               <label className="flex flex-col gap-1 text-xs text-text-muted" htmlFor="post-manage-reason">
                 处理说明（进审计，用户不可见）
                 <input
@@ -573,28 +676,106 @@ export function PostDetailPage() {
                   className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
                 />
               </label>
+
+              {needsReview && (
+                <label className="flex flex-col gap-1 text-xs text-text-muted" htmlFor="post-review-comment">
+                  审核意见（作者可见，必填）
+                  <textarea
+                    id="post-review-comment"
+                    value={reviewComment}
+                    onChange={(event) => setReviewComment(event.target.value)}
+                    rows={2}
+                    placeholder="例如：标题太笼统，补充一下是关于哪个服务器的"
+                    className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
+                  />
+                </label>
+              )}
+
+              {isLive && canManage && (
+                <label className="flex flex-col gap-1 text-xs text-text-muted" htmlFor="post-public-reason">
+                  下线理由（所有人可见）
+                  <input
+                    id="post-public-reason"
+                    value={publicReason}
+                    onChange={(event) => setPublicReason(event.target.value)}
+                    placeholder="例如：涉及未证实的服务器信息，暂时下线"
+                    className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo"
+                  />
+                </label>
+              )}
+
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="btn-ink text-xs"
-                  disabled={manageBusy !== ''}
-                  onClick={() => void handleManage(pinnedNow ? 'unpin' : 'pin')}
-                >
-                  {pinnedNow ? '取消置顶' : '置顶'}
-                </button>
+                {needsReview && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-ink text-xs"
+                      disabled={manageBusy !== ''}
+                      onClick={() => void handleManage('approve')}
+                    >
+                      {manageBusy === 'approve' ? '处理中…' : '通过审核'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ink-ghost text-xs"
+                      disabled={manageBusy !== ''}
+                      onClick={() => void handleManage('request-changes')}
+                    >
+                      {manageBusy === 'request-changes' ? '处理中…' : '退回修改'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ink-ghost text-xs"
+                      disabled={manageBusy !== ''}
+                      onClick={() => void handleManage('reject')}
+                    >
+                      {manageBusy === 'reject' ? '处理中…' : '驳回'}
+                    </button>
+                  </>
+                )}
+                {isLive && canManage && (
+                  <button
+                    type="button"
+                    className="btn-ink-ghost text-xs"
+                    disabled={manageBusy !== ''}
+                    onClick={() => void handleManage('offline')}
+                  >
+                    {manageBusy === 'offline' ? '处理中…' : '下线'}
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    className="btn-ink text-xs"
+                    disabled={manageBusy !== ''}
+                    onClick={() => void handleManage(pinnedNow ? 'unpin' : 'pin')}
+                  >
+                    {pinnedNow ? '取消置顶' : '置顶'}
+                  </button>
+                )}
               </div>
-              {/* 删除不可恢复，视觉权重压在说明行尾部，不做成并排的醒目按钮 */}
-              <p className="text-xs text-text-muted">
-                删除后不可恢复。
-                <button
-                  type="button"
-                  className="ml-1 text-cinnabar/80 hover:text-cinnabar hover:underline underline-offset-2"
-                  disabled={manageBusy !== ''}
-                  onClick={() => void handleManage('delete')}
-                >
-                  删除本帖
-                </button>
-              </p>
+
+              {canManage && (
+                /* 删除不可恢复，视觉权重压在说明行尾部，不做成并排的醒目按钮 */
+                <p className="text-xs text-text-muted">
+                  删除后不可恢复。
+                  <button
+                    type="button"
+                    className="ml-1 text-cinnabar/80 hover:text-cinnabar hover:underline underline-offset-2"
+                    disabled={manageBusy !== ''}
+                    onClick={() => void handleManage('delete')}
+                  >
+                    删除本帖
+                  </button>
+                </p>
+              )}
+
+              {!needsReview && !canManage && (
+                <p className="text-xs text-text-muted">
+                  这篇已经过了审核阶段，可以查看但不能改写状态。
+                </p>
+              )}
+
               {manageNotice && <span className="text-xs text-jade">{manageNotice}</span>}
               {manageError && <span className="text-xs text-cinnabar">{manageError}</span>}
             </div>

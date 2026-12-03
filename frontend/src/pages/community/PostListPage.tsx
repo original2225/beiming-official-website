@@ -17,6 +17,7 @@ import { Pagination } from '../../components/data-display/Pagination'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { InkBanner } from '../../components/community/InkBanner'
 import { TagChip } from '../../components/community/TagChip'
+import { PendingReviewStrip } from '../../components/community/PendingReviewStrip'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { getBoard, getPosts } from '../../api/modules/community'
@@ -242,6 +243,8 @@ export function PostListPage() {
           </div>
         )}
       </div>
+
+      <PendingReviewStrip />
 
       {loading && <LoadingState text="正在加载帖子" />}
 

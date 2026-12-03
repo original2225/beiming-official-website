@@ -1623,8 +1623,17 @@ class CommunityStore {
         int page = page(query);
         int pageSize = pageSize(query);
         String status = enumQuery(query, "status", REPORT_STATUSES);
+        // 帖子页要能问「这一篇被举报了几次」，没有 targetId 过滤就只能拉全量再筛。
+        String targetId = query.get("targetId");
+        if (targetId != null && targetId.isBlank()) targetId = null;
+        String targetType = query.get("targetType");
+        if (targetType != null && targetType.isBlank()) targetType = null;
+        String finalTargetId = targetId;
+        String finalTargetType = targetType;
         List<Map<String, Object>> rows = reports.values().stream()
                 .filter(report -> status == null || status.equals(report.status))
+                .filter(report -> finalTargetId == null || finalTargetId.equals(report.targetId))
+                .filter(report -> finalTargetType == null || finalTargetType.equals(report.targetType))
                 .sorted(Comparator.comparing((ReportRecord report) -> report.createdAt).reversed())
                 .map(report -> reportView(report, true))
                 .toList();
