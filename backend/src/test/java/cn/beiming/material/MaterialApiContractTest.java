@@ -163,7 +163,7 @@ class MaterialApiContractTest {
         assertThat(assets.at("/data/items").toString()).contains("asset-featured-cover").doesNotContain("securityRejectReason", "uploadTicket", "internalPath");
 
         JsonNode future = performJson(post("/api/v1/materials/me/submissions").header("Authorization", bearer("member-token")),
-                with(validSubmission("future-window", "future-window"), "visibleFrom", "2026-06-01T00:00:00Z"), 201);
+                with(validSubmission("future-window", "future-window"), "visibleFrom", java.time.Instant.now().plusSeconds(30L * 24 * 60 * 60).toString()), 201);
         performJson(patch("/api/v1/materials/me/submissions/" + future.at("/data/materialId").asText() + "/submit-review")
                 .header("Authorization", bearer("member-token")), reason("submit"), 200);
         performJson(patch("/api/v1/materials/admin/items/" + future.at("/data/materialId").asText() + "/approve")

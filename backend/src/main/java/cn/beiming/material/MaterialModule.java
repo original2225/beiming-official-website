@@ -353,7 +353,10 @@ class MaterialController {
 }
 
 class MaterialStore {
+    /** 仅 seed() 的演示数据用它；运行时字段一律走 nowIso()。 */
     private static final String NOW = "2026-05-30T00:00:00Z";
+    /** 运行时的真实时间戳（UTC 带 Z）。 */
+    private static String nowIso() { return java.time.Instant.now().toString(); }
     private static final Set<String> KINDS = Set.of("IMAGE", "VIDEO", "BUILD_SCREENSHOT", "PROJECT_RECORD", "EVENT_MEMORY", "DOCUMENT_ATTACHMENT", "OTHER");
     private static final Set<String> SAFE_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "pdf", "txt", "md");
     private static final Set<String> IMAGE_MIMES = Set.of("image/png", "image/jpeg", "image/webp", "image/gif");
@@ -496,7 +499,7 @@ class MaterialStore {
                 "uploadTarget", "/local-stub/materials/" + id,
                 "status", "PENDING_UPLOAD",
                 "expiresAt", "2026-05-30T01:00:00Z",
-                "createdAt", NOW,
+                "createdAt", nowIso(),
                 "expectedFileNames", expectedFileNames,
                 "checksumSha256", body.get("checksumSha256")
         );
@@ -619,7 +622,7 @@ class MaterialStore {
         Map<String, Object> before = snapshot(material);
         copySubmissionFields(body, material);
         material.put("updatedBy", user.id());
-        material.put("updatedAt", NOW);
+        material.put("updatedAt", nowIso());
         audit(user, materialId, "MATERIAL_UPDATED", "SUCCESS", before, material, str(body.get("reason")));
         return myView(material);
     }
@@ -636,8 +639,8 @@ class MaterialStore {
         failAudit(request);
         Map<String, Object> before = snapshot(material);
         material.put("status", "PENDING_REVIEW");
-        material.put("submittedAt", NOW);
-        material.put("updatedAt", NOW);
+        material.put("submittedAt", nowIso());
+        material.put("updatedAt", nowIso());
         audit(user, materialId, resubmit ? "MATERIAL_RESUBMITTED" : "MATERIAL_SUBMITTED", "SUCCESS", before, material, str(body.get("reason")));
         return myView(material);
     }
@@ -650,7 +653,7 @@ class MaterialStore {
         failAudit(request);
         Map<String, Object> before = snapshot(material);
         material.put("status", "DRAFT");
-        material.put("updatedAt", NOW);
+        material.put("updatedAt", nowIso());
         audit(user, materialId, "MATERIAL_WITHDRAWN", "SUCCESS", before, material, str(body.get("reason")));
         return myView(material);
     }
@@ -707,7 +710,7 @@ class MaterialStore {
         switch (action) {
             case "approve" -> {
                 material.put("status", "APPROVED");
-                material.put("publishedAt", NOW);
+                material.put("publishedAt", nowIso());
                 if ("aux-fail".equals(request.getHeader("X-Test-Notification-Mode"))) {
                     material.put("notificationStatus", "FAILED");
                 }
@@ -720,9 +723,9 @@ class MaterialStore {
             default -> throw new MaterialException(409, 43710, "invalid state");
         }
         material.put("reviewOpinion", body.get("reviewOpinion"));
-        material.put("reviewedAt", NOW);
+        material.put("reviewedAt", nowIso());
         material.put("reviewedBy", actor.id());
-        material.put("updatedAt", NOW);
+        material.put("updatedAt", nowIso());
         audit(actor, materialId, "MATERIAL_" + action.toUpperCase().replace('-', '_'), "SUCCESS", before, material, str(body.get("reason")));
         Map<String, Object> view = adminView(material);
         remember(idemKey, body, view);
@@ -771,8 +774,8 @@ class MaterialStore {
         Map<String, Object> before = snapshot(material);
         material.put("status", next);
         material.put("featured", "FEATURED".equals(next));
-        if ("delete".equals(action)) material.put("deletedAt", NOW);
-        material.put("updatedAt", NOW);
+        if ("delete".equals(action)) material.put("deletedAt", nowIso());
+        material.put("updatedAt", nowIso());
         audit(actor, materialId, "MATERIAL_" + action.toUpperCase(), "SUCCESS", before, material, str(body.get("reason")));
         Map<String, Object> view = adminView(material);
         remember(idemKey, body, view);
@@ -833,7 +836,7 @@ class MaterialStore {
         for (String field : List.of("name", "slug", "description", "sortOrder", "enabled", "kind")) {
             if (body.containsKey(field)) category.put(field, body.get(field));
         }
-        category.put("updatedAt", NOW);
+        category.put("updatedAt", nowIso());
         audit(actor, categoryId, "MATERIAL_CATEGORY_UPDATED", "SUCCESS", before, category, str(body.get("reason")));
         Map<String, Object> view = snapshot(category);
         remember(idemKey, body, view);
@@ -850,8 +853,8 @@ class MaterialStore {
         failAudit(request);
         Map<String, Object> before = snapshot(category);
         category.put("archived", true);
-        category.put("archivedAt", NOW);
-        category.put("updatedAt", NOW);
+        category.put("archivedAt", nowIso());
+        category.put("updatedAt", nowIso());
         audit(actor, categoryId, "MATERIAL_CATEGORY_ARCHIVED", "SUCCESS", before, category, str(body.get("reason")));
         return snapshot(category);
     }
@@ -892,7 +895,7 @@ class MaterialStore {
         Map<String, Object> before = snapshot(asset);
         asset.put("status", status);
         asset.put("securityRejectReason", body.getOrDefault("securityRejectReason", null));
-        asset.put("updatedAt", NOW);
+        asset.put("updatedAt", nowIso());
         audit(actor, assetId, "MATERIAL_ASSET_SECURITY_UPDATED", "SUCCESS", before, asset, str(body.get("reason")));
         Map<String, Object> view = adminAsset(asset);
         remember(idemKey, body, view);
@@ -968,7 +971,7 @@ class MaterialStore {
 
     private boolean isPublicVisible(Map<String, Object> material) {
         String status = str(material.get("status"));
-        Instant now = Instant.parse(NOW);
+        Instant now = Instant.parse(nowIso());
         String visibleFrom = str(material.get("visibleFrom"));
         String visibleUntil = str(material.get("visibleUntil"));
         return Set.of("APPROVED", "FEATURED").contains(status)
@@ -1262,7 +1265,7 @@ class MaterialStore {
     }
 
     private Map<String, Object> addCategory(String id, String name, String slug, boolean enabled, boolean archived) {
-        Map<String, Object> category = mapOf("categoryId", id, "name", name, "slug", slug, "description", null, "sortOrder", 10, "enabled", enabled, "archived", archived, "kind", "IMAGE", "createdAt", NOW, "updatedAt", NOW, "archivedAt", archived ? NOW : null);
+        Map<String, Object> category = mapOf("categoryId", id, "name", name, "slug", slug, "description", null, "sortOrder", 10, "enabled", enabled, "archived", archived, "kind", "IMAGE", "createdAt", nowIso(), "updatedAt", nowIso(), "archivedAt", archived ? nowIso() : null);
         categories.put(id, category);
         return category;
     }
@@ -1273,7 +1276,7 @@ class MaterialStore {
 
     private Map<String, Object> asset(String assetId, String materialId, String owner, String status, String fileName) {
         String extension = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
-        return mapOf("assetId", assetId, "materialId", materialId, "uploadSessionId", "seed-session", "provider", "LOCAL_STUB", "status", status, "displayName", fileName, "extension", extension, "mimeType", extension.equals("png") ? "image/png" : "application/octet-stream", "fileSizeBytes", 2048, "checksumSha256", "a".repeat(64), "width", 1920, "height", 1080, "durationSeconds", null, "publicAssetUrl", "SAFE".equals(status) ? "/api/v1/materials/assets/" + assetId : null, "securityRejectReason", "SAFE".equals(status) ? null : "unsafe file", "ownerUserId", owner, "createdAt", NOW, "updatedAt", NOW);
+        return mapOf("assetId", assetId, "materialId", materialId, "uploadSessionId", "seed-session", "provider", "LOCAL_STUB", "status", status, "displayName", fileName, "extension", extension, "mimeType", extension.equals("png") ? "image/png" : "application/octet-stream", "fileSizeBytes", 2048, "checksumSha256", "a".repeat(64), "width", 1920, "height", 1080, "durationSeconds", null, "publicAssetUrl", "SAFE".equals(status) ? "/api/v1/materials/assets/" + assetId : null, "securityRejectReason", "SAFE".equals(status) ? null : "unsafe file", "ownerUserId", owner, "createdAt", nowIso(), "updatedAt", nowIso());
     }
 
     private String extensionOf(String fileName) {
@@ -1298,12 +1301,12 @@ class MaterialStore {
     }
 
     private Map<String, Object> baseMaterial(String id, String slug, String kind, String status, String visibility, String categoryId, List<String> tags, List<String> assetIds, String authorUserId, Map<String, Object> license) {
-        return mapOf("materialId", id, "slug", slug, "kind", kind, "status", status, "visibility", visibility, "title", title(slug), "summary", "summary " + slug, "description", "description " + slug, "categoryId", categoryId, "tags", tags, "assetIds", assetIds, "coverAssetId", assetIds.isEmpty() ? null : assetIds.get(0), "authorUserId", authorUserId, "author", authorUserId == null ? null : author(authorUserId), "license", license, "featured", "FEATURED".equals(status), "adminNote", "internal note", "reviewOpinion", null, "publicComment", null, "notificationStatus", null, "submittedAt", "PENDING_REVIEW".equals(status) ? NOW : null, "reviewedAt", null, "publishedAt", Set.of("APPROVED", "FEATURED").contains(status) ? NOW : null, "visibleFrom", "2026-05-20T00:00:00Z", "visibleUntil", "2026-12-31T00:00:00Z", "createdBy", authorUserId, "updatedBy", authorUserId, "createdAt", NOW, "updatedAt", NOW, "deletedAt", "DELETED".equals(status) ? NOW : null);
+        return mapOf("materialId", id, "slug", slug, "kind", kind, "status", status, "visibility", visibility, "title", title(slug), "summary", "summary " + slug, "description", "description " + slug, "categoryId", categoryId, "tags", tags, "assetIds", assetIds, "coverAssetId", assetIds.isEmpty() ? null : assetIds.get(0), "authorUserId", authorUserId, "author", authorUserId == null ? null : author(authorUserId), "license", license, "featured", "FEATURED".equals(status), "adminNote", "internal note", "reviewOpinion", null, "publicComment", null, "notificationStatus", null, "submittedAt", "PENDING_REVIEW".equals(status) ? nowIso() : null, "reviewedAt", null, "publishedAt", Set.of("APPROVED", "FEATURED").contains(status) ? nowIso() : null, "visibleFrom", "2026-05-20T00:00:00Z", "visibleUntil", "2026-12-31T00:00:00Z", "createdBy", authorUserId, "updatedBy", authorUserId, "createdAt", nowIso(), "updatedAt", nowIso(), "deletedAt", "DELETED".equals(status) ? nowIso() : null);
     }
 
     private Map<String, Object> author(String userId) {
         String display = "other".equals(userId) ? "Other Member" : "Steve";
-        return mapOf("userId", userId, "memberId", "member-" + userId, "displayName", display, "avatarUrl", null, "minecraftId", display, "memberStatus", "ACTIVE", "profileSnapshotAt", NOW);
+        return mapOf("userId", userId, "memberId", "member-" + userId, "displayName", display, "avatarUrl", null, "minecraftId", display, "memberStatus", "ACTIVE", "profileSnapshotAt", nowIso());
     }
 
     private Map<String, Object> license(boolean allowFeature) {
@@ -1339,7 +1342,7 @@ class MaterialStore {
     private void audit(AuthUser actor, String targetId, String action, String result, Map<String, Object> before, Map<String, Object> after, String reason) {
         String actorId = actor == null ? "system" : actor.id();
         String actorRole = actor == null || actor.roles().isEmpty() ? "SYSTEM" : actor.roles().iterator().next();
-        audits.add(mapOf("id", "audit-" + (++idSeq), "requestId", MaterialController.currentRequestId(), "actorUserId", actorId, "actorRole", actorRole, "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", "MATERIAL", "targetId", targetId, "action", action, "riskLevel", "MEDIUM", "reason", reason == null ? "contract" : reason, "paramsSummary", Map.of("safe", true), "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", NOW));
+        audits.add(mapOf("id", "audit-" + (++idSeq), "requestId", MaterialController.currentRequestId(), "actorUserId", actorId, "actorRole", actorRole, "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", "MATERIAL", "targetId", targetId, "action", action, "riskLevel", "MEDIUM", "reason", reason == null ? "contract" : reason, "paramsSummary", Map.of("safe", true), "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", nowIso()));
     }
 
     private String title(String slug) {
