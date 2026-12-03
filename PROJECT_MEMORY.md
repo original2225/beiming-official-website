@@ -1311,3 +1311,39 @@ java -classpath "C:/Users/15780/dev/apache-maven-3.9.16/boot/plexus-classworlds-
 ```
 
 另一个坑：`git commit` 带 heredoc 提交信息会被判成「长驻进程」拒绝执行，改成先写文件再 `git commit -F`。
+
+## 2026-12-03｜R10 运营闭环（bba4d6c）
+
+内容编辑器（57→1054 行）、举报处理台（新页）、审核台批量（536→807）、邀请码导出（315→529）。
+
+### 真问题：两个模块的鉴权桩只认硬编码 token
+
+`content/ContentModule.java` 的 `TestAuthContextProvider`、`community/CommunityModule.java` 的
+`TestCommunityAuthProvider` 只认 `owner-token`/`admin-token` 这类桩 token，真实登录用户的
+`ses_*` 会话一律 `41001 invalid session`。这两个模块的后台此前**没有任何界面**，所以从没暴露。
+
+症状链（排查时按这个顺序走，别再从页面开始猜）：
+新后台页一打开 → 接口 401 → 前端全局 `unauthorizedHandler` 清登录态 →
+`window.location.assign('/login?next=...')` → LoginPage 发现已登录 → `navigate(state.from ?? ROUTES.HOME)`
+→ state 在整页加载后丢失 → 落回首页。**看起来像"路由没注册"，实际是接口鉴权坏了。**
+
+修法（照 AdminModule 的既有做法）：给两个 provider 传 `ObjectProvider<AuthSessionResolver>`，
+桩 token 优先、不命中才问真实会话。修完 `mvn test` 760/760 不受影响。
+
+### 其它
+
+- 内容模块没有 `PUBLISHED` 状态：发布=给 `APPROVED` 补 `publishedAt`，所以筛选页签写「已通过」，
+  行内徽标再区分「已发布 / 已通过 · 待发布」。
+- `admin.ts` 里旧的 `publishContent/offlineContent/archiveContent/deleteContent` 发无 body 的 PATCH，
+  后端 `requireReason(body)` 必回 400/40001，已无人引用，下次可删。
+- 邀请码列表接口不返回明文码（只有创建时回一次），CSV 首列如实标「码（前缀）」。
+- **未实测**：审核台批量通过/驳回 —— 队列为空，没有待审申请可勾选；只有单测覆盖部分失败保留。
+
+### 浏览器验收怎么恢复登录态（省得再试错）
+
+`zustand persist` 只在 store 初始化时读一次 localStorage：在**已 hydrate 的页面上**改 localStorage
+不会进内存，随后还会被内存空态覆盖回写。正确顺序是「先 `setItem` → 再整页加载」；
+用 CDP `Page.addScriptToEvaluateOnNewDocument` 在文档创建前写好最稳。
+token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now()`）取，
+注入时只读文件、不打印到输出。前端 `ProtectedRoute` 读的是 `user.role`（单值），
+后端 `/auth/me` 只给 `roles` 数组，注入时要按最高角色补一个 `role`。
