@@ -219,6 +219,7 @@ export const attendance = {
 // ── community ──
 export const community = {
   boards: () => `${V1}/community/boards`,
+  topics: () => `${V1}/community/topics`,
   board: (boardId: string) => `${V1}/community/boards/${boardId}`,
   posts: () => `${V1}/community/posts`,
   post: (postId: string) => `${V1}/community/posts/${postId}`,

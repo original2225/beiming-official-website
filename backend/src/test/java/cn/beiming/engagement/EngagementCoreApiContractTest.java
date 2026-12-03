@@ -373,7 +373,8 @@ class EngagementCoreApiContractTest {
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
         // 152 → 154：社区帖子置顶新增 POST /admin/posts/{postId}/pin、/unpin 两条。
-        assertThat(apiRouteMappings).isEqualTo(154);
+        // 154 → 155：话题聚合新增 GET /api/v1/community/topics。
+        assertThat(apiRouteMappings).isEqualTo(155);
         assertThat(apiRoutes).contains(
                 "/api/v1/engagement-core/health",
                 "/api/v1/engagement-core/admin/ops/summary",
@@ -398,8 +399,8 @@ class EngagementCoreApiContractTest {
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
         assertThat(actualRoutes).containsExactlyInAnyOrderElementsOf(inheritedThirdBatchRouteSignatures());
-        assertThat(actualRoutes).hasSize(151);
-        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(66);
+        assertThat(actualRoutes).hasSize(152);
+        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(67);
         assertThat(countByPrefix(actualRoutes, "/api/v1/activity")).isEqualTo(41);
         assertThat(countByPrefix(actualRoutes, "/api/v1/calendar")).isEqualTo(21);
         assertThat(countByPrefix(actualRoutes, "/api/v1/changelog")).isEqualTo(23);
@@ -502,6 +503,7 @@ class EngagementCoreApiContractTest {
                 "GET /api/v1/community/admin/tickets/{ticketId}",
                 "GET /api/v1/community/boards",
                 "GET /api/v1/community/boards/{boardId}",
+                "GET /api/v1/community/topics",
                 "GET /api/v1/community/me/reports",
                 "GET /api/v1/community/me/tickets",
                 "GET /api/v1/community/me/tickets/{ticketId}",

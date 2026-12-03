@@ -92,6 +92,12 @@ class CommunityController {
         return ok(store.publicBoards(query));
     }
 
+    /** 话题由帖子标签自然聚合而来，没有独立的建板流程，所以这里只读。 */
+    @GetMapping("/topics")
+    Map<String, Object> publicTopics() {
+        return ok(store.publicTopics());
+    }
+
     @GetMapping("/boards/{boardId}")
     Map<String, Object> publicBoard(@PathVariable String boardId) {
         return ok(store.publicBoard(boardId));
@@ -742,6 +748,32 @@ class CommunityStore {
         boards.put(board.boardId, board);
     }
 
+    Map<String, Object> publicTopics() {
+        Map<String, Integer> counts = new java.util.HashMap<>();
+        for (PostRecord p : posts.values()) {
+            // 草稿和待审不进话题榜：还没公开的内容不该给话题带流量
+            if ("DELETED".equals(p.status) || "DRAFT".equals(p.status) || "PENDING_REVIEW".equals(p.status)) continue;
+            for (String t : p.tags) {
+                String norm = normalizeTopic(t);
+                if (!norm.isEmpty()) counts.merge(norm, 1, Integer::sum);
+            }
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        counts.entrySet().stream()
+                .sorted((a, b) -> b.getValue().compareTo(a.getValue()))
+                .limit(50)
+                .forEach(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("tag", e.getKey());
+                    m.put("postCount", e.getValue());
+                    items.add(m);
+                });
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", items.size());
+        return out;
+    }
+
     Map<String, Object> publicBoards(Map<String, String> query) {
         int page = page(query);
         int pageSize = pageSize(query);
@@ -908,6 +940,80 @@ class CommunityStore {
         return value;
     }
 
+    /** 新话题要「连续三天每天至少发一帖」才允许开；已经在用的话题不受限。 */
+    private static final int TOPIC_STREAK_DAYS = 3;
+    private static final java.time.ZoneId TOPIC_ZONE = java.time.ZoneId.of("Asia/Shanghai");
+
+    private static String normalizeTopic(String tag) {
+        if (tag == null) return "";
+        String s = tag.trim();
+        while (s.startsWith("#")) s = s.substring(1).trim();
+        return s.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private Set<String> knownTopicTags() {
+        Set<String> set = new java.util.HashSet<>();
+        for (PostRecord p : posts.values()) {
+            if ("DELETED".equals(p.status)) continue;
+            for (String t : p.tags) {
+                String norm = normalizeTopic(t);
+                if (!norm.isEmpty()) set.add(norm);
+            }
+        }
+        return set;
+    }
+
+    /** 从今天往前数，连续有发帖的自然日天数；当前这一条算今天。 */
+    private int topicStreakDays(String userId) {
+        Set<java.time.LocalDate> days = new java.util.HashSet<>();
+        for (PostRecord p : posts.values()) {
+            if ("DELETED".equals(p.status)) continue;
+            if (!userId.equals(p.authorUserId())) continue;
+            try {
+                days.add(Instant.parse(p.createdAt).atZone(TOPIC_ZONE).toLocalDate());
+            } catch (RuntimeException ignored) {
+                // 时间戳解析失败的脏数据不参与活跃度统计
+            }
+        }
+        java.time.LocalDate today = java.time.LocalDate.now(TOPIC_ZONE);
+        days.add(today);
+        int streak = 0;
+        java.time.LocalDate cursor = today;
+        while (days.contains(cursor)) {
+            streak++;
+            cursor = cursor.minusDays(1);
+        }
+        return streak;
+    }
+
+    /**
+     * 新话题要「连续三天每天至少发一帖」才允许开。
+     * 门槛不够时不拦发帖（发帖是主操作），只把新标签剔除，交给上层回传给用户。
+     */
+    private List<String> filterTopicsByStreak(CommunityUser actor, List<String> tags, List<String> skippedOut) {
+        if (tags == null || tags.isEmpty()) return tags;
+        Set<String> known = knownTopicTags();
+        boolean hasFresh = false;
+        for (String tag : tags) {
+            String norm = normalizeTopic(tag);
+            if (!norm.isEmpty() && !known.contains(norm)) {
+                hasFresh = true;
+                break;
+            }
+        }
+        if (!hasFresh) return tags;
+        if (topicStreakDays(actor.userId()) >= TOPIC_STREAK_DAYS) return tags;
+        // 门槛不够：只留已有话题。返回值直接赋给 post.tags，不原地改传进来的列表
+        // （looseStringList 可能给出不可变实现），否则会出现「保留了又报跳过」的自相矛盾。
+        List<String> kept = new ArrayList<>();
+        for (String tag : tags) {
+            String norm = normalizeTopic(tag);
+            if (norm.isEmpty() || known.contains(norm)) kept.add(tag);
+            else skippedOut.add(tag);
+        }
+        return kept;
+    }
+
     synchronized MutationResult createPost(CommunityUser actor, Map<String, Object> body, HttpServletRequest request) {
         validateIdempotencyKey(body);
         IdempotencyRecord existing = replay(actor.userId(), "createPost", body);
@@ -927,6 +1033,8 @@ class CommunityStore {
         post.summary = optionalString(body, "summary", 200);
         post.body = validateRequiredString(body, "body", 1, 20000);
         post.tags = looseStringList(body, "tags", 0, 8, 24);
+        List<String> skippedTopics = new ArrayList<>();
+        post.tags = filterTopicsByStreak(actor, post.tags, skippedTopics);
         post.status = "DRAFT";
         post.author = author(actor, false);
         post.linkedContentSnapshot = linkedContent(body);
@@ -936,6 +1044,7 @@ class CommunityStore {
         posts.put(post.postId, post);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_CREATED", "LOW", null, post.status, "create post");
         Map<String, Object> value = postView(post, true);
+        if (!skippedTopics.isEmpty()) value.put("skippedTopics", new ArrayList<>(skippedTopics));
         remember(actor.userId(), "createPost", body, value);
         persist(request, actor, "community.post.create", "COMMUNITY_POST_CREATED", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "create post", withSnapshotType("POST", value), body, value, 201);
         return new MutationResult(true, value);

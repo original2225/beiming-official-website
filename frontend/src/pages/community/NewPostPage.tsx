@@ -19,7 +19,7 @@ import { TagChip } from '../../components/community/TagChip'
 import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
-import { createPost, getBoards, submitPost } from '../../api/modules/community'
+import { createPost, getBoards, getTopics, submitPost, type TopicView } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
 import { toBoard, type CommunityBoard } from './communityAdapters'
@@ -49,6 +49,8 @@ export function NewPostPage() {
   const [body, setBody] = useState('')
   const [boardId, setBoardId] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  const [topics, setTopics] = useState<TopicView[]>([])
+  const [lastCreateResult, setLastCreateResult] = useState<{ skippedTopics?: string[] } | null>(null)
   const [mode, setMode] = useState<'edit' | 'preview'>('edit')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [submitError, setSubmitError] = useState('')
@@ -71,6 +73,20 @@ export function NewPostPage() {
 
   const selectedBoard = boards.find((board) => board.boardId === boardId)
   const boardTags = selectedBoard?.tags ?? []
+
+  useEffect(() => {
+    let alive = true
+    getTopics()
+      .then((items) => {
+        if (alive) setTopics(items)
+      })
+      .catch(() => {
+        // 话题榜拿不到不影响发帖，静默降级
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const clearError = (field: keyof FieldErrors) => {
     setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
@@ -120,6 +136,7 @@ export function NewPostPage() {
           idempotencyKey: newIdempotencyKey(),
         })
         postId = readPostId(created) ?? ''
+        setLastCreateResult(created as { skippedTopics?: string[] })
         if (postId) setDraftPostId(postId)
       }
 
@@ -136,9 +153,13 @@ export function NewPostPage() {
         }
       }
 
-      navigate(ROUTES.BOARD.replace(':boardId', boardId), {
-        state: { notice: '帖子已提交，审核通过后会出现在版块列表中。' },
-      })
+      const created = draftPostId ? null : (lastCreateResult as { skippedTopics?: string[] } | null)
+      const skipped = created?.skippedTopics ?? []
+      const notice =
+        skipped.length > 0
+          ? `帖子已提交。话题 ${skipped.map((t) => `#${t}`).join('、')} 还没达到开设条件（需要连续三天每天发一帖），这次没有带上。`
+          : '帖子已提交，审核通过后会出现在版块列表中。'
+      navigate(ROUTES.BOARD.replace(':boardId', boardId), { state: { notice } })
     } catch (e) {
       const message =
         e instanceof ApiError && (e.code === 41000 || e.code === 41001)
@@ -231,6 +252,25 @@ export function NewPostPage() {
                   />
                 ))}
               </div>
+            </div>
+          )}
+
+          {topics.length > 0 && !draftPostId && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-text-muted font-display uppercase tracking-wider">全站话题</span>
+              <div className="flex flex-wrap gap-2 mt-1">
+                {topics.map((topic) => (
+                  <TagChip
+                    key={topic.tag}
+                    label={`#${topic.tag}`}
+                    active={tags.includes(topic.tag)}
+                    onClick={() => toggleTag(topic.tag)}
+                  />
+                ))}
+              </div>
+              <span className="text-xs text-text-muted">
+                话题来自大家的帖子标签。新话题需要连续三天每天发一帖才能开设。
+              </span>
             </div>
           )}
 

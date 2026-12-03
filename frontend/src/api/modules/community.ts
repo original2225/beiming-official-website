@@ -10,6 +10,15 @@ import type { PostSummary } from '../../types/domain'
 import type { BoardDetailView, BoardView, CommentView, PostDetailView } from '../../types/view-models'
 
 // ── 板块 ──
+export interface TopicView {
+  tag: string
+  postCount: number
+}
+
+/** 话题由帖子标签聚合，没有独立建板流程，所以只读。 */
+export const getTopics = async () =>
+  (await get<{ items: TopicView[]; total: number }>(ep.community.topics())).items
+
 export const getBoards = async () => (await get<PageResult<BoardView>>(ep.community.boards())).items
 export const getBoard = (boardId: string) => get<BoardDetailView>(ep.community.board(boardId))
 
