@@ -1509,3 +1509,17 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 3. **P2 指南 toc** —— 37 篇 `toc` 全为 `[]`，详情页右侧「本篇章节」因此基本不出现；需要导入时从 `##` 标题生成。
 4. **接口缺口**：公开成员组列表（只有 admin 的 `GET /admin/groups`）、资源公开契约无 `downloads`。
 5. **数据缺口（非代码）**：`profile_members` 0 行、`server_status_*` 全空、`notification_messages` 0 行、28 条资源 0 个版本 —— 这些页面只能验空态。
+
+## 2026-12-04 凌晨（续）：红灯清零 + 三张管理台
+
+**基线**：后端 `mvn test` 765/765 绿、前端 `npx vitest run` 203/203 绿。之前挂着的两处是 `ee59f3d` 加了 `GET /guides/admin/feedback` 没同步 `PortalCoreModule` 的 GUIDE 路由数（41→42），以及 `SearchPage` 换成 Lucene 单接口后测试还在 mock 旧的两路接口 —— 都在 `8e68024` 修掉。
+
+**新做的三张管理台**（后端早就有全套写端点，前端一处入口都没有）：
+
+1. `af38d45` **指南管理**：新建草稿（type/slug/title/body/categoryId/reason 必填，slug 冲突 409/43911）+ 状态流转按钮。状态机 `DRAFT→PENDING_REVIEW→APPROVED→PUBLISHED`；`approve/reject/request-changes` 允许 HELPER，`publish/offline/archive` 只 ADMIN/OWNER；`request-changes` 强制 `publicComment`。
+2. `a8068f8` **素材管理台**（新页 `/admin/materials`）：审核三件套要 `reason` + `reviewOpinion`（都必填），`request-changes` 另要 `publicComment`；精选只对 `APPROVED` 且 `license.allowHomepageFeature` 为真的素材开放（`400/43713` 直接显示）。
+3. `d67e915` **资源管理台**（新页 `/admin/resources`）：审核流转 + 版本管理。公开页的下载按钮依赖「有启用版本」，而本地 28 条资源 0 版本 —— 这张页面的核心就是能加第一个版本（`versionName` + `downloadEntry{provider,status,url}`），归档/删除的资源不能再加（`409/43610`）。
+
+**做法（三张一致，后续沿用）**：左侧列表 + 右侧就地处理面板，不弹窗不跳页；页内权限分两档（路由守卫取最低档 HELPER，高权限动作在页内 `hasRole('ADMIN')` 再收一次）；loading / error / empty 三态分离，**接口失败绝不显示成空列表**；必填字段本地先拦，别让人点了才看英文错误码。
+
+**下一步**：通知发布（`POST /notifications/admin/messages`，必填 `recipientUserIds` 1~200、`title` 2~80、`body` 1~2000、`type`、`reason`），需要先做收件人选择器。
