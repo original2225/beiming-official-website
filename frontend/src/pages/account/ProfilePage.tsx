@@ -22,7 +22,7 @@ import {
 import type { PlaySession, PlaySessionsView } from '../../api/modules/account'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
 import { useAuthStore } from '../../store/authStore'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../types/api'
 import type { ProfileView } from '../../types/view-models'
 
@@ -135,6 +135,30 @@ export function ProfilePage() {
     setAvatarHint(true)
     fileRef.current?.click()
   }
+
+  /**
+   * 从顶栏头像点进来（`/me/profile?avatar=1`）时直接把选择器拉开。
+   *
+   * 不做这一步的话，点头像只是把人送到个人信息页，还得自己再找「更换头像」——
+   * 入口藏在第二次点击后面，用户会以为点了没反应。
+   * 参数用完就删掉，刷新页面不该再弹一次。
+   */
+  const [searchParams, setSearchParams] = useSearchParams()
+  // 只认一次：删掉参数会触发重渲染，没有这个标记就会被反复触发或反复取消。
+  const avatarAutoOpened = useRef(false)
+  useEffect(() => {
+    if (avatarAutoOpened.current) return
+    if (searchParams.get('avatar') !== '1') return
+    avatarAutoOpened.current = true
+    // 故意不 clearTimeout：这里要的正是「参数消费掉之后照样弹这一下」。
+    // 之前把 timer 写进 cleanup，setSearchParams 一变就把它取消了，选择器永远不出现。
+    window.setTimeout(() => openAvatarPicker(), 120)
+    const next = new URLSearchParams(searchParams)
+    next.delete('avatar')
+    setSearchParams(next, { replace: true })
+    // openAvatarPicker 每轮渲染都是新引用，放进依赖会重复触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams])
 
   const handleFile = async (file?: File) => {
     if (!file) { setAvatarHint(false); return }

@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Settings, Server, Megaphone, BookOpen, Package, Users, Search, User,
-  Calendar, CalendarDays, RefreshCw, MessagesSquare, Image, Bell, LogOut, ChevronRight,
+  Calendar, CalendarDays, RefreshCw, MessagesSquare, Image, Bell, ChevronRight,
 } from 'lucide-react'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
@@ -87,7 +87,7 @@ export function WaterDropSidebar() {
   const searchingRef = useRef(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, clearAuth } = useAuthStore()
+  const { user } = useAuthStore()
 
   const open = mode === 'open'
 
@@ -320,16 +320,6 @@ export function WaterDropSidebar() {
   }
 
   const activeTo = MENU.find((item) => item.to === location.pathname)?.to
-  const roleLabel = user?.role === 'OWNER' ? '服主'
-    : user?.role === 'ADMIN' ? '管理员'
-      : user?.role === 'HELPER' ? '协管'
-        : '成员'
-
-  const signOut = () => {
-    clearAuth()
-    navigate(ROUTES.HOME)
-  }
-
   return (
     <>
       {/* 小三角把手：常驻右缘中点。面板藏起来时它是唯一的入口，
@@ -373,23 +363,24 @@ export function WaterDropSidebar() {
         onMouseEnter={clearHide}
         onMouseLeave={leaveToIdle}
       >
-        {/* 头像：收起态是圆形首字母，展开态变成长条 + 用户名；点它开用户信息浮层 */}
-        <button
-          type="button"
+        {/**
+          * 头像条 = 个人信息页入口，点了连头像选择器一起打开（`?avatar=1`）。
+          *
+          * 原来是「点一次展开侧栏、再点一次弹用户信息浮层」的两级交互：
+          * 花蝉 2026-12-01 和 2026-12-03 各提过一次「点头像进不去个人信息」。
+          * 浮层里的「个人档案」就是个人信息页本身，「账号安全」「退出登录」顶栏菜单都有，
+          * 留着只会把入口藏起来 —— 所以去掉浮层，这一块直通个人信息页。
+          */}
+        <Link
+          to={`${ROUTES.PROFILE}?avatar=1`}
           className="bm-drop-avatar"
+          aria-label="个人信息与更换头像"
+          title={expanded ? '个人信息 · 更换头像' : '个人信息'}
           onClick={() => {
-            // 2026-12-01 花蝉：点头像进不去个人信息。
-            // 原来非展开态点一下只把侧栏拉出来、浮层不弹，第二次点才出用户信息 ——
-            // 大多数人点一次没反应就以为坏了。现在一次点击同时展开侧栏 + 弹出浮层。
-            if (!open) {
-              setMode('open')
-              setProfileOpen(true)
-              return
-            }
-            setProfileOpen((value) => !value)
+            setProfileOpen(false)
+            // 简略态一点就跳走会显得突然，先把侧栏展开成详细态再跳。
+            setMode('open')
           }}
-          aria-label="用户信息"
-          aria-expanded={expanded}
         >
           <span className="bm-drop-avatar-face">
             {user?.username ? (
@@ -400,21 +391,7 @@ export function WaterDropSidebar() {
           </span>
           <span className="bm-drop-name">{user?.username ?? '用户'}</span>
           <ChevronRight className="bm-drop-chevron" strokeWidth={1.8} aria-hidden />
-        </button>
-
-        {/* 用户信息浮层：展开态点头像才出现 */}
-        <div className="bm-drop-profile">
-          <p className="bm-drop-profile-name">{user?.username ?? '未登录'}</p>
-          <p className="bm-drop-profile-role">{roleLabel}</p>
-          <div className="bm-drop-profile-links">
-            <Link to={ROUTES.PROFILE} className="bm-drop-profile-link">个人档案</Link>
-            <Link to={ROUTES.SECURITY} className="bm-drop-profile-link">账号安全</Link>
-          </div>
-          <button type="button" className="bm-drop-profile-signout" onClick={signOut}>
-            <LogOut className="bm-drop-icon" strokeWidth={1.6} aria-hidden />
-            退出登录
-          </button>
-        </div>
+        </Link>
 
         {/* 弹性热区：展开态时它是菜单上方的留白，点它送回。
             收起态 flex:1 撑开，让菜单贴底、头像贴顶。 */}

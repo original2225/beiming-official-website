@@ -299,18 +299,34 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                       className="bm-account-panel absolute right-0 top-full mt-2 w-[19rem] rounded-xl z-50 overflow-hidden
                         panel-ink shadow-2xl border border-ink/15"
                     >
+                      {/* 头像和名字都是入口：头像进去顺手拉开换头像，名字只进个人信息页。
+                          原来这块只是静态展示，用户点它没反应，只能绕去菜单里找「修改个人信息」。 */}
                       <div className="flex items-center gap-3 px-4 py-3.5 border-b border-ink/10">
-                        {avatarUrl ? (
-                          <img src={avatarUrl} alt="" className="h-10 w-10 rounded-full border border-ink/10 object-cover" />
-                        ) : (
-                          <span className="h-10 w-10 rounded-full bg-ink-700 text-text-primary text-sm flex items-center justify-center">
-                            {(user?.username ?? '?').slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-sm text-text-primary truncate">{displayName || user?.username}</p>
+                        <Link
+                          to={`${ROUTES.PROFILE}?avatar=1`}
+                          onClick={() => setMenuOpen(false)}
+                          aria-label="个人信息与更换头像"
+                          title="个人信息 · 更换头像"
+                          className="shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-ochre"
+                        >
+                          {avatarUrl ? (
+                            <img src={avatarUrl} alt="我的头像" className="h-10 w-10 rounded-full border border-ink/10 object-cover" />
+                          ) : (
+                            <span className="h-10 w-10 rounded-full bg-ink-700 text-text-primary text-sm flex items-center justify-center">
+                              {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                        </Link>
+                        <Link
+                          to={ROUTES.PROFILE}
+                          onClick={() => setMenuOpen(false)}
+                          className="min-w-0 flex-1 group"
+                        >
+                          <p className="text-sm text-text-primary truncate group-hover:text-ochre transition-colors">
+                            {displayName || user?.username}
+                          </p>
                           <p className="text-[11px] text-text-muted truncate">@{user?.username}</p>
-                        </div>
+                        </Link>
                       </div>
 
                       <dl className="px-4 py-3 space-y-2 text-[11px] leading-5">
