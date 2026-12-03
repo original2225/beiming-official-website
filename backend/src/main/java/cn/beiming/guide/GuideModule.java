@@ -1425,10 +1425,61 @@ class GuideStore {
         return mapOf("guideId", guide.guideId, "type", guide.type, "slug", guide.slug, "title", guide.title, "summary", guide.summary, "category", publicCategory(categories.get(guide.categoryId)), "tags", guide.tags, "audience", guide.audience, "visibility", guide.visibility, "pinned", guide.pinned, "verifiedAt", guide.verifiedAt, "expiresAt", guide.expiresAt, "currentVersion", guide.currentVersion, "ruleVersion", guide.ruleVersion, "maintainerSnapshot", guide.maintainer, "publishedAt", guide.publishedAt, "updatedAt", guide.updatedAt, "degraded", degraded, "degradeReasons", degraded ? List.of(resourceDown ? "RESOURCE_REFERENCE_UNAVAILABLE" : "SERVER_STATUS_REFERENCE_UNAVAILABLE") : List.of());
     }
 
+    /**
+     * 从正文的 `##` / `###` 标题生成章节列表。
+     *
+     * 代码块（``` 围栏）里的 `#` 是注释，不算标题 —— 围栏状态先跟一遍再扫。
+     * anchor 直接用标题原文、不做 slug 化：中文标题 slug 化后容易互相撞车，
+     * 而前端 Prose 给标题加的 id 就是同一份文本，两边同值才对得上。
+     */
+    private List<Map<String, Object>> deriveToc(String body) {
+        if (body == null || body.isBlank()) {
+            return List.of();
+        }
+        java.util.regex.Pattern heading = java.util.regex.Pattern.compile("^(#{2,3})\\s+(.+)$");
+        List<Map<String, Object>> items = new ArrayList<>();
+        boolean inFence = false;
+        int order = 0;
+        for (String rawLine : body.split("\\R", -1)) {
+            String line = rawLine.trim();
+            if (line.startsWith("```")) {
+                inFence = !inFence;
+                continue;
+            }
+            if (inFence) {
+                continue;
+            }
+            java.util.regex.Matcher m = heading.matcher(line);
+            if (!m.matches()) {
+                continue;
+            }
+            String title = m.group(2)
+                    .replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
+                    .replaceAll("[*_`]", "")
+                    .replaceAll("<[^>]+>", "")
+                    .trim();
+            if (title.isEmpty()) {
+                continue;
+            }
+            order++;
+            items.add(mapOf(
+                    "nodeId", "toc-auto-" + order,
+                    "title", title,
+                    "anchor", title,
+                    "level", m.group(1).length(),
+                    "sortOrder", order));
+        }
+        return items;
+    }
+
     private Map<String, Object> publicDetail(GuideArticle guide, HttpServletRequest request) {
         Map<String, Object> detail = publicSummary(guide, request);
         detail.put("body", sanitize(guide.body));
-        detail.put("toc", guide.toc);
+        // 37 篇从文档站导入的指南没有 toc，详情页「本篇章节」因此一直空着。
+        // 与其改导入脚本再重跑（数据是 IN_MEMORY，重启后又得重来），
+        // 不如输出时按正文现算：body 是唯一真相，标题改了 toc 自然跟着变。
+        // 已有 toc 的文章（种子/后台手填）保持原样，不覆盖。
+        detail.put("toc", guide.toc.isEmpty() ? deriveToc(guide.body) : guide.toc);
         detail.put("commandEntries", guide.commandEntries);
         detail.put("references", List.of(mapOf("referenceId", "ref-" + guide.guideId, "type", "EXTERNAL_URL", "sourceModule", "guide", "sourceId", guide.guideId, "title", guide.title, "summary", guide.summary, "targetRoute", "/guides/" + guide.slug, "externalUrl", null, "snapshotAt", now(), "degraded", bool(detail.get("degraded")))));
         detail.put("externalChannelRefs", guide.externalChannelIds.stream().map(channels::get).filter(Objects::nonNull).map(this::publicChannel).toList());

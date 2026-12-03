@@ -278,11 +278,19 @@ function renderBlock(block: Block, index: number): ReactNode {
   switch (block.kind) {
     case 'heading':
       return block.level === 2 ? (
-        <h2 key={index} className={cn('mb-[0.6em] font-display text-xl tracking-wide text-text-primary', top ?? 'mt-[2em]')}>
+        <h2
+          key={index}
+          id={anchorOf(block.text)}
+          className={cn('mb-[0.6em] font-display text-xl tracking-wide text-text-primary', top ?? 'mt-[2em]')}
+        >
           {renderInline(block.text, `h2-${index}`)}
         </h2>
       ) : (
-        <h3 key={index} className={cn('mb-[0.4em] font-display text-base tracking-wide text-text-primary', top ?? 'mt-[1.6em]')}>
+        <h3
+          key={index}
+          id={anchorOf(block.text)}
+          className={cn('mb-[0.4em] font-display text-base tracking-wide text-text-primary', top ?? 'mt-[1.6em]')}
+        >
           {renderInline(block.text, `h3-${index}`)}
         </h3>
       )
@@ -405,6 +413,19 @@ function renderBlock(block: Block, index: number): ReactNode {
     case 'rule':
       return <hr key={index} className="my-[2em] border-rim" />
   }
+}
+
+/**
+ * 标题锚点：与后端 `GuideModule.deriveToc` 用同一套清洗规则
+ * （去掉链接语法只留文字、去掉 `* _ \``、去掉 HTML 标签）。
+ * 两边必须是同一份字符串，章节列表的 `#` 跳转才对得上。
+ */
+export function anchorOf(text: string): string {
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .replace(/<[^>]+>/g, '')
+    .trim()
 }
 
 export function Prose({ text, children, className }: ProseProps) {

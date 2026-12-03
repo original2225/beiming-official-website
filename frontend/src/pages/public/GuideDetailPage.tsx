@@ -301,14 +301,20 @@ export function GuideDetailPage() {
               <div className="sticky top-24 border-l border-rim pl-4">
                 <p className="text-[11px] text-text-muted mb-2">本篇章节</p>
                 <ul className="space-y-1.5">
-                  {data.toc.map((item, index) => (
-                    <li
-                      key={`${item.title}-${index}`}
-                      className={`text-xs text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
-                    >
-                      {item.title}
-                    </li>
-                  ))}
+                  {data.toc.map((item, index) => {
+                    // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
+                    const anchor = item.anchor || item.title
+                    return (
+                      <li
+                        key={`${item.title}-${index}`}
+                        className={`text-xs text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
+                      >
+                        <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
+                          {item.title}
+                        </a>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             </aside>

@@ -585,6 +585,31 @@ class GuideApiContractTest {
         return json;
     }
 
+    /**
+     * 导入的 37 篇指南没有 toc，详情页「本篇章节」一直空着。
+     * 后端现在按正文现算，这条锁住三件事：只认 2~3 级标题、代码块里的井号不算、anchor 就是标题原文。
+     */
+    @Test
+    void derivesTocFromBodyWhenTocMissing() throws Exception {
+        Map<String, Object> create = with(validGuide("toc-auto", "toc-auto"), "toc", java.util.List.of());
+        create.put("body", "# 总标题\n\n导语\n\n## 第一节\n\n内容\n\n### 小节\n\n内容\n\n```\n## 代码块里的井号不是标题\n```\n\n## 第二节\n\n内容");
+        JsonNode created = performJson(post("/api/v1/guides/admin/articles")
+                .header("Authorization", bearer("admin-token")), create, 201);
+        String guideId = created.path("data").path("guideId").asText();
+
+        JsonNode detail = performJson(get("/api/v1/guides/admin/articles/" + guideId)
+                .header("Authorization", bearer("admin-token")), 200);
+        JsonNode toc = detail.path("data").path("toc");
+
+        assertThat(toc.size()).isEqualTo(3);
+        assertThat(toc.get(0).path("title").asText()).isEqualTo("第一节");
+        assertThat(toc.get(0).path("anchor").asText()).isEqualTo("第一节");
+        assertThat(toc.get(0).path("level").asInt()).isEqualTo(2);
+        assertThat(toc.get(1).path("title").asText()).isEqualTo("小节");
+        assertThat(toc.get(1).path("level").asInt()).isEqualTo(3);
+        assertThat(toc.get(2).path("title").asText()).isEqualTo("第二节");
+    }
+
     private Map<String, Object> validGuide(String slug, String key) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", "JOIN_GUIDE");
