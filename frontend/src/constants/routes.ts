@@ -10,6 +10,7 @@ export const ROUTES = {
   REGISTER: '/register',
 
   // 公开内容
+  SEARCH: '/search',
   ANNOUNCEMENTS: '/announcements',
   ANNOUNCEMENT_DETAIL: '/announcements/:id',
   GUIDES: '/guides',

@@ -15,6 +15,7 @@ import { NavMajorContext } from './NavMajorContext'
 
 // 公开页
 import { HomePage } from '../pages/public/HomePage'
+import { SearchPage } from '../pages/public/SearchPage'
 import { AnnouncementListPage } from '../pages/public/AnnouncementListPage'
 import { AnnouncementDetailPage } from '../pages/public/AnnouncementDetailPage'
 import { GuideListPage } from '../pages/public/GuideListPage'
@@ -156,6 +157,7 @@ export function AppRouter() {
       <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
       {/* 公开页 */}
+      {shell(ROUTES.SEARCH, <SearchPage />, direction)}
       {shell(ROUTES.ANNOUNCEMENTS, <AnnouncementListPage />, direction)}
       {shell(ROUTES.ANNOUNCEMENT_DETAIL, <AnnouncementDetailPage />, direction)}
       {shell(ROUTES.GUIDES, <GuideListPage />, direction)}

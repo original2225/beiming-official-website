@@ -59,10 +59,11 @@ export const getInvitationUsageRecords = (invitationId: string, params?: Record<
 export const getAdminContent = (params?: Record<string, string | number | boolean | undefined>) => get<AdminContentPage>('/api/v1/content/admin/items', { params })
 export const createContent = (body: unknown) => post<unknown>('/api/v1/content/admin/items', body)
 export const updateContent = (contentId: string, body: unknown) => patch<unknown>(`/api/v1/content/admin/items/${contentId}`, body)
-export const publishContent = (contentId: string) => patch<unknown>(`/api/v1/content/admin/items/${contentId}/publish`)
-export const offlineContent = (contentId: string) => patch<unknown>(`/api/v1/content/admin/items/${contentId}/offline`)
-export const archiveContent = (contentId: string) => patch<unknown>(`/api/v1/content/admin/items/${contentId}/archive`)
-export const deleteContent = (contentId: string) => patch<unknown>(`/api/v1/content/admin/items/${contentId}/delete`)
+// 2026-12-03 删除 publishContent / offlineContent / archiveContent / deleteContent：
+// 它们发的是**不带 body** 的 PATCH，而后端每条状态流转都先 requireReason(body)，
+// 点下去只会 400/40001 —— 属于「看着成功、实际报错」的函数，比没有更糟。
+// 内容后台的真实调用在 api/modules/adminContent.ts，那里按后端契约逐个写了
+// reason / reviewOpinion，别再照这四个的签名补回去。
 
 // ── community 后台 ──
 export const getAdminBoards = () => get<unknown>('/api/v1/community/admin/boards')

@@ -29,6 +29,7 @@ const TITLES: Array<[string, string]> = [
   ['/me/security', '账号安全'],
   ['/me/profile', '个人档案'],
   ['/community', '社区'],
+  ['/search', '搜索'],
   ['/announcements', '公告'],
   ['/guides', '指南'],
   ['/resources', '资源下载'],

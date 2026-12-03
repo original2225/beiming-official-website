@@ -1378,3 +1378,20 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - `--font-calligraphy` 原兜底是 `cursive`，中文下会落到系统某个英文手写体，已改 `serif`。
 - `public/` 里**没有**任何自托管字体（`public/fonts` 不存在），站点完全依赖 Google Fonts。
   想彻底去外链就得自托管子集（约 4 MB），属于后续独立一轮的事，别顺手做一半。
+
+## 2026-12-03｜R13 图标、坏函数与一次真内容闭环
+
+- **favicon 一直是 Vite 官方图标**（9.5 KB、`#863bff` 闪电 path）。已换墨底金边「冥」，
+  并用 `apple-touch-icon.png`（180×180）补移动端主屏图标 —— 主屏不认 SVG。
+  **经验**：`public/` 里的文件最容易几十年没人看，改版时最容易漏。
+- `admin.ts` 的 `publishContent/offlineContent/archiveContent/deleteContent` 已删：
+  发不带 body 的 PATCH，后端 `requireReason(body)` 必回 400/40001。
+- **内容端到端闭环已验证**（用后台接口 + 公开接口，不是页面点）：
+  `POST /content/admin/items` 201 → `submit-review` PENDING_REVIEW → `approve` APPROVED
+  → `publish`（status 仍是 APPROVED，只补 publishedAt）→ `GET /content/items` 能看到。
+  详情页把正文里的 `##` 解析成 h2、`-` 列表成 li。
+- **搜索能力实测**：`GET /content/items?keyword=` 命中标题**也命中正文**
+  （搜「白名单」能找出正文里提到白名单的公告）；`GET /community/posts?keyword=` 返回
+  `{items,page,pageSize,total}`。两个接口都不需要登录 —— 做搜索页时不必改后端。
+- 库里现在有一条真实公告「关于本站与服务区现状的说明」（contentId `content_ecaa0710...`），
+  是验收产物，也是站点第一条公告，**别当测试数据删掉**。

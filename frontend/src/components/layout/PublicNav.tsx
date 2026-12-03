@@ -226,6 +226,33 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
             })}
             </div>
 
+            {/* 站内搜索入口（2026-12-03）：六个直达项不动，搜索单独一枚图标。
+                放在 `hidden lg:flex` 链接容器**外面**，窄屏（抽屉模式）与桌面都能看到；
+                不用 Link 是因为它只是把用户送去 /search，不需要作为导航目录的一项参与高亮。 */}
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.SEARCH)}
+              aria-label="搜索"
+              title="搜索"
+              className="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
+                text-text-secondary hover:bg-ink/10 hover:text-text-primary transition-colors
+                focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="M15.5 15.5 20.5 20.5" />
+              </svg>
+            </button>
+
             {/* 账户区。原来这里还有个橙色「进入服务器」按钮，2026-12-02 花蝉说没必要——
                 服务器状态已经在导航里，CTA 重复；未登录时它还会把人引到需要登录的页面。 */}
             <div className="bm-nav-divider ml-5 pl-5 max-lg:ml-2 max-lg:pl-2 border-l border-ink/10 flex items-center gap-3">
