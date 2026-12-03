@@ -43,6 +43,8 @@ export const ROUTES = {
   TOPIC: '/community/topics/:tag',
   POST: '/community/posts/:postId',
   NEW_POST: '/community/new',
+  /** 社区管理台：审核帖子、处理举报、复查评论。HELPER 及以上。 */
+  COMMUNITY_MODERATION: '/community/moderation',
 
   // 后台
   ADMIN: '/admin',

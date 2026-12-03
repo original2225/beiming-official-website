@@ -10,7 +10,7 @@
 
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Hash, LayoutGrid, Plus } from 'lucide-react'
+import { Hash, LayoutGrid, Plus, Shield } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -20,6 +20,7 @@ import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
 import { getBoards } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
+import { usePermissions } from '../../hooks/usePermissions'
 import { toBoard, type CommunityBoard } from './communityAdapters'
 
 async function loadBoards(): Promise<CommunityBoard[]> {
@@ -40,6 +41,9 @@ export function BoardListPage() {
 
   const boards = data ?? []
   const totalPosts = boards.reduce((sum, board) => sum + board.postCount, 0)
+  // 管理台只对 HELPER+ 显示，普通成员看不到这个入口
+  const { hasRole } = usePermissions()
+  const canModerate = hasRole('HELPER')
 
   return (
     <PageLayout variant="public">
@@ -49,6 +53,15 @@ export function BoardListPage() {
         subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
         action={
           <div className="flex items-center gap-2 self-start">
+            {canModerate && (
+              <Link
+                to={ROUTES.COMMUNITY_MODERATION}
+                className="btn-ink-ghost text-xs inline-flex items-center gap-2"
+              >
+                <Shield size={14} />
+                管理台
+              </Link>
+            )}
             <Link
               to={ROUTES.TOPICS}
               className="btn-ink-ghost text-xs inline-flex items-center gap-2"

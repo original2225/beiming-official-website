@@ -50,6 +50,7 @@ import { TopicPostsPage } from '../pages/community/TopicPostsPage'
 import { PostListPage } from '../pages/community/PostListPage'
 import { PostDetailPage } from '../pages/community/PostDetailPage'
 import { NewPostPage } from '../pages/community/NewPostPage'
+import { CommunityModerationPage } from '../pages/community/CommunityModerationPage'
 
 // 后台
 import { AdminOverviewPage } from '../pages/admin/AdminOverviewPage'
@@ -197,6 +198,8 @@ export function AppRouter() {
       {shell(ROUTES.TOPIC, ctx(<TopicPostsPage />), direction)}
       {shell(ROUTES.POST, ctx(<PostDetailPage />), direction)}
       {shell(ROUTES.NEW_POST, ctx(<ProtectedRoute><NewPostPage /></ProtectedRoute>), direction)}
+      {/* 管理台：静态路径，别被 /community/boards/:boardId 抢走 */}
+      {shell(ROUTES.COMMUNITY_MODERATION, ctx(<ProtectedRoute requiredRole="HELPER"><CommunityModerationPage /></ProtectedRoute>), direction)}
 
       {/* 用户中心 */}
       {shellAccount(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}
