@@ -1775,3 +1775,24 @@
 .paper-light .bm-drop-profile-signout {
   color: var(--color-cinnabar);
 }
+
+/* 跳过导航链接：平时移出视口，聚焦时才出现在左上角。
+   必须是页面里第一个可聚焦元素才有意义，否则键盘用户还得先走一遍顶栏。 */
+.skip-link {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  transform: translateY(-130%);
+  padding: 0.5rem 1rem;
+  border-radius: 0 0 6px 0;
+  background: var(--color-ochre);
+  color: #12161A;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  transition: transform 150ms ease;
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+

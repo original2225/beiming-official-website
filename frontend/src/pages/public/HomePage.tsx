@@ -408,6 +408,9 @@ export function HomePage() {
 
   return (
     <div className="bg-surface-dark">
+      {/* 首页不走 AppShell（它自己就是整页视差），所以跳过链接要在这里单独挂一份。
+          键盘用户进来第一下 Tab 就能跳过顶栏那 5 个锚点。 */}
+      <a href="#main-content" className="skip-link">跳到主内容</a>
       {/*
         顶栏分两种（花蝉 2026-11-29：登录后只有点名字才能离开首页，太绕）：
         - 未登录：保留这一版精简锚点。未登录本来就只能待在这一屏（2026-11-28 定的），
@@ -443,12 +446,16 @@ export function HomePage() {
         onClose={() => setAuthOpen(false)}
         onSwitchToPage={setAuthPage}
       />
-      <HeroSection />
-      <StatusBlock />
-      <AnnounceBlock />
-      <GuidesResourcesBlock />
-      <MembersBlock />
-      <ActivityChangelogBlock />
+      {/* 之前整页没有 main landmark，读屏器只能从头念到尾，也没法「跳到主内容」。
+          tabIndex={-1} 是被 href="#main-content" 聚焦所必需：没有它浏览器只滚动、焦点不动。 */}
+      <main id="main-content" tabIndex={-1}>
+        <HeroSection />
+        <StatusBlock />
+        <AnnounceBlock />
+        <GuidesResourcesBlock />
+        <MembersBlock />
+        <ActivityChangelogBlock />
+      </main>
       <FooterBlock />
     </div>
   )

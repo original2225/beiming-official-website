@@ -100,6 +100,9 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
   if (staff) {
     return (
       <div className="min-h-screen bg-surface-dark flex flex-col">
+      {/* 键盘用户第一个 Tab 就能跳过顶栏与侧栏。href 指向 main 的 id，
+          main 必须同时有 tabIndex={-1} —— 否则浏览器只滚过去、焦点还留在原地。 */}
+      <a href="#main-content" className="skip-link">跳到主内容</a>
         <PublicNav />
         <div className="flex flex-1 min-h-0">
           <AdminSidebar open={navOpen} onClose={() => setNavOpen(false)} />
@@ -113,7 +116,7 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
             />
           )}
           {/* min-w-0：flex 子项默认 min-width:auto，宽表格会把整列顶宽，加它才真的能内滚 */}
-          <main className="flex-1 min-w-0 p-4 overflow-auto">
+          <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 p-4 overflow-auto">
             <button
               type="button"
               onClick={() => setNavOpen(true)}
@@ -134,6 +137,9 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
     /* relative + isolate：给 InkWashBg 的 z-0 建立层叠上下文，
        否则它会跑到父容器背景之后（见 InkWashBg 顶部的层级说明）。 */
     <div className={cn('min-h-screen bg-surface-dark flex flex-col relative isolate', paper && 'paper-light')}>
+      {/* 键盘用户第一个 Tab 就能跳过顶栏与侧栏。href 指向 main 的 id，
+          main 必须同时有 tabIndex={-1} —— 否则浏览器只滚过去、焦点还留在原地。 */}
+      <a href="#main-content" className="skip-link">跳到主内容</a>
       {/* 墨迹晕染：社区原本就有，现在登录后的整片公开区都铺上，浅色纸才有层次 */}
       {paper && <InkWashBg />}
       {/* sticky：登录后滚动时顶栏留在顶上，与未登录首页一致（2026-12-02 花蝉要求） */}
@@ -142,7 +148,7 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       {showWaterDrop && <WaterDropSidebar key={pathname} />}
       {/* 侧栏在右侧且是覆盖式；正文右侧留出收起态宽度（64 + 16 偏移 + 8 余量），
           避免最右侧内容被压住。左侧不留 —— 侧栏已经不在左边了。 */}
-      <main className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pr-24')}>
+      <main id="main-content" tabIndex={-1} className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pr-24')}>
         {children}
       </main>
       {/* 页脚承接顶栏不再承载的二级入口（公告/更新日志/活动/日历/素材库），2026-12-02 */}
