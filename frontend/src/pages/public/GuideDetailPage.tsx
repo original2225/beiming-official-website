@@ -7,6 +7,7 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
 import { getGuideDetail } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
@@ -43,7 +44,9 @@ export function GuideDetailPage() {
         <article>
           <InkStroke className="mb-4" />
           <p className="text-xs text-text-muted mb-4">更新于 <TimeDisplay iso={data.updatedAt} /></p>
-          <div className="text-text-secondary text-sm leading-relaxed">{data.body ?? data.content ?? '暂无内容'}</div>
+          <div className="text-text-secondary text-sm leading-relaxed">
+            {data.body || data.content ? <Prose text={data.body || data.content} /> : '暂无内容'}
+          </div>
         </article>
       )}
     </PageLayout>

@@ -6,6 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -41,9 +45,17 @@ import java.util.concurrent.ConcurrentHashMap;
 @Configuration
 class GuideModule {
     @Bean
-    GuideStore guideStore() {
+    GuideStore guideStore(ObjectProvider<JdbcTemplate> jdbcTemplateProvider, ObjectMapper objectMapper) {
         GuideStore store = new GuideStore();
-        store.seed();
+        JdbcTemplate jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+        store.persistence = jdbcTemplate == null
+                ? new NoopGuidePersistence()
+                : new GuidePostgresPersistence(jdbcTemplate, objectMapper);
+        // 先读库；库里没有（首次启动 / 没有持久化后端）才落 seed 数据。
+        if (!store.hydrate()) {
+            store.seed();
+            store.persist();
+        }
         return store;
     }
 
@@ -406,6 +418,185 @@ class GuideStore {
     private final List<Map<String, Object>> audits = new ArrayList<>();
     private final Map<String, Map<String, Object>> idem = new ConcurrentHashMap<>();
     private int idSeq = 1000;
+
+    GuidePersistence persistence = new NoopGuidePersistence();
+
+    /**
+     * 把库里读到的整包快照覆盖进内存。
+     *
+     * <p>覆盖式还原、不做合并：合并会让已下线、已归档的条目「复活」，
+     * 也会让删掉的分类重新冒出来。
+     *
+     * @return false 表示库里还没有数据（首次启动或没有持久化后端），调用方应落 seed
+     */
+    boolean hydrate() {
+        Map<String, Object> payload = persistence.loadAll();
+        if (payload == null) {
+            return false;
+        }
+        List<Map<String, Object>> loadedGuides = mapRows(payload.get("guides"));
+        if (loadedGuides.isEmpty()) {
+            return false;
+        }
+        guides.clear();
+        for (Map<String, Object> row : loadedGuides) {
+            GuideArticle article = articleFromSnapshot(row);
+            if (article != null) {
+                guides.put(article.guideId, article);
+            }
+        }
+        categories.clear();
+        for (Map<String, Object> row : mapRows(payload.get("categories"))) {
+            Object id = row.get("categoryId");
+            if (id != null) {
+                categories.put(String.valueOf(id), row);
+            }
+        }
+        channels.clear();
+        for (Map<String, Object> row : mapRows(payload.get("channels"))) {
+            Object id = row.get("channelId");
+            if (id != null) {
+                channels.put(String.valueOf(id), row);
+            }
+        }
+        versions.clear();
+        Object versionSection = payload.get("versions");
+        if (versionSection instanceof Map<?, ?> versionMap) {
+            for (Map.Entry<?, ?> entry : versionMap.entrySet()) {
+                versions.put(String.valueOf(entry.getKey()), new ArrayList<>(mapRows(entry.getValue())));
+            }
+        }
+        feedback.clear();
+        for (Map<String, Object> row : mapRows(payload.get("feedback"))) {
+            Object id = row.get("feedbackId");
+            if (id != null) {
+                feedback.put(String.valueOf(id), row);
+            }
+        }
+        audits.clear();
+        audits.addAll(mapRows(payload.get("audits")));
+        if (payload.get("idSeq") instanceof Number number) {
+            idSeq = Math.max(idSeq, number.intValue());
+        }
+        return true;
+    }
+
+    /** 把当前内存态整包写回库。调用点放在所有写操作之后。 */
+    void persist() {
+        persistence.saveAll(snapshot());
+    }
+
+    private Map<String, Object> snapshot() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        List<Map<String, Object>> articleRows = new ArrayList<>();
+        for (GuideArticle article : guides.values()) {
+            articleRows.add(articleSnapshot(article));
+        }
+        payload.put("guides", articleRows);
+        payload.put("categories", new ArrayList<>(categories.values()));
+        payload.put("channels", new ArrayList<>(channels.values()));
+        Map<String, Object> versionSection = new LinkedHashMap<>();
+        versions.forEach((guideId, rows) -> versionSection.put(guideId, new ArrayList<>(rows)));
+        payload.put("versions", versionSection);
+        payload.put("feedback", new ArrayList<>(feedback.values()));
+        payload.put("audits", new ArrayList<>(audits));
+        payload.put("idSeq", idSeq);
+        return payload;
+    }
+
+    /** 指南实体 → 可序列化快照。字段与 {@link #articleFromSnapshot} 一一对应，增删字段两处要同步。 */
+    private Map<String, Object> articleSnapshot(GuideArticle guide) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("guideId", guide.guideId);
+        row.put("slug", guide.slug);
+        row.put("type", guide.type);
+        row.put("status", guide.status);
+        row.put("visibility", guide.visibility);
+        row.put("categoryId", guide.categoryId);
+        row.put("tags", new ArrayList<>(guide.tags == null ? List.of() : guide.tags));
+        row.put("audience", new ArrayList<>(guide.audience == null ? List.of() : guide.audience));
+        row.put("ruleVersion", guide.ruleVersion);
+        row.put("current", guide.current);
+        row.put("title", guide.title);
+        row.put("summary", guide.summary);
+        row.put("body", guide.body);
+        row.put("pinned", guide.pinned);
+        row.put("toc", copyList(guide.toc));
+        row.put("commandEntries", copyList(guide.commandEntries));
+        row.put("externalChannelIds", new ArrayList<>(guide.externalChannelIds == null ? List.of() : guide.externalChannelIds));
+        row.put("maintainer", copyMap(guide.maintainer));
+        row.put("currentVersion", guide.currentVersion);
+        row.put("visibleFrom", guide.visibleFrom);
+        row.put("visibleUntil", guide.visibleUntil);
+        row.put("verifiedAt", guide.verifiedAt);
+        row.put("expiresAt", guide.expiresAt);
+        row.put("publishedAt", guide.publishedAt);
+        row.put("createdAt", guide.createdAt);
+        row.put("updatedAt", guide.updatedAt);
+        row.put("deletedAt", guide.deletedAt);
+        row.put("adminNote", guide.adminNote);
+        row.put("reviewOpinion", guide.reviewOpinion);
+        row.put("createdBy", guide.createdBy);
+        row.put("updatedBy", guide.updatedBy);
+        return row;
+    }
+
+    /** 快照 → 指南实体。不做业务校验：库里的数据是上一次自己写进去的，校验只会拦住合法历史数据。 */
+    private GuideArticle articleFromSnapshot(Map<String, Object> row) {
+        String guideId = optionalString(row, "guideId", null);
+        if (guideId == null) {
+            return null;
+        }
+        GuideArticle guide = new GuideArticle(
+                guideId,
+                optionalString(row, "slug", guideId),
+                optionalString(row, "type", "PLAY_GUIDE"),
+                optionalString(row, "status", "DRAFT"),
+                optionalString(row, "categoryId", null),
+                strings(row.get("tags")),
+                optionalString(row, "ruleVersion", null),
+                Boolean.TRUE.equals(row.get("current")),
+                optionalString(row, "title", ""),
+                optionalString(row, "body", ""));
+        guide.visibility = optionalString(row, "visibility", "PUBLIC");
+        guide.audience = strings(row.get("audience"));
+        guide.summary = optionalString(row, "summary", null);
+        guide.pinned = Boolean.TRUE.equals(row.get("pinned"));
+        guide.toc = copyList(list(row.get("toc")));
+        guide.commandEntries = copyList(list(row.get("commandEntries")));
+        guide.externalChannelIds = strings(row.get("externalChannelIds"));
+        guide.maintainer = copyMap(map(row.get("maintainer")));
+        if (row.get("currentVersion") instanceof Number number) {
+            guide.currentVersion = number.intValue();
+        }
+        guide.visibleFrom = optionalString(row, "visibleFrom", guide.visibleFrom);
+        guide.visibleUntil = optionalString(row, "visibleUntil", guide.visibleUntil);
+        guide.verifiedAt = optionalString(row, "verifiedAt", guide.verifiedAt);
+        guide.expiresAt = optionalString(row, "expiresAt", guide.expiresAt);
+        guide.publishedAt = optionalString(row, "publishedAt", null);
+        guide.createdAt = optionalString(row, "createdAt", guide.createdAt);
+        guide.updatedAt = optionalString(row, "updatedAt", guide.updatedAt);
+        guide.deletedAt = optionalString(row, "deletedAt", null);
+        guide.adminNote = optionalString(row, "adminNote", guide.adminNote);
+        guide.reviewOpinion = optionalString(row, "reviewOpinion", null);
+        guide.createdBy = optionalString(row, "createdBy", guide.createdBy);
+        guide.updatedBy = optionalString(row, "updatedBy", guide.updatedBy);
+        return guide;
+    }
+
+    private List<Map<String, Object>> mapRows(Object value) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (value instanceof List<?> listValue) {
+            for (Object element : listValue) {
+                if (element instanceof Map<?, ?> mapValue) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    mapValue.forEach((key, item) -> row.put(String.valueOf(key), item));
+                    rows.add(row);
+                }
+            }
+        }
+        return rows;
+    }
 
     void seed() {
         addCategory("cat-rules", "Rules", "rules", true, false);
@@ -1254,6 +1445,9 @@ class GuideStore {
 
     private void audit(AuthUser actor, String targetId, String action, String result, Map<String, Object> before, Map<String, Object> after, String reason) {
         audits.add(mapOf("auditId", "audit-" + (++idSeq), "requestId", GuideController.currentRequestId(), "actorUserId", actor.id(), "targetType", "GUIDE", "targetId", targetId, "action", action, "result", result, "stateFrom", before == null ? null : before.get("status"), "stateTo", after == null ? null : after.get("status"), "reason", reason, "createdAt", now()));
+        // 指南模块的 12 个写方法全部经过这里，所以落库点放这一处就够；
+        // 每个写方法单独加 persist() 早晚会漏一处，而漏掉的那处就是重启后丢数据的那篇。
+        persist();
     }
 
     private Map<String, Object> idempotent(String key, Map<String, Object> body, Map<String, Object> value) {
@@ -1651,6 +1845,84 @@ class GuideExceptionHandler {
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> unexpected(Exception ex) {
         return ResponseEntity.status(500).body(GuideController.mapOf("code", 51900, "message", "guide internal error", "data", null, "requestId", GuideController.currentRequestId()));
+    }
+}
+
+/**
+ * 指南模块持久化。
+ *
+ * <p>此前 GuideStore 只有内存 Map，容器一重启，后台改过的每一篇指南、用户提的每条修正建议、
+ * 每次改动留下的版本记录全部消失，页面上退回 seed() 里写死的英文样例 —— 线上表现是
+ * 「当天改完是好的，第二天再看全回去了」。
+ *
+ * <p>选型上不拆表：指南总量在数十篇量级，读多写少，整包写成一行 jsonb，回读时整包还原，
+ * 读写路径各只有一处，比七八张表各写一遍更容易保证正确。
+ *
+ * <p>返回值用 Map 而不是 record：快照里的校验字段是嵌套的 {@code List<Map<String,Object>>}，
+ * record 配泛型在 Jackson 反序列化时要额外处理类型擦除，直接用 Map 反而没有类型陷阱。
+ */
+interface GuidePersistence {
+    /** 读回整包快照；null 表示库里还没有数据（首次启动 / Noop 后端）。 */
+    Map<String, Object> loadAll();
+
+    void saveAll(Map<String, Object> payload);
+}
+
+class NoopGuidePersistence implements GuidePersistence {
+    @Override
+    public Map<String, Object> loadAll() {
+        return null;
+    }
+
+    @Override
+    public void saveAll(Map<String, Object> payload) {
+    }
+}
+
+class GuidePostgresPersistence implements GuidePersistence {
+    private static final String ROW_ID = "default";
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
+
+    GuidePostgresPersistence(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public Map<String, Object> loadAll() {
+        List<String> rows = jdbc.query(
+                "SELECT payload::text FROM guide_snapshot WHERE id = ?",
+                (rs, index) -> rs.getString(1),
+                ROW_ID);
+        if (rows.isEmpty() || rows.getFirst() == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> payload = objectMapper.readValue(rows.getFirst(), Map.class);
+            return payload;
+        } catch (Exception exception) {
+            // 快照坏了不能让整个服务起不来：退回内存态，日志里留下痕迹，管理员可再改一遍。
+            System.err.println("[guide] failed to read guide_snapshot, falling back to seed data: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    @Override
+    @Transactional
+    public void saveAll(Map<String, Object> payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            jdbc.update("""
+                    INSERT INTO guide_snapshot (id, payload, updated_at)
+                    VALUES (?, ?::jsonb, now())
+                    ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()
+                    """, ROW_ID, json);
+        } catch (Exception exception) {
+            // 写失败只记日志，不回滚业务：内容已经在内存里生效，下一次写会再试一次。
+            System.err.println("[guide] failed to persist guide_snapshot: " + exception.getMessage());
+        }
     }
 }
 
