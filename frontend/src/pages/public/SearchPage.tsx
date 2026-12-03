@@ -22,7 +22,7 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Seal } from '../../components/common/Seal'
 import { useRequest } from '../../hooks/useRequest'
-import { getContentItems } from '../../api/modules/public'
+import { getActivities, getChangelogReleases, getContentItems } from '../../api/modules/public'
 import { getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { formatMoment, textOf } from '../../components/content/format'
@@ -95,6 +95,33 @@ function fetchPosts(term: string) {
   }) as unknown as Promise<PageResult<unknown>>
 }
 
+/** 活动公开列表：**没有 summary**，时间字段是 startAt（不是 startTime，见知识库字段真相卡）。 */
+interface ActivityHit {
+  activityId?: string
+  slug?: string
+  title?: string
+  startAt?: string
+  endAt?: string
+}
+
+interface ChangelogHit {
+  releaseId?: string
+  slug?: string
+  versionName?: string
+  title?: string
+  summary?: string
+  releasedAt?: string
+  publishedAt?: string
+}
+
+function fetchActivities(term: string) {
+  return getActivities({ keyword: term, page: 1, pageSize: PAGE_SIZE }) as unknown as Promise<PageResult<ActivityHit>>
+}
+
+function fetchChangelog(term: string) {
+  return getChangelogReleases({ keyword: term, page: 1, pageSize: PAGE_SIZE }) as unknown as Promise<PageResult<ChangelogHit>>
+}
+
 export function SearchPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -113,15 +140,21 @@ export function SearchPage() {
 
   const content = useRequest<PageResult<ContentHit>>()
   const posts = useRequest<PageResult<unknown>>()
+  const activities = useRequest<PageResult<ActivityHit>>()
+  const changelog = useRequest<PageResult<ChangelogHit>>()
   const { run: runContent } = content
   const { run: runPosts } = posts
+  const { run: runActivities } = activities
+  const { run: runChangelog } = changelog
 
   useEffect(() => {
     // 没关键词就不发请求：既省一次往返，也避免把「空搜索」显示成「无结果」。
     if (!q) return
     runContent(() => fetchContent(q))
     runPosts(() => fetchPosts(q))
-  }, [q, runContent, runPosts])
+    runActivities(() => fetchActivities(q))
+    runChangelog(() => fetchChangelog(q))
+  }, [q, runContent, runPosts, runActivities, runChangelog])
 
   /** 回车 / 点搜索都走这里：改地址而不是改 state，刷新和分享才有意义。 */
   const submit = () => {
@@ -141,14 +174,28 @@ export function SearchPage() {
   )
   const postsTotal = posts.data?.total ?? 0
 
-  /** 两边都还没回来的首次加载；只有这时用整块加载态，避免它和分区占位叠着显示。 */
-  const initialLoading = content.loading && posts.loading
-  const finished = !content.loading && !posts.loading
-  /** 两边都确实查完了、都没报错、都没结果 —— 才叫「无结果」；一边失败不冒充空。 */
-  const noResults = finished && !content.error && !posts.error && contentTotal === 0 && postsTotal === 0
+  const activityItems = activities.data?.items ?? []
+  const activityTotal = activities.data?.total ?? 0
+  const changelogItems = changelog.data?.items ?? []
+  const changelogTotal = changelog.data?.total ?? 0
+
+  const sources = [content, posts, activities, changelog]
+  /** 全部分区都还没回来的首次加载；只有这时用整块加载态，避免它和分区占位叠着显示。 */
+  const initialLoading = sources.every((source) => source.loading)
+  const finished = sources.every((source) => !source.loading)
+  /** 所有分区都确实查完、都没报错、都为 0 —— 才叫「无结果」；任一分区失败不冒充空。 */
+  const noResults =
+    finished &&
+    sources.every((source) => !source.error) &&
+    contentTotal === 0 &&
+    postsTotal === 0 &&
+    activityTotal === 0 &&
+    changelogTotal === 0
 
   const retryContent = () => runContent(() => fetchContent(q))
   const retryPosts = () => runPosts(() => fetchPosts(q))
+  const retryActivities = () => runActivities(() => fetchActivities(q))
+  const retryChangelog = () => runChangelog(() => fetchChangelog(q))
 
   return (
     <PageLayout variant="public">
@@ -160,7 +207,7 @@ export function SearchPage() {
             全站搜索
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-secondary">
-            检索站内公开内容与社区帖子，标题、摘要命中即会列出。指南、资源、更新日志与活动可从下方栏目进入。
+            检索站内内容、社区帖子、活动与更新日志，标题或正文命中即会列出。资源与素材库体量大，请从对应栏目浏览。
           </p>
           <InkStroke className="mt-5" />
         </header>
@@ -351,6 +398,124 @@ export function SearchPage() {
                             {typeLabel && <span className="shrink-0 text-xs text-ochre">{typeLabel}</span>}
                             <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
                               {post.title}
+                            </h3>
+                          </div>
+                          {summary && (
+                            <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{clip(summary)}</p>
+                          )}
+                          {stamp && <p className="mt-2 text-xs text-text-muted">{stamp}</p>}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </section>
+
+            {/* ── 活动 ── */}
+            <section aria-labelledby="search-activity-heading">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
+                <h2 id="search-activity-heading" className="font-display text-base text-text-primary">
+                  活动
+                </h2>
+                <div className="flex items-center gap-3 text-xs">
+                  {!activities.loading && !activities.error && (
+                    <span className={activityTotal > 0 ? 'text-jade' : 'text-text-muted'}>
+                      共 {activityTotal} 条
+                    </span>
+                  )}
+                  {!activities.loading && !activities.error && activityTotal > activityItems.length && (
+                    <Link to={ROUTES.ACTIVITIES} className="text-ochre hover:text-indigo transition-colors">
+                      查看更多
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {activities.loading && <p className="text-sm text-text-muted">正在检索活动……</p>}
+
+              {!activities.loading && activities.error && (
+                <ErrorState message="活动检索失败" onRetry={retryActivities} />
+              )}
+
+              {!activities.loading && !activities.error && activityItems.length === 0 && (
+                <p className="text-sm text-text-muted">没有匹配的活动。</p>
+              )}
+
+              {!activities.loading && !activities.error && activityItems.length > 0 && (
+                <ol className="space-y-3">
+                  {activityItems.map((item) => {
+                    const key = textOf(item.activityId) || textOf(item.slug)
+                    if (!key) return null
+                    const start = formatMoment(item.startAt)
+                    return (
+                      <li key={key}>
+                        <Link
+                          to={ROUTES.ACTIVITY_DETAIL.replace(':id', textOf(item.slug) || key)}
+                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
+                            focus-visible:ring-1 focus-visible:ring-ochre/60"
+                        >
+                          <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
+                            {textOf(item.title) || '未命名活动'}
+                          </h3>
+                          {start && <p className="mt-2 text-xs text-text-muted">开始于 {start}</p>}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </section>
+
+            {/* ── 更新日志 ── */}
+            <section aria-labelledby="search-changelog-heading">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
+                <h2 id="search-changelog-heading" className="font-display text-base text-text-primary">
+                  更新日志
+                </h2>
+                <div className="flex items-center gap-3 text-xs">
+                  {!changelog.loading && !changelog.error && (
+                    <span className={changelogTotal > 0 ? 'text-jade' : 'text-text-muted'}>
+                      共 {changelogTotal} 条
+                    </span>
+                  )}
+                  {!changelog.loading && !changelog.error && changelogTotal > changelogItems.length && (
+                    <Link to={ROUTES.CHANGELOG} className="text-ochre hover:text-indigo transition-colors">
+                      查看更多
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {changelog.loading && <p className="text-sm text-text-muted">正在检索更新日志……</p>}
+
+              {!changelog.loading && changelog.error && (
+                <ErrorState message="更新日志检索失败" onRetry={retryChangelog} />
+              )}
+
+              {!changelog.loading && !changelog.error && changelogItems.length === 0 && (
+                <p className="text-sm text-text-muted">没有匹配的更新日志。</p>
+              )}
+
+              {!changelog.loading && !changelog.error && changelogItems.length > 0 && (
+                <ol className="space-y-3">
+                  {changelogItems.map((item) => {
+                    const key = textOf(item.releaseId) || textOf(item.slug)
+                    if (!key) return null
+                    const version = textOf(item.versionName)
+                    const summary = textOf(item.summary)
+                    const stamp = formatMoment(item.releasedAt || item.publishedAt)
+                    return (
+                      <li key={key}>
+                        <Link
+                          to={ROUTES.CHANGELOG_DETAIL.replace(':id', textOf(item.slug) || key)}
+                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
+                            focus-visible:ring-1 focus-visible:ring-ochre/60"
+                        >
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            {version && <span className="shrink-0 text-xs text-ochre">{version}</span>}
+                            <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
+                              {textOf(item.title) || '无标题'}
                             </h3>
                           </div>
                           {summary && (
