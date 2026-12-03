@@ -1543,4 +1543,4 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 4. **`GET /events` 的 sort 只校验不生效**（`publicEvents` 里 validateSort 之后固定按 createdAt 排序），所以活动列表不做排序切换。
 5. **重启后端会丢 37 篇指南**：PG 里只有 `guide_snapshot`，没有 `guide_articles`；重启后必须重跑导入（每篇 4 次调用）。
 6. **测试污染**：`useAuthStore` 是模块级单例，测试里 `setState` 改角色后不还原，会让同 worker 后续文件偶发失败（12-04 全量跑出现过一次）。用 `afterEach` 还原。
-7. **vitest 全量基线**：49 文件 / 238 用例；后端 765 用例。
+7. **全量基线（2026-12-04 05:0x 实测）**：前端 `npx vitest run` 49 文件 / 238 用例全绿；后端 `mvn test` **766 用例 0 失败 BUILD SUCCESS**；`npm run build` 通过（tokens 守卫 5 个 ink 变体都在产物里）；18080 已重建前端容器并逐页点验。
