@@ -1541,6 +1541,27 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 2. **两个写动作权限不同档**：`PUT /auth/admin/users/{id}/roles` 是 requireOwner；`PATCH /auth/admin/users/{id}` 是 requireAdmin。两者都要 `reason`。
 3. **`/community/topics` 没有分页参数**，后端 `limit(50)` 写死；想要话题榜分页必须先改后端。
 4. **`GET /events` 的 sort 只校验不生效**（`publicEvents` 里 validateSort 之后固定按 createdAt 排序），所以活动列表不做排序切换。
-5. **重启后端会丢 37 篇指南**：PG 里只有 `guide_snapshot`，没有 `guide_articles`；重启后必须重跑导入（每篇 4 次调用）。
+5. ~~**重启后端会丢 37 篇指南**~~ **（12-04 05:3x 实测证伪）**：guide 一直是 `guide_snapshot` **整包快照落库**，启动 `hydrate()` 回读，重启后日志 `[guide] hydrated 58 guides / 10 categories`，数据没丢。当时看到 `guide_articles` 不存在，是「guide 不分表」的设计，不等于没落库。重建前仍做了 `pg_dump -t guide_snapshot` 备份（`cache/backup/`）。
 6. **测试污染**：`useAuthStore` 是模块级单例，测试里 `setState` 改角色后不还原，会让同 worker 后续文件偶发失败（12-04 全量跑出现过一次）。用 `afterEach` 还原。
 7. **全量基线（2026-12-04 05:0x 实测）**：前端 `npx vitest run` 49 文件 / 238 用例全绿；后端 `mvn test` **766 用例 0 失败 BUILD SUCCESS**；`npm run build` 通过（tokens 守卫 5 个 ink 变体都在产物里）；18080 已重建前端容器并逐页点验。
+
+## 2026-12-04 05:2x–05:4x：指南章节目录生效 + 素材库持久化
+
+| 提交 | 内容 |
+|---|---|
+| `b11cff2` | 素材库补整包快照持久化：`V32 material_snapshot` + 写请求收口 Filter + ops 自报如实 |
+
+**1. 指南章节目录已生效**（`dded429` 的代码 + 05:25 后端重建）：详情接口返回 `toc` 2 条（`有关Q群` level 2、`有关服务器` level 3，`anchor` 是标题原文）；18080 详情页「本篇章节」aside 出现，点锚点 `location.hash` 变 `#有关服务器`、目标元素命中。点击后 `scrollY` 读到 0 是**假信号**——标签页 `visibilityState=hidden` 时滚动不生效。
+
+**2. 素材库持久化（本轮新做）**：`MaterialStore` 原是 6 个 `ConcurrentHashMap`，重启即回 seed。照 guide 的成熟模式补：
+
+- `V32__create_material_snapshot.sql`：`id text pk / payload jsonb / updated_at`，单行 `'default'` 整包。
+- `materialStore(ObjectProvider<JdbcTemplate>, ObjectMapper)`：有 JdbcTemplate 就接 `MaterialPostgresPersistence`，`hydrate()` 成功就不 seed。
+- **落库点选 Filter 而不是逐个写方法**：本模块 19 个写端点、且不是每个都过 `audit()`，逐个加必漏；`MaterialSnapshotFlushFilter` 一条覆盖，**只对 2xx 的 `/api/v1/materials` 写请求落库**（403/400 内存态没变，写一遍是白写）。
+- `ops/summary` 的 `storageMode` / `productionGaps` 改由真实状态生成；契约测试改成按状态分支断言（接了库就不许再自报 `PERSISTENT_STORAGE_NOT_ENABLED`）。
+
+**实测（真容器，不是 H2）**：容器启动时 Flyway 建出 `material_snapshot` 并写 1 行（seed 后 persist）；用 SQL 直接改写快照里 `cat-builds` 的名字 → `docker compose restart backend` → 公开分类接口读回改写值（`hydrated 22 materials / 5 categories`）。写→库→重启→读回闭环成立，探针值已还原成 `Builds`。
+
+**基线**：后端 `mvn test` **766 用例 0 失败**；`Material*Test` 9/9；前端 238 用例绿、`npm run build` 通过；18080 `/materials` 共 4 份公开素材、三个分类正常。
+
+**还剩**：`online-map` 仍未持久化（不在本批模块范围），照同一模式补一张快照表即可；P6 的「公开成员组列表」「资源 downloads」要后端加接口，按 plan 必须先问花蝉。
