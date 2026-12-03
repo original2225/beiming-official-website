@@ -103,8 +103,28 @@ class CommunityController {
     }
 
     @GetMapping("/posts/{postId}")
-    Map<String, Object> publicPost(@PathVariable String postId, HttpServletRequest request) {
-        return ok(store.publicPost(postId, request));
+    Map<String, Object> publicPost(@PathVariable String postId,
+                                   @RequestHeader(value = "Authorization", required = false) String authorization,
+                                   HttpServletRequest request) {
+        Map<String, Object> view = store.publicPost(postId, request);
+        // 2026-12-03：已登录时补「我是否点过赞」。之前不回传，用户点完赞一刷新按钮
+        // 又显示「点赞」，再点一次其实是取消 —— 按钮在骗人。游客不带这个字段。
+        CommunityUser me = optionalUser(authorization);
+        if (me != null) view.put("likedByMe", store.hasPostLike(me.userId(), postId));
+        return ok(view);
+    }
+
+    /**
+     * 可选登录态：认得出就返回用户，没带或认不出返回 null，**不抛错**。
+     * 公开端点用它补「我是否点过赞」这类既跟当前用户有关、对游客也必须能用的字段。
+     */
+    private CommunityUser optionalUser(String authorization) {
+        if (authorization == null || authorization.isBlank()) return null;
+        try {
+            return auth.requireUser(authorization);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     @GetMapping("/posts/{postId}/comments")
@@ -661,7 +681,12 @@ class CommunityController {
 }
 
 class CommunityStore {
+    /** 仅 {@link #seedBoard()} 的默认板块用它；运行时字段一律走 nowIso()。
+     *  以前 68 处全引用这个常量，社区里所有时间（发帖/评论/点赞/审核/最后活跃）
+     *  都停在 2026-05-24T12:00:00Z，按时间排序实际退化成了插入顺序。 */
     private static final String NOW = "2026-05-24T12:00:00Z";
+    /** 运行时的真实时间戳（UTC 带 Z）。 */
+    private static String nowIso() { return java.time.Instant.now().toString(); }
     /** 回读 jsonb 列用；只做反序列化，不带任何配置。 */
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private static final Set<String> BOARD_STATUSES = Set.of("DRAFT", "ACTIVE", "LOCKED", "ARCHIVED");
@@ -754,6 +779,11 @@ class CommunityStore {
         return postView(post, false);
     }
 
+    /** 当前用户是否点过这条帖子的赞。键格式与 setPostLike 一致：userId + ":POST:" + postId。 */
+    boolean hasPostLike(String userId, String postId) {
+        return postLikes.contains(userId + ":POST:" + postId);
+    }
+
     Map<String, Object> publicComments(String postId, Map<String, String> query) {
         PostRecord post = requirePost(postId);
         if (!"APPROVED".equals(post.status)) throw new CommunityException(404, 49001, "post not found");
@@ -814,8 +844,8 @@ class CommunityStore {
         board.allowedPostTypes = stringList(body, "allowedPostTypes", POST_TYPES, 1, 10);
         board.tags = looseStringList(body, "tags", 0, 12, 24);
         board.sortOrder = intBody(body, "sortOrder", 0);
-        board.createdAt = NOW;
-        board.updatedAt = NOW;
+        board.createdAt = nowIso();
+        board.updatedAt = nowIso();
         boards.put(board.boardId, board);
         audit(actor, "COMMUNITY_BOARD", board.boardId, "COMMUNITY_BOARD_CREATED", "MEDIUM", null, board.status, "create board");
         Map<String, Object> value = boardView(board);
@@ -837,7 +867,7 @@ class CommunityStore {
         if (body.containsKey("allowedPostTypes")) board.allowedPostTypes = stringList(body, "allowedPostTypes", POST_TYPES, 1, 10);
         if (body.containsKey("tags")) board.tags = looseStringList(body, "tags", 0, 12, 24);
         if (body.containsKey("sortOrder")) board.sortOrder = intBody(body, "sortOrder", board.sortOrder);
-        board.updatedAt = NOW;
+        board.updatedAt = nowIso();
         audit(actor, "COMMUNITY_BOARD", board.boardId, "COMMUNITY_BOARD_UPDATED", "MEDIUM", null, board.status, "update board");
         Map<String, Object> value = boardView(board);
         persist(request, actor, "community.board.update", "COMMUNITY_BOARD_UPDATED", "COMMUNITY_BOARD", board.boardId, "MEDIUM", null, board.status, "update board", withSnapshotType("BOARD", value), body, value, 200);
@@ -850,8 +880,8 @@ class CommunityStore {
         failBeforeWrite(request);
         BoardRecord board = requireBoard(boardId);
         board.status = "ARCHIVED";
-        board.archivedAt = NOW;
-        board.updatedAt = NOW;
+        board.archivedAt = nowIso();
+        board.updatedAt = nowIso();
         audit(actor, "COMMUNITY_BOARD", board.boardId, "COMMUNITY_BOARD_ARCHIVED", "MEDIUM", null, board.status, "archive board");
         Map<String, Object> value = boardView(board);
         persist(request, actor, "community.board.archive", "COMMUNITY_BOARD_ARCHIVED", "COMMUNITY_BOARD", board.boardId, "MEDIUM", null, board.status, "archive board", withSnapshotType("BOARD", value), body, value, 200);
@@ -881,8 +911,8 @@ class CommunityStore {
         post.author = author(actor, false);
         post.linkedContentSnapshot = linkedContent(body);
         post.linkedResourceSnapshot = linkedResource(body);
-        post.createdAt = NOW;
-        post.updatedAt = NOW;
+        post.createdAt = nowIso();
+        post.updatedAt = nowIso();
         posts.put(post.postId, post);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_CREATED", "LOW", null, post.status, "create post");
         Map<String, Object> value = postView(post, true);
@@ -900,7 +930,7 @@ class CommunityStore {
         if (body.containsKey("summary")) post.summary = optionalString(body, "summary", 200);
         if (body.containsKey("body")) post.body = validateRequiredString(body, "body", 1, 20000);
         if (body.containsKey("tags")) post.tags = looseStringList(body, "tags", 0, 8, 24);
-        post.updatedAt = NOW;
+        post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_UPDATED", "LOW", null, post.status, "update post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.update", "COMMUNITY_POST_UPDATED", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "update post", withSnapshotType("POST", value), body, value, 200);
@@ -914,15 +944,15 @@ class CommunityStore {
         ensureCanWritePost(actor);
         if (!Set.of("DRAFT", "NEEDS_CHANGES", "PENDING_REVIEW").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
         post.status = "PENDING_REVIEW";
-        post.submittedAt = NOW;
-        post.updatedAt = NOW;
+        post.submittedAt = nowIso();
+        post.updatedAt = nowIso();
         // lastPostAt 选在 submit 写，不选建草稿：
         // DRAFT 只是作者私下的半成品，可能永远不投出去，写进去等于给板块刷假活跃；
         // submit 是「这次发帖真的发生了」的时刻，NEEDS_CHANGES 改完重投也会再走这里，反映最近一次投稿。
         // 不放在 approve：审核通过是管理员动作，不是用户发帖，且当前需求只覆盖创建/提交两步。
         // 只前进不后退：并发或重放不能把已有时间改旧。
         BoardRecord board = requireBoard(post.boardId);
-        String lastPostAt = board.lastPostAt == null || board.lastPostAt.compareTo(NOW) < 0 ? NOW : board.lastPostAt;
+        String lastPostAt = board.lastPostAt == null || board.lastPostAt.compareTo(nowIso()) < 0 ? nowIso() : board.lastPostAt;
         board.lastPostAt = lastPostAt;
         persistence.touchBoardLastPostAt(board.boardId, lastPostAt);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_SUBMITTED", "LOW", null, post.status, "submit post");
@@ -938,7 +968,7 @@ class CommunityStore {
         requireOwner(actor, post.authorUserId(), 49001);
         if (!Set.of("DRAFT", "PENDING_REVIEW", "NEEDS_CHANGES").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
         post.status = "DRAFT";
-        post.updatedAt = NOW;
+        post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_WITHDRAWN", "LOW", null, post.status, "withdraw post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.withdraw", "COMMUNITY_POST_WITHDRAWN", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "withdraw post", withSnapshotType("POST", value), body, value, 200);
@@ -972,8 +1002,8 @@ class CommunityStore {
         post.status = targetStatus;
         post.reviewComment = string(body.get("reviewComment"));
         post.reviewerUserId = actor.userId();
-        post.reviewedAt = NOW;
-        post.updatedAt = NOW;
+        post.reviewedAt = nowIso();
+        post.updatedAt = nowIso();
         post.notificationStatus = notificationStatus(request);
         post.notificationFailure = notificationFailure(request);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_" + targetStatus, "MEDIUM", null, post.status, "review post");
@@ -994,8 +1024,8 @@ class CommunityStore {
         PostRecord post = requirePost(postId);
         if (!Set.of("APPROVED", "LOCKED").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
         post.status = "OFFLINE";
-        post.offlineAt = NOW;
-        post.updatedAt = NOW;
+        post.offlineAt = nowIso();
+        post.updatedAt = nowIso();
         post.notificationStatus = notificationStatus(request);
         post.notificationFailure = notificationFailure(request);
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_OFFLINE", "MEDIUM", null, post.status, "offline post");
@@ -1013,8 +1043,8 @@ class CommunityStore {
         validateReason(body, 500);
         PostRecord post = requirePost(postId);
         post.status = "ARCHIVED";
-        post.archivedAt = NOW;
-        post.updatedAt = NOW;
+        post.archivedAt = nowIso();
+        post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_ARCHIVED", "MEDIUM", null, post.status, "archive post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.archive", "COMMUNITY_POST_ARCHIVED", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, "archive post", withSnapshotType("POST", value), body, value, 200);
@@ -1027,8 +1057,8 @@ class CommunityStore {
         if (!"DELETE_COMMUNITY_POST".equals(string(body.get("confirmText")))) throw new CommunityException(403, 42003, "missing confirmation");
         PostRecord post = requirePost(postId);
         post.status = "DELETED";
-        post.deletedAt = NOW;
-        post.updatedAt = NOW;
+        post.deletedAt = nowIso();
+        post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_DELETED", "HIGH", null, post.status, "delete post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.delete", "COMMUNITY_POST_DELETED", "COMMUNITY_POST", post.postId, "HIGH", null, post.status, "delete post", withSnapshotType("POST", value), body, value, 200);
@@ -1048,8 +1078,8 @@ class CommunityStore {
         if (!"APPROVED".equals(post.status)) throw new CommunityException(409, 49011, "post state denied");
         if (!post.pinned) {
             post.pinned = true;
-            post.pinnedAt = NOW;
-            post.updatedAt = NOW;
+            post.pinnedAt = nowIso();
+            post.updatedAt = nowIso();
             audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_PINNED", "MEDIUM", null, post.status, string(body.get("reason")));
             Map<String, Object> value = postView(post, true);
             persist(request, actor, "community.post.pin", "COMMUNITY_POST_PINNED", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, string(body.get("reason")), withSnapshotType("POST", value), body, value, 200);
@@ -1067,7 +1097,7 @@ class CommunityStore {
         if (!post.pinned) return postView(post, true);
         post.pinned = false;
         post.pinnedAt = null;
-        post.updatedAt = NOW;
+        post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_UNPINNED", "MEDIUM", null, post.status, string(body.get("reason")));
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.unpin", "COMMUNITY_POST_UNPINNED", "COMMUNITY_POST", post.postId, "MEDIUM", null, post.status, string(body.get("reason")), withSnapshotType("POST", value), body, value, 200);
@@ -1092,9 +1122,9 @@ class CommunityStore {
         comment.body = validateRequiredString(body, "body", 1, 10000);
         comment.status = "PENDING_REVIEW";
         comment.author = author(actor, false);
-        comment.createdAt = NOW;
-        comment.updatedAt = NOW;
-        comment.submittedAt = NOW;
+        comment.createdAt = nowIso();
+        comment.updatedAt = nowIso();
+        comment.submittedAt = nowIso();
         comments.put(comment.commentId, comment);
         audit(actor, "COMMUNITY_COMMENT", comment.commentId, "COMMUNITY_COMMENT_CREATED", "LOW", null, comment.status, "create comment");
         Map<String, Object> value = commentView(comment, true);
@@ -1109,7 +1139,7 @@ class CommunityStore {
         if (!Set.of("PENDING_REVIEW", "NEEDS_CHANGES", "APPROVED").contains(comment.status)) throw new CommunityException(409, 49012, "comment state denied");
         comment.body = validateRequiredString(body, "body", 1, 10000);
         comment.status = "PENDING_REVIEW";
-        comment.updatedAt = NOW;
+        comment.updatedAt = nowIso();
         audit(actor, "COMMUNITY_COMMENT", comment.commentId, "COMMUNITY_COMMENT_UPDATED", "LOW", null, comment.status, "update comment");
         Map<String, Object> value = commentView(comment, true);
         persist(request, actor, "community.comment.update", "COMMUNITY_COMMENT_UPDATED", "COMMUNITY_COMMENT", comment.commentId, "LOW", null, comment.status, "update comment", withSnapshotType("COMMENT", value), body, value, 200);
@@ -1122,8 +1152,8 @@ class CommunityStore {
         CommentRecord comment = requireComment(commentId);
         requireOwner(actor, comment.authorUserId(), 49002);
         comment.status = "ARCHIVED";
-        comment.deletedAt = NOW;
-        comment.updatedAt = NOW;
+        comment.deletedAt = nowIso();
+        comment.updatedAt = nowIso();
         audit(actor, "COMMUNITY_COMMENT", comment.commentId, "COMMUNITY_COMMENT_ARCHIVED", "LOW", null, comment.status, "archive comment");
         Map<String, Object> value = commentView(comment, true);
         persist(request, actor, "community.comment.archive", "COMMUNITY_COMMENT_ARCHIVED", "COMMUNITY_COMMENT", comment.commentId, "LOW", null, comment.status, "archive comment", withSnapshotType("COMMENT", value), body, value, 200);
@@ -1150,8 +1180,8 @@ class CommunityStore {
         if (!Set.of("PENDING_REVIEW", "NEEDS_CHANGES").contains(comment.status)) throw new CommunityException(409, 49012, "comment state denied");
         comment.status = status;
         comment.reviewComment = string(body.getOrDefault("reviewComment", "审核完成"));
-        comment.reviewedAt = NOW;
-        comment.updatedAt = NOW;
+        comment.reviewedAt = nowIso();
+        comment.updatedAt = nowIso();
         audit(actor, "COMMUNITY_COMMENT", comment.commentId, "COMMUNITY_COMMENT_" + status, "MEDIUM", null, status, "review comment");
         Map<String, Object> value = commentView(comment, true);
         persist(request, actor, "community.comment.review", "COMMUNITY_COMMENT_" + status, "COMMUNITY_COMMENT", comment.commentId, "MEDIUM", null, status, "review comment", withSnapshotType("COMMENT", value), body, value, 200);
@@ -1165,7 +1195,7 @@ class CommunityStore {
         failBeforeWrite(request);
         CommentRecord comment = requireComment(commentId);
         comment.status = "OFFLINE";
-        comment.updatedAt = NOW;
+        comment.updatedAt = nowIso();
         audit(actor, "COMMUNITY_COMMENT", comment.commentId, "COMMUNITY_COMMENT_OFFLINE", "MEDIUM", null, comment.status, "offline comment");
         Map<String, Object> value = commentView(comment, true);
         persist(request, actor, "community.comment.offline", "COMMUNITY_COMMENT_OFFLINE", "COMMUNITY_COMMENT", comment.commentId, "MEDIUM", null, comment.status, "offline comment", withSnapshotType("COMMENT", value), body, value, 200);
@@ -1233,8 +1263,8 @@ class CommunityStore {
         poll.closesAt = optionalInstant(body, "closesAt");
         validatePollWindow(poll.opensAt, poll.closesAt);
         poll.options = pollOptions(body);
-        poll.createdAt = NOW;
-        poll.updatedAt = NOW;
+        poll.createdAt = nowIso();
+        poll.updatedAt = nowIso();
         polls.put(poll.pollId, poll);
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_CREATED", "MEDIUM", null, poll.status, "create poll");
         Map<String, Object> value = pollView(poll);
@@ -1249,7 +1279,7 @@ class CommunityStore {
         if (!"DRAFT".equals(poll.status)) throw new CommunityException(409, 49013, "poll state denied");
         if (body.containsKey("title")) poll.title = validateRequiredString(body, "title", 2, 80);
         if (body.containsKey("description")) poll.description = optionalString(body, "description", 500);
-        poll.updatedAt = NOW;
+        poll.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_UPDATED", "MEDIUM", null, poll.status, "update poll");
         Map<String, Object> value = pollView(poll);
         persist(request, actor, "community.poll.update", "COMMUNITY_POLL_UPDATED", "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "update poll", withSnapshotType("POLL", value), body, value, 200);
@@ -1263,7 +1293,7 @@ class CommunityStore {
         if ("OPEN".equals(status) && !"DRAFT".equals(poll.status)) throw new CommunityException(409, 49013, "poll state denied");
         if ("CLOSED".equals(status) && !"OPEN".equals(poll.status)) throw new CommunityException(409, 49013, "poll state denied");
         poll.status = status;
-        poll.updatedAt = NOW;
+        poll.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_" + status, "MEDIUM", null, poll.status, "poll status");
         Map<String, Object> value = pollView(poll);
         persist(request, actor, "community.poll.status", "COMMUNITY_POLL_" + status, "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "poll status", withSnapshotType("POLL", value), body, value, 200);
@@ -1312,8 +1342,8 @@ class CommunityStore {
         report.evidenceLinks = evidenceLinks(body);
         report.status = "OPEN";
         report.reporter = author(actor, false);
-        report.createdAt = NOW;
-        report.updatedAt = NOW;
+        report.createdAt = nowIso();
+        report.updatedAt = nowIso();
         reports.put(report.reportId, report);
         audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_CREATED", "LOW", null, report.status, "create report");
         Map<String, Object> value = reportView(report, false);
@@ -1360,7 +1390,7 @@ class CommunityStore {
         if (actor.roles().contains("HELPER") && !assignee.equals(actor.userId())) throw new CommunityException(403, 42001, "helper assignment denied");
         report.assigneeUserId = assignee;
         report.status = "UNDER_REVIEW";
-        report.updatedAt = NOW;
+        report.updatedAt = nowIso();
         audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_ASSIGNED", "MEDIUM", null, report.status, "assign report");
         Map<String, Object> value = reportView(report, true);
         persist(request, actor, "community.report.assign", "COMMUNITY_REPORT_ASSIGNED", "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, "assign report", withSnapshotType("REPORT", value), body, value, 200);
@@ -1380,8 +1410,8 @@ class CommunityStore {
             requirePenalty(linkedPenaltyId);
             report.linkedPenaltyId = linkedPenaltyId;
         }
-        report.updatedAt = NOW;
-        report.resolvedAt = NOW;
+        report.updatedAt = nowIso();
+        report.resolvedAt = nowIso();
         audit(actor, "COMMUNITY_REPORT", report.reportId, "COMMUNITY_REPORT_" + status, "MEDIUM", null, report.status, "finish report");
         Map<String, Object> value = reportView(report, true);
         persist(request, actor, "community.report.finish", "COMMUNITY_REPORT_" + status, "COMMUNITY_REPORT", report.reportId, "MEDIUM", null, report.status, "finish report", withSnapshotType("REPORT", value), body, value, 200);
@@ -1402,8 +1432,8 @@ class CommunityStore {
         ticket.priority = "NORMAL";
         ticket.creator = author(actor, false);
         ticket.relatedObject = safeRelatedObject(body.get("relatedObject"));
-        ticket.createdAt = NOW;
-        ticket.updatedAt = NOW;
+        ticket.createdAt = nowIso();
+        ticket.updatedAt = nowIso();
         ticket.messages.add(ticketMessage(ticket.ticketId, "USER_REPLY", validateRequiredString(body, "body", 1, 10000), actor, attachments(body)));
         tickets.put(ticket.ticketId, ticket);
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_CREATED", "LOW", null, ticket.status, "create ticket");
@@ -1438,8 +1468,8 @@ class CommunityStore {
         if (!Set.of("OPEN", "WAITING_USER", "WAITING_STAFF").contains(ticket.status)) throw new CommunityException(409, 49015, "ticket state denied");
         ticket.messages.add(ticketMessage(ticket.ticketId, "USER_REPLY", validateRequiredString(body, "body", 1, 10000), actor, attachments(body)));
         ticket.status = "WAITING_STAFF";
-        ticket.updatedAt = NOW;
-        ticket.lastReplyAt = NOW;
+        ticket.updatedAt = nowIso();
+        ticket.lastReplyAt = nowIso();
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_USER_REPLIED", "LOW", null, ticket.status, "append ticket");
         Map<String, Object> value = ticketView(ticket, false);
         persist(request, actor, "community.ticket.user-reply", "COMMUNITY_TICKET_USER_REPLIED", "COMMUNITY_TICKET", ticket.ticketId, "LOW", null, ticket.status, "append ticket", withSnapshotType("TICKET", value), body, value, 200);
@@ -1452,8 +1482,8 @@ class CommunityStore {
         TicketRecord ticket = requireTicket(ticketId);
         requireOwner(actor, ticket.creatorUserId(), 49005);
         ticket.status = "CLOSED";
-        ticket.closedAt = NOW;
-        ticket.updatedAt = NOW;
+        ticket.closedAt = nowIso();
+        ticket.updatedAt = nowIso();
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_CLOSED", "LOW", null, ticket.status, "close ticket");
         Map<String, Object> value = ticketView(ticket, false);
         persist(request, actor, "community.ticket.close", "COMMUNITY_TICKET_CLOSED", "COMMUNITY_TICKET", ticket.ticketId, "LOW", null, ticket.status, "close ticket", withSnapshotType("TICKET", value), body, value, 200);
@@ -1485,7 +1515,7 @@ class CommunityStore {
         if (actor.roles().contains("HELPER") && !assignee.equals(actor.userId())) throw new CommunityException(403, 42001, "helper assignment denied");
         ticket.assigneeUserId = assignee;
         ticket.status = "WAITING_STAFF";
-        ticket.updatedAt = NOW;
+        ticket.updatedAt = nowIso();
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_ASSIGNED", "MEDIUM", null, ticket.status, "assign ticket");
         Map<String, Object> value = ticketView(ticket, true);
         persist(request, actor, "community.ticket.assign", "COMMUNITY_TICKET_ASSIGNED", "COMMUNITY_TICKET", ticket.ticketId, "MEDIUM", null, ticket.status, "assign ticket", withSnapshotType("TICKET", value), body, value, 200);
@@ -1501,8 +1531,8 @@ class CommunityStore {
         if ("INTERNAL_NOTE".equals(messageType) && actor.roles().contains("HELPER")) throw new CommunityException(403, 42001, "internal note denied");
         ticket.messages.add(ticketMessage(ticket.ticketId, messageType, validateRequiredString(body, "body", 1, 10000), actor, attachments(body)));
         ticket.status = "STAFF_REPLY".equals(messageType) ? "WAITING_USER" : ticket.status;
-        ticket.updatedAt = NOW;
-        ticket.lastReplyAt = NOW;
+        ticket.updatedAt = nowIso();
+        ticket.lastReplyAt = nowIso();
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_STAFF_REPLIED", "MEDIUM", null, ticket.status, "reply ticket");
         Map<String, Object> value = ticketView(ticket, true);
         persist(request, actor, "community.ticket.staff-reply", "COMMUNITY_TICKET_STAFF_REPLIED", "COMMUNITY_TICKET", ticket.ticketId, "MEDIUM", null, ticket.status, "reply ticket", withSnapshotType("TICKET", value), body, value, 201);
@@ -1516,9 +1546,9 @@ class CommunityStore {
         String status = enumBody(body, "status", TICKET_STATUSES, null);
         if (!ticketTransitionAllowed(actor, ticket.status, status)) throw new CommunityException(409, 49015, "ticket state denied");
         ticket.status = status;
-        if ("RESOLVED".equals(status)) ticket.resolvedAt = NOW;
-        if ("CLOSED".equals(status)) ticket.closedAt = NOW;
-        ticket.updatedAt = NOW;
+        if ("RESOLVED".equals(status)) ticket.resolvedAt = nowIso();
+        if ("CLOSED".equals(status)) ticket.closedAt = nowIso();
+        ticket.updatedAt = nowIso();
         audit(actor, "COMMUNITY_TICKET", ticket.ticketId, "COMMUNITY_TICKET_STATUS_CHANGED", "MEDIUM", null, ticket.status, "ticket status");
         Map<String, Object> value = ticketView(ticket, true);
         persist(request, actor, "community.ticket.status", "COMMUNITY_TICKET_STATUS_CHANGED", "COMMUNITY_TICKET", ticket.ticketId, "MEDIUM", null, ticket.status, "ticket status", withSnapshotType("TICKET", value), body, value, 200);
@@ -1539,11 +1569,11 @@ class CommunityStore {
         penalty.status = "ACTIVE";
         penalty.publicReason = string(body.get("publicReason"));
         penalty.reason = string(body.get("reason"));
-        penalty.startsAt = NOW;
+        penalty.startsAt = nowIso();
         penalty.expiresAt = string(body.get("expiresAt"));
         penalty.createdBy = actor.userId();
-        penalty.createdAt = NOW;
-        penalty.updatedAt = NOW;
+        penalty.createdAt = nowIso();
+        penalty.updatedAt = nowIso();
         penalties.put(penalty.penaltyId, penalty);
         audit(actor, "COMMUNITY_PENALTY", penalty.penaltyId, "COMMUNITY_PENALTY_CREATED", "HIGH", null, penalty.status, "create penalty");
         Map<String, Object> value = penaltyView(penalty);
@@ -1558,7 +1588,7 @@ class CommunityStore {
         if (!"ACTIVE".equals(penalty.status)) throw new CommunityException(409, 49016, "penalty state denied");
         if (body.containsKey("publicReason")) penalty.publicReason = validateRequiredString(body, "publicReason", 1, 200);
         if (body.containsKey("expiresAt")) penalty.expiresAt = string(body.get("expiresAt"));
-        penalty.updatedAt = NOW;
+        penalty.updatedAt = nowIso();
         audit(actor, "COMMUNITY_PENALTY", penalty.penaltyId, "COMMUNITY_PENALTY_UPDATED", "HIGH", null, penalty.status, "update penalty");
         Map<String, Object> value = penaltyView(penalty);
         persist(request, actor, "community.penalty.update", "COMMUNITY_PENALTY_UPDATED", "COMMUNITY_PENALTY", penalty.penaltyId, "HIGH", null, penalty.status, "update penalty", withSnapshotType("PENALTY", value), body, value, 200);
@@ -1575,9 +1605,9 @@ class CommunityStore {
         if (!Set.of("ACTIVE", "EXPIRED").contains(penalty.status)) throw new CommunityException(409, 49016, "penalty state denied");
         penalty.status = "REVOKED";
         penalty.revokedBy = actor.userId();
-        penalty.revokedAt = NOW;
+        penalty.revokedAt = nowIso();
         penalty.revokeReason = string(body.get("publicReason"));
-        penalty.updatedAt = NOW;
+        penalty.updatedAt = nowIso();
         audit(actor, "COMMUNITY_PENALTY", penalty.penaltyId, "COMMUNITY_PENALTY_REVOKED", "HIGH", null, penalty.status, "revoke penalty");
         Map<String, Object> value = penaltyView(penalty);
         persist(request, actor, "community.penalty.revoke", "COMMUNITY_PENALTY_REVOKED", "COMMUNITY_PENALTY", penalty.penaltyId, "HIGH", null, penalty.status, "revoke penalty", withSnapshotType("PENALTY", value), body, value, 200);
@@ -1745,7 +1775,7 @@ class CommunityStore {
     }
 
     private void ensurePollWithinWindow(PollRecord poll) {
-        Instant now = Instant.parse(NOW);
+        Instant now = Instant.parse(nowIso());
         if (poll.opensAt != null && now.isBefore(Instant.parse(poll.opensAt))) throw new CommunityException(409, 49020, "poll not opened");
         if (poll.closesAt != null && !now.isBefore(Instant.parse(poll.closesAt))) throw new CommunityException(409, 49020, "poll closed");
     }
@@ -2043,7 +2073,7 @@ class CommunityStore {
         message.body = body;
         message.author = actor == null ? null : author(actor, false);
         message.attachments = attachments;
-        message.createdAt = NOW;
+        message.createdAt = nowIso();
         return message;
     }
 
@@ -2112,9 +2142,9 @@ class CommunityStore {
 
     private Map<String, Object> notificationFailure(HttpServletRequest request) {
         return switch (testHeader(request, "X-Test-Notification-Mode")) {
-            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "49220", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", NOW);
-            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "49221", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", NOW);
-            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "49222", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", NOW);
+            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "49220", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", nowIso());
+            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "49221", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", nowIso());
+            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "49222", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", nowIso());
             default -> null;
         };
     }
@@ -2141,7 +2171,7 @@ class CommunityStore {
                 "afterState", afterState,
                 "result", "SUCCESS",
                 "failureReason", null,
-                "createdAt", NOW
+                "createdAt", nowIso()
         ));
     }
 

@@ -55,10 +55,13 @@ class CommunityEngagementCoreContractHardeningGapTest {
     void pollTimeWindowAndStaffOnlyEligibilityAreEnforced() throws Exception {
         String postId = createAndApprove("poll-hardening-post");
         performJson(post("/api/v1/community/admin/polls").header("Authorization", bearer("admin-token")),
-                with(pollBody(postId, "poll-window-invalid"), "closesAt", "2026-05-24T11:00:00Z"), 400, 40001);
+                with(pollBody(postId, "poll-window-invalid"), "closesAt",
+                java.time.Instant.now().minusSeconds(7200).toString()), 400, 40001);
 
         JsonNode futurePoll = performJson(post("/api/v1/community/admin/polls").header("Authorization", bearer("admin-token")),
-                with(with(pollBody(postId, "poll-window-future"), "opensAt", "2026-05-24T13:00:00Z"), "closesAt", "2026-05-24T14:00:00Z"), 201);
+                with(with(pollBody(postId, "poll-window-future"), "opensAt",
+                        java.time.Instant.now().plusSeconds(3600).toString()), "closesAt",
+                        java.time.Instant.now().plusSeconds(7200).toString()), 201);
         String futurePollId = futurePoll.at("/data/pollId").asText();
         performJson(patch("/api/v1/community/admin/polls/" + futurePollId + "/open").header("Authorization", bearer("admin-token")),
                 Map.of("reason", "开放投票", "idempotencyKey", "poll-window-open"), 200);
@@ -204,8 +207,11 @@ class CommunityEngagementCoreContractHardeningGapTest {
         body.put("maxChoices", 1);
         body.put("eligibleVisibility", "PUBLIC");
         body.put("anonymousResult", true);
-        body.put("opensAt", "2026-05-24T11:00:00Z");
-        body.put("closesAt", "2026-05-24T13:00:00Z");
+        // 2026-12-03：社区时钟从固定常量换成了真实时间，这里也必须跟着用相对时间。
+        // 原来写死 5 月，进入 12 月后窗口早就关了，投票一律 409。
+        java.time.Instant now = java.time.Instant.now();
+        body.put("opensAt", now.minusSeconds(3600).toString());
+        body.put("closesAt", now.plusSeconds(3600).toString());
         body.put("reason", "创建投票");
         body.put("idempotencyKey", idempotencyKey);
         return body;
