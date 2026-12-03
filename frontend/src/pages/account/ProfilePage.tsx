@@ -602,7 +602,7 @@ export function ProfilePage() {
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span
                     className="truncate font-mono text-xs text-text-primary"
-                    title={user?.userId ?? ''}
+                    title={accountId}
                   >{accountId || '—'}</span>
                   {!!accountId && (
                     <button

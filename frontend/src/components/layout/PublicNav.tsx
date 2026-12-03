@@ -332,11 +332,13 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                       <dl className="px-4 py-3 space-y-2 text-[11px] leading-5">
                         <div className="flex gap-3">
                           <dt className="w-9 shrink-0 text-text-muted">ID</dt>
+                          {/* 对外只展示干支编号（丙午-0014）。内部 userId 是 usr_xxx 长串，
+                              露在界面上既难看也没意义；老账号没写 publicId 时再退回原始 ID。 */}
                           <dd
                             className="flex-1 min-w-0 font-mono text-text-secondary truncate select-all"
-                            title={user?.userId}
+                            title={user?.publicId ?? user?.userId}
                           >
-                            {user?.userId}
+                            {user?.publicId ?? user?.userId}
                           </dd>
                         </div>
                         <div className="flex gap-3">
