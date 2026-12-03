@@ -474,9 +474,16 @@ class MaterialApiContractTest {
         assertThat(ops.at("/data/service").asText()).isEqualTo("material");
         assertThat(ops.at("/data/port").asInt()).isEqualTo(8134);
         assertThat(ops.at("/data/legacyPort").asInt()).isEqualTo(8126);
-        assertThat(ops.at("/data/storageMode").asText()).isEqualTo("IN_MEMORY");
+        // 存储模式与「持久化缺口」必须互相一致：接了库就不许再自报缺持久化。
+        String storageMode = ops.at("/data/storageMode").asText();
+        if ("IN_MEMORY".equals(storageMode)) {
+            assertThat(ops.at("/data/productionGaps").toString()).contains("PERSISTENT_STORAGE_NOT_ENABLED");
+        } else {
+            assertThat(storageMode).isEqualTo("POSTGRESQL_PRIMARY");
+            assertThat(ops.at("/data/productionGaps").toString()).doesNotContain("PERSISTENT_STORAGE_NOT_ENABLED");
+        }
         assertThat(ops.at("/data/uploadProvider").asText()).isEqualTo("LOCAL_STUB");
-        assertThat(ops.at("/data/productionGaps").toString()).contains("PERSISTENT_STORAGE_NOT_ENABLED", "REAL_OBJECT_STORAGE_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
+        assertThat(ops.at("/data/productionGaps").toString()).contains("REAL_OBJECT_STORAGE_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
         assertThat(ops.toString()).doesNotContain("token", "ticket", "secret", "internalPath", "stackTrace");
         performJson(get("/api/v1/materials/admin/ops/summary").header("Authorization", bearer("helper-token")), 403, 42001);
         performJson(get("/api/v1/materials/admin/ops/summary").header("Authorization", bearer("admin-token")).header("X-Test-Fail-Store", "true"), 500, 51700);

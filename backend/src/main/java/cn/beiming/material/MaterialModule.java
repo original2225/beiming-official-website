@@ -6,6 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -41,9 +45,17 @@ import java.util.concurrent.ConcurrentHashMap;
 @Configuration
 class MaterialModule {
     @Bean
-    MaterialStore materialStore() {
+    MaterialStore materialStore(ObjectProvider<JdbcTemplate> jdbcTemplateProvider, ObjectMapper objectMapper) {
         MaterialStore store = new MaterialStore();
-        store.seed();
+        JdbcTemplate jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+        store.persistence = jdbcTemplate == null
+                ? new NoopMaterialPersistence()
+                : new MaterialPostgresPersistence(jdbcTemplate, objectMapper);
+        // 先读库；库里没有（首次启动 / 没有持久化后端）才落演示数据。
+        if (!store.hydrate()) {
+            store.seed();
+            store.persist();
+        }
         return store;
     }
 
@@ -376,6 +388,106 @@ class MaterialStore {
     private final Map<String, Map<String, Object>> idem = new ConcurrentHashMap<>();
     private final List<Map<String, Object>> audits = new ArrayList<>();
     private int idSeq = 1000;
+    /** 未接库时为 Noop；接了就把整包写回 material_snapshot。 */
+    MaterialPersistence persistence = new NoopMaterialPersistence();
+
+    /**
+     * 把当前内存态整包写回库。
+     *
+     * <p>调用点只有两处：启动 seed 之后，以及写请求的 Filter 收口
+     * （{@link MaterialSnapshotFlushFilter}）。不逐个写方法加 —— 19 个写端点里漏一处，
+     * 漏掉的那条素材就是重启后丢的那条。
+     */
+    void persist() {
+        persistence.saveAll(snapshot());
+    }
+
+    Map<String, Object> snapshot() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("materials", new ArrayList<>(materials.values()));
+        payload.put("categories", new ArrayList<>(categories.values()));
+        payload.put("assets", new ArrayList<>(assets.values()));
+        payload.put("sessions", new ArrayList<>(sessions.values()));
+        payload.put("idem", new ArrayList<>(idem.values()));
+        payload.put("audits", new ArrayList<>(audits));
+        payload.put("idSeq", idSeq);
+        return payload;
+    }
+
+    /** 读回整包快照；库里没有、或快照坏了，返回 false 让调用方退回 seed。 */
+    @SuppressWarnings("unchecked")
+    boolean hydrate() {
+        Map<String, Object> payload = persistence.loadAll();
+        if (payload == null) return false;
+        try {
+            materials.clear();
+            categories.clear();
+            assets.clear();
+            sessions.clear();
+            idem.clear();
+            audits.clear();
+            for (Map<String, Object> row : rows(payload.get("materials"))) {
+                materials.put(str(row.get("materialId")), row);
+            }
+            for (Map<String, Object> row : rows(payload.get("categories"))) {
+                categories.put(str(row.get("categoryId")), row);
+            }
+            for (Map<String, Object> row : rows(payload.get("assets"))) {
+                assets.put(str(row.get("assetId")), row);
+            }
+            for (Map<String, Object> row : rows(payload.get("sessions"))) {
+                sessions.put(str(row.get("uploadSessionId")), row);
+            }
+            for (Map<String, Object> row : rows(payload.get("idem"))) {
+                idem.put(String.valueOf(row.get("fingerprint")), row);
+            }
+            audits.addAll(rows(payload.get("audits")));
+            idSeq = payload.get("idSeq") instanceof Number seq ? seq.intValue() : idSeq;
+            // 打一行日志：没有它就无法区分「库里回读成功」和「回读没跑、全是 seed」。
+            System.out.println("[material] hydrated " + materials.size() + " materials / "
+                    + categories.size() + " categories / " + assets.size() + " assets / "
+                    + sessions.size() + " sessions / " + audits.size() + " audits from material_snapshot");
+            return true;
+        } catch (RuntimeException exception) {
+            // 半加载状态比空态更危险：清空后退回 seed，日志留痕。
+            materials.clear();
+            categories.clear();
+            assets.clear();
+            sessions.clear();
+            idem.clear();
+            audits.clear();
+            System.err.println("[material] failed to hydrate material_snapshot, falling back to seed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> rows(Object value) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> row) result.add((Map<String, Object>) row);
+            }
+        }
+        return result;
+    }
+
+    /** 如实报存储模式：接了 PostgreSQL 就说接了，没接才说 IN_MEMORY。 */
+    String storageMode() {
+        return persistence instanceof NoopMaterialPersistence ? "IN_MEMORY" : "POSTGRESQL_PRIMARY";
+    }
+
+    /** 还没做到的，一条不说就少一条；持久化做完之后它不该再出现在这里。 */
+    List<String> productionGaps() {
+        List<String> gaps = new ArrayList<>();
+        if (!"POSTGRESQL_PRIMARY".equals(storageMode())) {
+            gaps.add("PERSISTENT_STORAGE_NOT_ENABLED");
+        }
+        gaps.addAll(List.of("REAL_AUTH_ADAPTER_NOT_ENABLED", "REAL_PROFILE_ADAPTER_NOT_ENABLED",
+                "REAL_NOTIFICATION_ADAPTER_NOT_ENABLED", "REAL_OBJECT_STORAGE_NOT_ENABLED",
+                "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED"));
+        return gaps;
+    }
 
     void seed() {
         addCategory("cat-builds", "Builds", "builds", true, false);
@@ -935,7 +1047,7 @@ class MaterialStore {
                 "port", 8134,
                 "legacyPort", 8126,
                 "testControlsEnabled", false,
-                "storageMode", "IN_MEMORY",
+                "storageMode", storageMode(),
                 "authMode", "TEST_STUB",
                 "profileMode", "TEST_STUB",
                 "notificationMode", "TEST_STUB",
@@ -948,7 +1060,7 @@ class MaterialStore {
                 "auditsTotal", audits.size(),
                 "idempotencyRecordsTotal", idem.size(),
                 "lastAuditAt", audits.isEmpty() ? null : audits.get(audits.size() - 1).get("createdAt"),
-                "productionGaps", List.of("PERSISTENT_STORAGE_NOT_ENABLED", "REAL_AUTH_ADAPTER_NOT_ENABLED", "REAL_PROFILE_ADAPTER_NOT_ENABLED", "REAL_NOTIFICATION_ADAPTER_NOT_ENABLED", "REAL_OBJECT_STORAGE_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED")
+                "productionGaps", productionGaps()
         );
     }
 
@@ -1464,6 +1576,111 @@ class TestMaterialAuthProvider {
         }
         if (roles.isEmpty()) roles.add("USER");
         return new AuthUser(actorUserId, roles, "ACTIVE");
+    }
+}
+
+/** 素材库持久化后端：整包 JSON 快照，单行 id='default'。 */
+interface MaterialPersistence {
+    /** 读回整包快照；null 表示库里还没有数据（首次启动 / Noop 后端）。 */
+    Map<String, Object> loadAll();
+
+    void saveAll(Map<String, Object> payload);
+}
+
+class NoopMaterialPersistence implements MaterialPersistence {
+    @Override
+    public Map<String, Object> loadAll() {
+        return null;
+    }
+
+    @Override
+    public void saveAll(Map<String, Object> payload) {
+    }
+}
+
+class MaterialPostgresPersistence implements MaterialPersistence {
+    private static final String ROW_ID = "default";
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
+
+    MaterialPostgresPersistence(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public Map<String, Object> loadAll() {
+        List<String> rows = jdbc.query(
+                "SELECT payload::text FROM material_snapshot WHERE id = ?",
+                (rs, index) -> rs.getString(1),
+                ROW_ID);
+        if (rows.isEmpty() || rows.get(0) == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> payload = objectMapper.readValue(rows.get(0), Map.class);
+            return payload;
+        } catch (Exception exception) {
+            // 快照坏了不能让整个服务起不来：退回 seed，日志留痕，管理员可再建一遍。
+            System.err.println("[material] failed to read material_snapshot, falling back to seed data: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    @Override
+    @Transactional
+    public void saveAll(Map<String, Object> payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            jdbc.update("""
+                    INSERT INTO material_snapshot (id, payload, updated_at)
+                    VALUES (?, ?::jsonb, now())
+                    ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()
+                    """, ROW_ID, json);
+        } catch (Exception exception) {
+            // 写失败只记日志，不回滚业务：内容已经在内存里生效，下一次写请求会再试一次。
+            System.err.println("[material] failed to persist material_snapshot: " + exception.getMessage());
+        }
+    }
+}
+
+/**
+ * 写请求收口：非 GET 的素材请求处理完后，整包落库一次。
+ *
+ * <p>走 Filter 而不是逐个写方法加 persist()：本模块有 19 个写端点，且不是每个都经过
+ * audit()，逐个加必然漏一处。按路径前缀限定，不碰其他模块的请求。
+ */
+@Component
+class MaterialSnapshotFlushFilter extends OncePerRequestFilter {
+    private final ObjectProvider<MaterialStore> storeProvider;
+
+    MaterialSnapshotFlushFilter(ObjectProvider<MaterialStore> storeProvider) {
+        this.storeProvider = storeProvider;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            String method = request.getMethod();
+            String uri = request.getRequestURI();
+            int status = response.getStatus();
+            boolean write = !("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method) || "OPTIONS".equalsIgnoreCase(method));
+            // 只有写成功才落库：被 403/400 拒掉的请求内存态没变，写一遍等于白写。
+            if (write && status >= 200 && status < 300 && uri != null && uri.startsWith("/api/v1/materials")) {
+                MaterialStore store = storeProvider.getIfAvailable();
+                // 落库失败不能影响已经产生的业务响应，这里再兜一层。
+                if (store != null) {
+                    try {
+                        store.persist();
+                    } catch (RuntimeException exception) {
+                        System.err.println("[material] snapshot flush failed: " + exception.getMessage());
+                    }
+                }
+            }
+        }
     }
 }
 
