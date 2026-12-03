@@ -1525,3 +1525,22 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 4. `4b6c846` **通知投递页补手动发通知**：`POST /notifications/admin/messages`，必填 `recipientUserIds`（1~200）、`title`（2~80）、`body`（1~2000）、`type`（10 种）、`reason`。收件人用 `GET /auth/admin/users?keyword=` 搜人后多选 —— **注意 `AdminUserView.id` 才是后端 `userSummary` 的 id，按 `userId` 读永远是 undefined**（这个坑 11 月底踩过一次）。
 
 **P1 收口**：前端 47 文件 / 216 用例、后端 765 用例全绿。下一步 P2（社区页列表详情写操作）见 `.local-docs/plan-2026-12-05.md`。
+
+## 2026-12-04 早：社区两页、内容五页、后台三页、指南章节目录
+
+| 提交 | 内容 |
+|---|---|
+| `fe78573` | 话题广场加搜索/排序（话题榜后端固定 limit 50、无分页参数，只能前端筛）、话题帖子页接后端分页 |
+| `9f4de35` | 公告/更新日志/活动五页：真实错误码分流、页码越界不再落空态、活动「报名中」镜像后端判定 |
+| `028458c` | 用户管理补账号状态与禁用解禁、模块页错误可重试、评论审核拆出 loadError |
+| `dded429` | 指南详情按正文现算 toc，Prose 标题 id 与 anchor 同值（待后端重启生效） |
+
+**几条硬结论**：
+
+1. **`AdminUserView.status` 在共享类型里写错了**：`types/view-models.ts` 把它声明成内容状态枚举（DRAFT/PUBLISHED/…），账号状态是 ACTIVE/DISABLED/BANNED/PENDING_PROFILE。页面里 `as string` 读，别去改共享类型（波及其他页）。
+2. **两个写动作权限不同档**：`PUT /auth/admin/users/{id}/roles` 是 requireOwner；`PATCH /auth/admin/users/{id}` 是 requireAdmin。两者都要 `reason`。
+3. **`/community/topics` 没有分页参数**，后端 `limit(50)` 写死；想要话题榜分页必须先改后端。
+4. **`GET /events` 的 sort 只校验不生效**（`publicEvents` 里 validateSort 之后固定按 createdAt 排序），所以活动列表不做排序切换。
+5. **重启后端会丢 37 篇指南**：PG 里只有 `guide_snapshot`，没有 `guide_articles`；重启后必须重跑导入（每篇 4 次调用）。
+6. **测试污染**：`useAuthStore` 是模块级单例，测试里 `setState` 改角色后不还原，会让同 worker 后续文件偶发失败（12-04 全量跑出现过一次）。用 `afterEach` 还原。
+7. **vitest 全量基线**：49 文件 / 238 用例；后端 765 用例。
