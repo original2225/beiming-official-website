@@ -715,7 +715,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     synchronized Map<String, Object> adminSessions(ExamUser actor, Map<String, String> query, HttpServletRequest request) {
         int page = page(query);
         int pageSize = pageSize(query);
-        String status = enumQuery(query, "status", SESSION_STATUSES);
+        // 2026-12-03：adminSessions 的 status 接受逗号分隔多值，与白名单审核队列一致。
+        // 单值行为不变（前方用户侧 mySessions 仍走 enumQuery）。
+        List<String> statuses = enumListQuery(query, "status", SESSION_STATUSES);
         String result = enumQuery(query, "result", RESULTS);
         String direction = enumQuery(query, "reviewDirection", DIRECTIONS);
         String attemptType = enumQuery(query, "attemptType", Set.of("FIRST_TIME", "RECHECK"));
@@ -723,7 +725,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         String keyword = lower(query.get("keyword"));
         String sort = sort(query, Set.of("createdAt_desc", "submittedAt_desc", "updatedAt_desc", "status_asc", "score_desc"), "updatedAt_desc");
         List<Map<String, Object>> rows = sessions.values().stream()
-                .filter(session -> status == null || status.equals(session.status))
+                .filter(session -> statuses == null || statuses.contains(session.status))
                 .filter(session -> result == null || result.equals(session.result))
                 .filter(session -> direction == null || direction.equals(session.reviewDirection))
                 .filter(session -> attemptType == null || attemptType.equals(session.attemptType))
@@ -1711,6 +1713,24 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         String value = query.get(key);
         if (!allowed.contains(value)) throw new ExamException(400, 40001, "invalid " + key);
         return value;
+    }
+
+    /**
+     * 逗号分隔的多值枚举过滤（status=PENDING_MANUAL_REVIEW,SUPPLEMENT_SUBMITTED）。
+     * 单值行为与 enumQuery 一致；多值里出现不认识的枚举同样 400/40001，不静默丢弃。
+     */
+    private List<String> enumListQuery(Map<String, String> query, String key, Set<String> allowed) {
+        if (!query.containsKey(key)) return null;
+        String raw = query.get(key);
+        if (raw == null || raw.isBlank()) return null;
+        List<String> values = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String value = part.trim();
+            if (value.isEmpty()) continue;
+            if (!allowed.contains(value)) throw new ExamException(400, 40001, "invalid " + key);
+            values.add(value);
+        }
+        return values.isEmpty() ? null : values;
     }
 
     private Boolean boolQuery(Map<String, String> query, String key) {

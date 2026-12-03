@@ -141,11 +141,11 @@ export function ExamPage() {
   useEffect(() => { run(() => getMyExamSessions()) }, [run])
 
   const loadPending = () => runPending(async () => {
-    const pages = await Promise.all(
-      PENDING_STATUSES.map((status) => getAdminExamSessions({ status, pageSize: 20 })),
-    )
-    const items = pages.flatMap((page) => page?.items ?? [])
-    return { ...(pages[0] as ExamSessionPage), items }
+    // 2026-12-03：后端 adminSessions 的 status 支持逗号分隔多值，一次就拿全两个状态。
+    // 原来并发查两次、每状态 20 条再合并 —— 待阅卷超过 40 份时，更早提交的那批
+    // 会永远排在后面看不见，而漏掉的正是等着人批的卷子。
+    // pageSize 从 20 提到 50：好几天堆积的阅卷队列 20 条明显不够一屏。
+    return getAdminExamSessions({ status: PENDING_STATUSES.join(','), pageSize: 50 })
   })
 
   useEffect(() => {

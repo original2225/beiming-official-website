@@ -22,9 +22,12 @@ const pendingSessions = {
 }
 
 const getMyExamSessions = vi.fn(async () => mySessions)
-const getAdminExamSessions = vi.fn(async (params?: Record<string, unknown>) =>
-  // 两个状态各请求一次；只有「待人工批阅」返回有条目，避免同一 sessionId 被渲染两次
-  params?.status === 'PENDING_MANUAL_REVIEW' ? pendingSessions : { ...pendingSessions, items: [] })
+const getAdminExamSessions = vi.fn(async (params?: Record<string, unknown>) => {
+  // 2026-12-03：组件改成一次请求带逗号分隔的多个状态（PENDING_MANUAL_REVIEW,SUPPLEMENT_SUBMITTED），
+  // 这里按集合判断，别再全等 —— 否则一条都匹配不上，待阅卷队列永远是空的。
+  const statuses = String(params?.status ?? '').split(',')
+  return statuses.includes('PENDING_MANUAL_REVIEW') ? pendingSessions : { ...pendingSessions, items: [] }
+})
 
 vi.mock('../../api/modules/account', () => ({
   getMyExamSessions: () => getMyExamSessions(),
