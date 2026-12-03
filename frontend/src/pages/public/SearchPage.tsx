@@ -4,14 +4,14 @@
  * 地址里的 `?q=` 是唯一数据源：状态全部由它派生，输入框只持有「正在敲的内容」。
  * 把关键词存进组件 state 当真相的话，刷新或从外部链接进来就丢结果、也分享不出去。
  *
- * 内容与帖子是两个互不相干的接口（/content/items 与 /community/posts），
- * 各自用一份 useRequest 管 loading / error，一边挂掉另一边照常渲染。
+ * 数据只走一个接口 `/api/v1/search`：后端用 Lucene 建索引，中文按单双字切、
+ * 同时收下全拼与首字母（打 `yq` 或 `yaoqing` 都能找到「邀请」），一次查完各类内容
+ * 再按类型分组返回。以前的 `/content/items?keyword=` 与 `/community/posts?keyword=`
+ * 是各自子串匹配、得挨个栏目搜，拼音也搜不到。
  *
- * 后端字段口径（2026-12-03 读 ContentModule.summaryMap 与 CommunityModule.postView 核对）：
- * · content/items 列表项是 contentId/type/slug/title/summary/coverUrl/category/tags/
- *   visibility/authorDisplayName/publishedAt/updatedAt —— **列表没有 status、body、
- *   categoryId、authorDisplayNameSnapshot**（那是后台 adminItemMap 的形状）；
- * · 帖子的 author 是快照对象、回复数是 commentCount，直接用 communityAdapters 归一。
+ * 快捷入口（SHORTCUTS）是另一回事：邀请码、考试、白名单这些是**功能页**，
+ * 不是文章 —— 索引里没有「页面」，写多少文章也搜不到那个页面本身。
+ * 所以另给一张静态表按功能名直达，并按角色分叉：管理员去管理页，普通用户去自己的页。
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -22,20 +22,47 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Seal } from '../../components/common/Seal'
 import { useRequest } from '../../hooks/useRequest'
-import { getActivities, getChangelogReleases, getContentItems } from '../../api/modules/public'
-import { getPosts } from '../../api/modules/community'
+import { useCurrentUser } from '../../hooks/useCurrentUser'
+import { searchSite, type SearchHit, type SiteSearchResult } from '../../api/modules/search'
 import { ROUTES } from '../../constants/routes'
-import { formatMoment, textOf } from '../../components/content/format'
-import { postTypeLabel, toPost, type CommunityPost } from '../community/communityAdapters'
-import type { PageResult } from '../../types/api'
+import { textOf } from '../../components/content/format'
 
-/** 每个分区只取前 10 条：搜索页负责「有没有」，翻页交给各栏目自己的列表页。 */
+interface Shortcut {
+  keys: string[]
+  to: string
+  label: string
+  desc: string
+  needsLogin?: boolean
+  /** 只给管理员和拥有者看 */
+  adminOnly?: boolean
+}
+
+/**
+ * 站内功能页的直达入口。表放在前端而不是后端：这些页面前端路由就是唯一真相，
+ * 不需要为了「搜得到」再在后端造一份索引。
+ */
+const SHORTCUTS: Shortcut[] = [
+  { keys: ['邀请', '邀请码', 'invite'], to: ROUTES.MY_INVITATIONS, label: '我的邀请码', desc: '发出过的邀请码与使用记录', needsLogin: true },
+  { keys: ['邀请', '邀请码', 'invite'], to: ROUTES.ADMIN_INVITATIONS, label: '邀请码管理', desc: '生成、禁用邀请码，查看使用记录', needsLogin: true, adminOnly: true },
+  { keys: ['考试', '答题', 'exam'], to: ROUTES.MY_EXAMS, label: '我的考试', desc: '考试安排与成绩', needsLogin: true },
+  { keys: ['考勤', '签到', '出勤', 'attendance'], to: ROUTES.MY_ATTENDANCE, label: '我的考勤', desc: '出勤记录与积分', needsLogin: true },
+  { keys: ['白名单', '进服', 'whitelist'], to: ROUTES.MY_WHITELIST, label: '服务器白名单', desc: '申请与管理进服资格', needsLogin: true },
+  { keys: ['通知', '消息', 'notification'], to: ROUTES.NOTIFICATIONS, label: '通知', desc: '站内通知列表', needsLogin: true },
+  { keys: ['安全', '密码', '登录', 'security'], to: ROUTES.SECURITY, label: '账号安全', desc: '密码与登录安全设置', needsLogin: true },
+  { keys: ['资料', '头像', '昵称', 'profile'], to: ROUTES.PROFILE, label: '个人资料', desc: '头像、昵称与公开信息', needsLogin: true },
+  { keys: ['状态', '在线', '服务区', 'status'], to: ROUTES.SERVER_STATUS, label: '服务器状态', desc: '服务区在线情况' },
+  { keys: ['成员', '玩家', 'member'], to: ROUTES.MEMBERS, label: '成员', desc: '站内成员列表' },
+  { keys: ['日历', '日程', 'calendar'], to: ROUTES.CALENDAR, label: '日历', desc: '活动与日程一览' },
+  { keys: ['社区', '板块', '帖子', '话题'], to: ROUTES.BOARDS, label: '社区', desc: '板块、话题与帖子' },
+]
+
+/** 每个类型只取前 10 条：搜索页负责「有没有」，翻页交给各栏目自己的列表页。 */
 const PAGE_SIZE = 10
 
 /** 摘要截断长度。按字符数算，不按字节，避免中文被截半个字。 */
 const SUMMARY_LIMIT = 120
 
-/** content 类型枚举 → 中文（与 AdminContentPage 的 TYPE_LABELS 同源，公开页不反向依赖后台文件）。 */
+/** content 类型枚举 → 中文。 */
 const CONTENT_TYPE_LABELS: Record<string, string> = {
   ANNOUNCEMENT: '公告',
   ARTICLE: '文章',
@@ -46,6 +73,14 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
   ACHIEVEMENT: '成就',
   MILESTONE: '里程碑',
   TOPIC_ENTRY: '专题入口',
+}
+
+/** 分组标题。后端 scope 是英文，展示用中文。 */
+const SCOPE_LABELS: Record<string, string> = {
+  content: '站内内容',
+  post: '社区帖子',
+  activity: '活动',
+  changelog: '更新日志',
 }
 
 /** 无结果时给的可浏览栏目。只放确实存在且公开的路由，不拼不存在的目标。 */
@@ -59,73 +94,16 @@ const COLUMN_LINKS: Array<{ label: string; to: string }> = [
   { label: '社区', to: ROUTES.BOARDS },
 ]
 
-/** content/items 公开列表项：只声明页面要读的字段，其余原样忽略。 */
-interface ContentHit {
-  contentId?: string
-  type?: string
-  title?: string
-  summary?: string
-  category?: unknown
-  publishedAt?: string
-  updatedAt?: string
-}
-
 function clip(value: string): string {
   const text = value.replace(/\s+/g, ' ').trim()
   return text.length > SUMMARY_LIMIT ? `${text.slice(0, SUMMARY_LIMIT)}…` : text
-}
-
-/**
- * 列表页不认 keyword（公告列表按分类筛、社区帖子按板块进），所以「查看更多」只跳栏目，
- * 不在地址里塞目标页读不懂的参数。
- */
-function fetchContent(term: string) {
-  return getContentItems({
-    keyword: term,
-    page: 1,
-    pageSize: PAGE_SIZE,
-  }) as unknown as Promise<PageResult<ContentHit>>
-}
-
-function fetchPosts(term: string) {
-  return getPosts({
-    keyword: term,
-    page: 1,
-    pageSize: PAGE_SIZE,
-  }) as unknown as Promise<PageResult<unknown>>
-}
-
-/** 活动公开列表：**没有 summary**，时间字段是 startAt（不是 startTime，见知识库字段真相卡）。 */
-interface ActivityHit {
-  activityId?: string
-  slug?: string
-  title?: string
-  startAt?: string
-  endAt?: string
-}
-
-interface ChangelogHit {
-  releaseId?: string
-  slug?: string
-  versionName?: string
-  title?: string
-  summary?: string
-  releasedAt?: string
-  publishedAt?: string
-}
-
-function fetchActivities(term: string) {
-  return getActivities({ keyword: term, page: 1, pageSize: PAGE_SIZE }) as unknown as Promise<PageResult<ActivityHit>>
-}
-
-function fetchChangelog(term: string) {
-  return getChangelogReleases({ keyword: term, page: 1, pageSize: PAGE_SIZE }) as unknown as Promise<PageResult<ChangelogHit>>
 }
 
 export function SearchPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const q = (searchParams.get('q') ?? '').trim()
+  const currentUser = useCurrentUser()
 
   /**
    * 输入框草稿。URL 变了（后退、外链、页内跳转）就得跟上，
@@ -138,64 +116,43 @@ export function SearchPage() {
     setDraft(q)
   }
 
-  const content = useRequest<PageResult<ContentHit>>()
-  const posts = useRequest<PageResult<unknown>>()
-  const activities = useRequest<PageResult<ActivityHit>>()
-  const changelog = useRequest<PageResult<ChangelogHit>>()
-  const { run: runContent } = content
-  const { run: runPosts } = posts
-  const { run: runActivities } = activities
-  const { run: runChangelog } = changelog
+  const result = useRequest<SiteSearchResult>()
+  const { run: runSearch } = result
 
   useEffect(() => {
     // 没关键词就不发请求：既省一次往返，也避免把「空搜索」显示成「无结果」。
     if (!q) return
-    runContent(() => fetchContent(q))
-    runPosts(() => fetchPosts(q))
-    runActivities(() => fetchActivities(q))
-    runChangelog(() => fetchChangelog(q))
-  }, [q, runContent, runPosts, runActivities, runChangelog])
+    runSearch(() => searchSite(q, PAGE_SIZE))
+  }, [q, runSearch])
 
-  /** 回车 / 点搜索都走这里：改地址而不是改 state，刷新和分享才有意义。 */
-  const submit = () => {
+  function submit() {
     const term = draft.trim()
-    navigate(term ? `${ROUTES.SEARCH}?q=${encodeURIComponent(term)}` : ROUTES.SEARCH, { replace: true })
+    if (!term) {
+      navigate(ROUTES.SEARCH)
+      return
+    }
+    navigate(`${ROUTES.SEARCH}?q=${encodeURIComponent(term)}`, { replace: term === q })
   }
 
-  const contentItems = content.data?.items ?? []
-  const contentTotal = content.data?.total ?? 0
+  /** 快捷入口不依赖接口，关键词一到就能算出来。 */
+  const shortcuts = useMemo(() => {
+    const term = q.toLowerCase()
+    if (!term) return []
+    const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'OWNER'
+    return SHORTCUTS.filter((item) => {
+      if (item.adminOnly && !isAdmin) return false
+      return item.keys.some((key) => key.toLowerCase().includes(term) || term.includes(key.toLowerCase()))
+    })
+  }, [q, currentUser?.role])
 
-  const postItems = useMemo(
-    () =>
-      (posts.data?.items ?? [])
-        .map(toPost)
-        .filter((post): post is CommunityPost => post !== null),
-    [posts.data],
-  )
-  const postsTotal = posts.data?.total ?? 0
+  const total = result.data?.total ?? 0
+  const groups = result.data?.groups ?? []
 
-  const activityItems = activities.data?.items ?? []
-  const activityTotal = activities.data?.total ?? 0
-  const changelogItems = changelog.data?.items ?? []
-  const changelogTotal = changelog.data?.total ?? 0
+  /** 首帧还没开始请求时 loading 为 false，用「有词但还没有数据」补上，避免闪一下空态。 */
+  const initialLoading = result.loading || (q !== '' && !result.data && !result.error)
+  const noResults = !!q && !result.loading && !result.error && !!result.data && total === 0 && shortcuts.length === 0
 
-  const sources = [content, posts, activities, changelog]
-  /** 全部分区都还没回来的首次加载；只有这时用整块加载态，避免它和分区占位叠着显示。 */
-  const initialLoading = sources.every((source) => source.loading)
-  const finished = sources.every((source) => !source.loading)
-  /** 所有分区都确实查完、都没报错、都为 0 —— 才叫「无结果」；任一分区失败不冒充空。 */
-  const noResults =
-    finished &&
-    sources.every((source) => !source.error) &&
-    contentTotal === 0 &&
-    postsTotal === 0 &&
-    activityTotal === 0 &&
-    changelogTotal === 0
-
-  const retryContent = () => runContent(() => fetchContent(q))
-  const retryPosts = () => runPosts(() => fetchPosts(q))
-  const retryActivities = () => runActivities(() => fetchActivities(q))
-  const retryChangelog = () => runChangelog(() => fetchChangelog(q))
+  const retry = () => runSearch(() => searchSite(q, PAGE_SIZE))
 
   return (
     <PageLayout variant="public">
@@ -207,7 +164,8 @@ export function SearchPage() {
             全站搜索
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-secondary">
-            检索站内内容、社区帖子、活动与更新日志，标题或正文命中即会列出。资源与素材库体量大，请从对应栏目浏览。
+            一次检索站内内容与社区帖子，支持拼音（打 <code className="text-ochre">yq</code> 或{' '}
+            <code className="text-ochre">yaoqing</code> 都能找到「邀请」）与分类命中。资源与素材库体量大，请从对应栏目浏览。
           </p>
           <InkStroke className="mt-5" />
         </header>
@@ -241,12 +199,12 @@ export function SearchPage() {
           </button>
         </form>
 
-        {/* 未输入：给搜索建议 + 可浏览栏目，不伪造「热门搜索」这类数据。 */}
+        {/* 未输入：给可浏览栏目，不伪造「热门搜索」这类数据。 */}
         {!q && (
           <div className="panel-ink p-6">
             <h2 className="font-display text-base text-text-primary">输入关键词开始搜索</h2>
             <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              搜索覆盖站内公开内容与社区帖子。未命中时可以换一个更短的关键词，或按栏目浏览。
+              搜索覆盖站内公开内容与社区帖子，支持中文、拼音与分类名。未命中时可以换一个更短的关键词，或按栏目浏览。
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {COLUMN_LINKS.map((item) => (
@@ -258,17 +216,65 @@ export function SearchPage() {
           </div>
         )}
 
-        {/* 搜索中：两个接口都还在路上时才显示，避免有结果了还挂着「正在检索」。 */}
-        {q && initialLoading && (
-          <LoadingState text={`正在检索「${q}」`} />
+        {q && initialLoading && <LoadingState text={`正在检索「${q}」`} />}
+
+        {q && !initialLoading && result.error && <ErrorState message="搜索暂时不可用" onRetry={retry} />}
+
+        {/* 快捷入口独立于搜索结果：搜「邀请」时内容可能是 0，但这里应该能到页面 */}
+        {q && shortcuts.length > 0 && (
+          <section aria-labelledby="search-shortcut-heading" className="mb-8">
+            <div className="mb-3 flex items-baseline justify-between gap-2 border-b border-rim pb-2">
+              <h2 id="search-shortcut-heading" className="font-display text-base text-text-primary">
+                站内入口
+              </h2>
+              <span className="text-xs text-text-muted">按功能名直达</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {shortcuts.map((item) => (
+                <Link
+                  key={`${item.to}-${item.label}`}
+                  to={item.to}
+                  className="group flex flex-col gap-0.5 border border-rim bg-surface-dark px-4 py-3 transition-colors
+                    hover:border-indigo focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60"
+                >
+                  <span className="flex items-center gap-2 font-display text-sm text-text-primary transition-colors group-hover:text-indigo">
+                    {item.label}
+                    {item.needsLogin && <span className="text-[11px] text-text-muted">需登录</span>}
+                  </span>
+                  <span className="text-xs text-text-muted">{item.desc}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
 
-        {/* 无结果：两边都查完且都为空。 */}
-        {q && noResults && (
+        {/* 分组结果：后端按 content / post 分发，前端按 scope 渲染 */}
+        {q && !initialLoading && !result.error && groups.length > 0 && (
+          <div className="space-y-8">
+            {groups.map((group) => (
+              <section key={group.scope} aria-labelledby={`search-${group.scope}-heading`}>
+                <div className="mb-3 flex items-baseline justify-between gap-2 border-b border-rim pb-2">
+                  <h2 id={`search-${group.scope}-heading`} className="font-display text-base text-text-primary">
+                    {SCOPE_LABELS[group.scope] ?? group.scope}
+                  </h2>
+                  <span className="text-xs text-jade">共 {group.items.length} 条</span>
+                </div>
+                <ol className="space-y-3">
+                  {group.items.map((item) => (
+                    <li key={item.id}>{renderHit(item)}</li>
+                  ))}
+                </ol>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* 无结果：请求成功、没有命中、快捷入口也没有 */}
+        {noResults && (
           <div className="panel-ink p-6">
             <h2 className="font-display text-base text-text-primary">没有找到与「{q}」相关的内容</h2>
             <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              可以换一个关键词，或按栏目浏览站点内容。
+              可以换一个更短的关键词，或者按栏目浏览。支持拼音：打 <code className="text-ochre">yaoqing</code> 也能找到「邀请」。
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {COLUMN_LINKS.map((item) => (
@@ -277,261 +283,50 @@ export function SearchPage() {
                 </Link>
               ))}
             </div>
-          </div>
-        )}
-
-        {q && !initialLoading && !noResults && (
-          <div className="space-y-8">
-            {/* ── 站内内容 ── */}
-            <section aria-labelledby="search-content-heading">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
-                <h2 id="search-content-heading" className="font-display text-base text-text-primary">
-                  站内内容
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  {!content.loading && !content.error && (
-                    <span className={contentTotal > 0 ? 'text-jade' : 'text-text-muted'}>
-                      共 {contentTotal} 条
-                    </span>
-                  )}
-                  {!content.loading && !content.error && contentTotal > contentItems.length && (
-                    <Link to={ROUTES.ANNOUNCEMENTS} className="text-ochre hover:text-indigo transition-colors">
-                      查看更多
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              {content.loading && <p className="text-sm text-text-muted">正在检索内容……</p>}
-
-              {!content.loading && content.error && (
-                <ErrorState message="站内内容检索失败" onRetry={retryContent} />
-              )}
-
-              {!content.loading && !content.error && contentItems.length === 0 && (
-                <p className="text-sm text-text-muted">没有匹配的站内内容。</p>
-              )}
-
-              {!content.loading && !content.error && contentItems.length > 0 && (
-                <ol className="space-y-3">
-                  {contentItems.map((item) => {
-                    const contentId = textOf(item.contentId)
-                    if (!contentId) return null
-                    const type = textOf(item.type)
-                    const summary = textOf(item.summary)
-                    const stamp = formatMoment(item.updatedAt || item.publishedAt)
-                    return (
-                      <li key={contentId}>
-                        {/* content 列表没有独立详情路由，本站唯一的内容详情页是 /announcements/:contentId，
-                            它按 contentId 直接读 /content/items/{id}，各类内容都能渲染。 */}
-                        <Link
-                          to={`${ROUTES.ANNOUNCEMENTS}/${contentId}`}
-                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
-                            focus-visible:ring-1 focus-visible:ring-ochre/60"
-                        >
-                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                            {type && (
-                              <span className="shrink-0 text-xs text-ochre">
-                                {CONTENT_TYPE_LABELS[type] ?? type}
-                              </span>
-                            )}
-                            <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
-                              {textOf(item.title) || '无标题'}
-                            </h3>
-                          </div>
-                          {summary && (
-                            <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{clip(summary)}</p>
-                          )}
-                          {stamp && <p className="mt-2 text-xs text-text-muted">更新于 {stamp}</p>}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-            </section>
-
-            {/* ── 社区帖子 ── */}
-            <section aria-labelledby="search-posts-heading">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
-                <h2 id="search-posts-heading" className="font-display text-base text-text-primary">
-                  社区帖子
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  {!posts.loading && !posts.error && (
-                    <span className={postsTotal > 0 ? 'text-jade' : 'text-text-muted'}>
-                      共 {postsTotal} 条
-                    </span>
-                  )}
-                  {!posts.loading && !posts.error && postsTotal > postItems.length && (
-                    <Link to={ROUTES.BOARDS} className="text-ochre hover:text-indigo transition-colors">
-                      查看更多
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              {posts.loading && <p className="text-sm text-text-muted">正在检索帖子……</p>}
-
-              {!posts.loading && posts.error && (
-                <ErrorState message="社区帖子检索失败" onRetry={retryPosts} />
-              )}
-
-              {!posts.loading && !posts.error && postItems.length === 0 && (
-                <p className="text-sm text-text-muted">没有匹配的社区帖子。</p>
-              )}
-
-              {!posts.loading && !posts.error && postItems.length > 0 && (
-                <ol className="space-y-3">
-                  {postItems.map((post) => {
-                    const typeLabel = postTypeLabel(post.type)
-                    const summary = textOf(post.summary)
-                    const stamp = formatMoment(post.createdAt)
-                    return (
-                      <li key={post.postId}>
-                        <Link
-                          to={ROUTES.POST.replace(':postId', post.postId)}
-                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
-                            focus-visible:ring-1 focus-visible:ring-ochre/60"
-                        >
-                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                            {typeLabel && <span className="shrink-0 text-xs text-ochre">{typeLabel}</span>}
-                            <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
-                              {post.title}
-                            </h3>
-                          </div>
-                          {summary && (
-                            <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{clip(summary)}</p>
-                          )}
-                          {stamp && <p className="mt-2 text-xs text-text-muted">{stamp}</p>}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-            </section>
-
-            {/* ── 活动 ── */}
-            <section aria-labelledby="search-activity-heading">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
-                <h2 id="search-activity-heading" className="font-display text-base text-text-primary">
-                  活动
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  {!activities.loading && !activities.error && (
-                    <span className={activityTotal > 0 ? 'text-jade' : 'text-text-muted'}>
-                      共 {activityTotal} 条
-                    </span>
-                  )}
-                  {!activities.loading && !activities.error && activityTotal > activityItems.length && (
-                    <Link to={ROUTES.ACTIVITIES} className="text-ochre hover:text-indigo transition-colors">
-                      查看更多
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              {activities.loading && <p className="text-sm text-text-muted">正在检索活动……</p>}
-
-              {!activities.loading && activities.error && (
-                <ErrorState message="活动检索失败" onRetry={retryActivities} />
-              )}
-
-              {!activities.loading && !activities.error && activityItems.length === 0 && (
-                <p className="text-sm text-text-muted">没有匹配的活动。</p>
-              )}
-
-              {!activities.loading && !activities.error && activityItems.length > 0 && (
-                <ol className="space-y-3">
-                  {activityItems.map((item) => {
-                    const key = textOf(item.activityId) || textOf(item.slug)
-                    if (!key) return null
-                    const start = formatMoment(item.startAt)
-                    return (
-                      <li key={key}>
-                        <Link
-                          to={ROUTES.ACTIVITY_DETAIL.replace(':id', textOf(item.slug) || key)}
-                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
-                            focus-visible:ring-1 focus-visible:ring-ochre/60"
-                        >
-                          <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
-                            {textOf(item.title) || '未命名活动'}
-                          </h3>
-                          {start && <p className="mt-2 text-xs text-text-muted">开始于 {start}</p>}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-            </section>
-
-            {/* ── 更新日志 ── */}
-            <section aria-labelledby="search-changelog-heading">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-rim pb-2">
-                <h2 id="search-changelog-heading" className="font-display text-base text-text-primary">
-                  更新日志
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  {!changelog.loading && !changelog.error && (
-                    <span className={changelogTotal > 0 ? 'text-jade' : 'text-text-muted'}>
-                      共 {changelogTotal} 条
-                    </span>
-                  )}
-                  {!changelog.loading && !changelog.error && changelogTotal > changelogItems.length && (
-                    <Link to={ROUTES.CHANGELOG} className="text-ochre hover:text-indigo transition-colors">
-                      查看更多
-                    </Link>
-                  )}
-                </div>
-              </div>
-
-              {changelog.loading && <p className="text-sm text-text-muted">正在检索更新日志……</p>}
-
-              {!changelog.loading && changelog.error && (
-                <ErrorState message="更新日志检索失败" onRetry={retryChangelog} />
-              )}
-
-              {!changelog.loading && !changelog.error && changelogItems.length === 0 && (
-                <p className="text-sm text-text-muted">没有匹配的更新日志。</p>
-              )}
-
-              {!changelog.loading && !changelog.error && changelogItems.length > 0 && (
-                <ol className="space-y-3">
-                  {changelogItems.map((item) => {
-                    const key = textOf(item.releaseId) || textOf(item.slug)
-                    if (!key) return null
-                    const version = textOf(item.versionName)
-                    const summary = textOf(item.summary)
-                    const stamp = formatMoment(item.releasedAt || item.publishedAt)
-                    return (
-                      <li key={key}>
-                        <Link
-                          to={ROUTES.CHANGELOG_DETAIL.replace(':id', textOf(item.slug) || key)}
-                          className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
-                            focus-visible:ring-1 focus-visible:ring-ochre/60"
-                        >
-                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                            {version && <span className="shrink-0 text-xs text-ochre">{version}</span>}
-                            <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
-                              {textOf(item.title) || '无标题'}
-                            </h3>
-                          </div>
-                          {summary && (
-                            <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{clip(summary)}</p>
-                          )}
-                          {stamp && <p className="mt-2 text-xs text-text-muted">{stamp}</p>}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-            </section>
           </div>
         )}
       </div>
     </PageLayout>
+  )
+}
+
+/** 一条结果。URL 由后端给，前端不猜 —— 内容和帖子的详情页路由不是一套。 */
+function renderHit(item: SearchHit) {
+  const title = textOf(item.title)
+  const summary = textOf(item.summary)
+  const url = textOf(item.url)
+  const kind = textOf(item.kind)
+  const type = textOf(item.type)
+
+  if (!url) return null
+
+  return (
+    <Link
+      to={url}
+      className="group block panel-ink p-4 transition-colors hover:border-indigo focus:outline-none
+        focus-visible:ring-1 focus-visible:ring-ochre/60"
+    >
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {kind === 'content' && type && (
+          <span className="shrink-0 text-xs text-ochre">{CONTENT_TYPE_LABELS[type] ?? type}</span>
+        )}
+        {kind === 'post' && item.boardName && (
+          <span className="shrink-0 text-xs text-ochre">{item.boardName}</span>
+        )}
+        <h3 className="font-display text-base text-text-primary transition-colors group-hover:text-indigo">
+          {title || '无标题'}
+        </h3>
+      </div>
+      {summary && <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{clip(summary)}</p>}
+      {kind === 'post' && item.tags && item.tags.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {item.tags.slice(0, 4).map((tag) => (
+            <span key={tag} className="text-[11px] text-text-muted">
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
+    </Link>
   )
 }

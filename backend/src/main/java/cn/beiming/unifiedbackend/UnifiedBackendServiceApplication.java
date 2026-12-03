@@ -38,6 +38,7 @@ import org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGe
                 "cn.beiming.onboarding",
                 "cn.beiming.exam",
                 "cn.beiming.whitelist",
+                "cn.beiming.search",
                 "cn.beiming.attendance",
                 "cn.beiming.portalcore",
                 "cn.beiming.guide",

@@ -791,6 +791,35 @@ class CommunityStore {
         return pageRows(rows, page, pageSize);
     }
 
+    /**
+     * 站内搜索：导出全部「已通过审核」的帖子，供 Lucene 建索引。
+     *
+     * <p>只收 APPROVED 且未下线未删除的：待审、驳回、下线的帖子搜到点进去是 404/403，
+     * 比搜不到更糟。话题标签原样导出 —— 搜「公告」要能出所有带 #公告 的帖子。
+     */
+    List<Map<String, Object>> indexDocs() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (PostRecord post : posts.values()) {
+            if (!"APPROVED".equals(post.status)) continue;
+            if (post.deletedAt != null || post.offlineAt != null) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", post.postId);
+            row.put("title", post.title);
+            row.put("summary", post.summary);
+            row.put("body", post.body);
+            row.put("boardId", post.boardId);
+            row.put("tags", post.tags == null ? List.of() : new ArrayList<>(post.tags));
+            String boardName = null;
+            if (post.boardId != null && boards.containsKey(post.boardId)) {
+                BoardRecord board = boards.get(post.boardId);
+                if (board != null && board.name != null) boardName = board.name;
+            }
+            row.put("boardName", boardName);
+            rows.add(row);
+        }
+        return rows;
+    }
+
     Map<String, Object> publicBoard(String boardId) {
         BoardRecord board = requirePublicBoard(boardId);
         Map<String, Object> view = boardView(board);

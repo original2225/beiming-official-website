@@ -1,0 +1,205 @@
+package cn.beiming.search;
+
+import cn.beiming.community.CommunitySearchDocExporter;
+import cn.beiming.content.ContentSearchDocExporter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * 官网全站搜索：把内容与帖子索引进 Lucene，再用中文单双字 + 拼音三形态去查。
+ *
+ * <p><b>为什么每次都重建索引</b>：全站公开内容现在是两位数，一次 deleteAll + upsertAll
+ * 是毫秒级；换成增量同步要维护版本号、要处理删除、要在各模块的写路径上挂钩子，
+ * 换来的收益为零。用「指纹」挡住没变化的重复重建：内容没改就不碰索引。
+ * 等内容上千了再谈增量，那时再引入 updatedAt 游标。
+ *
+ * <p><b>分类名也进索引</b>（见 {@code indexDocs} 注释）：搜「指南」要能出所有指南类内容，
+ * 哪怕那篇文章里没有「指南」两个字。这和云盘那边「不要把 kind 放进可检索字段」是
+ * 相反的取舍 —— kind 每条都一样（文件/文件夹），进了索引就是噪音；分类名有区分度。
+ */
+@Service
+public class SiteSearchService {
+
+    private static final Logger log = LoggerFactory.getLogger(SiteSearchService.class);
+
+    private final SearchIndex index;
+    private final ContentSearchDocExporter content;
+    private final CommunitySearchDocExporter community;
+
+    private final Object rebuildLock = new Object();
+    private volatile String builtFingerprint = null;
+
+    public SiteSearchService(SearchIndex index,
+                             ContentSearchDocExporter content,
+                             CommunitySearchDocExporter community) {
+        this.index = index;
+        this.content = content;
+        this.community = community;
+    }
+
+    /** 搜索。返回按类型分好组的结果，前端直接渲染。 */
+    public Map<String, Object> search(String keyword, int limitPerType) {
+        String q = keyword == null ? "" : keyword.trim();
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (q.isEmpty()) {
+            out.put("keyword", "");
+            out.put("total", 0);
+            out.put("groups", List.of());
+            return out;
+        }
+
+        List<SearchDoc> docs = collectDocs();
+        ensureIndexed(docs);
+
+        List<SearchIndex.Hit> hits = index.search(q, Math.max(1, Math.min(limitPerType, 50)) * 4);
+
+        // 按 scope 分组保序：内容 → 帖子 → 其它（以后接活动/更新日志就自然落进来）
+        List<String> order = List.of("content", "post", "activity", "changelog");
+        Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
+        for (String scope : order) grouped.put(scope, new ArrayList<>());
+
+        int total = 0;
+        for (SearchIndex.Hit hit : hits) {
+            SearchDoc doc = hit.doc();
+            Map<String, Object> item = new LinkedHashMap<>(doc.payload());
+            // scope 与 title 都是 Store.NO，只能从 payload 里读回
+            String scope = Objects.toString(item.get("kind"), "content");
+            item.putIfAbsent("title", doc.title());
+            item.put("score", Math.round(hit.score() * 1000) / 1000.0);
+            grouped.computeIfAbsent(scope, k -> new ArrayList<>()).add(item);
+            total++;
+        }
+
+        List<Map<String, Object>> groups = new ArrayList<>();
+        for (Map.Entry<String, List<Map<String, Object>>> entry : grouped.entrySet()) {
+            if (entry.getValue().isEmpty()) continue;
+            Map<String, Object> group = new LinkedHashMap<>();
+            group.put("scope", entry.getKey());
+            group.put("items", entry.getValue());
+            groups.add(group);
+        }
+
+        out.put("keyword", q);
+        out.put("total", total);
+        out.put("groups", groups);
+        return out;
+    }
+
+    /** 各模块导出 → 统一文档形状。以后接活动/更新日志只需在这里加一段。 */
+    private List<SearchDoc> collectDocs() {
+        long started = System.nanoTime();
+        List<SearchDoc> docs = new ArrayList<>();
+
+        for (Map<String, Object> row : content.exportDocs()) {
+            String id = str(row.get("id"));
+            if (id == null) continue;
+            Map<String, String> extra = new LinkedHashMap<>();
+            putIfText(extra, "summary", row.get("summary"));
+            putIfText(extra, "body", row.get("body"));
+            // 分类名与标签名进 extra：搜分类名要能命中整类
+            putIfText(extra, "category", row.get("category"));
+            putIfText(extra, "tags", joinList(row.get("tags")));
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("id", id);
+            payload.put("kind", "content");
+            // title / scope 在 Lucene 里是 Store.NO（只索引不存），命中后取不回来 ——
+            // 所以正文标题也往 payload 里放一份，payload 是整串存下来的。
+            payload.put("title", str(row.get("title")));
+            payload.put("slug", row.get("slug"));
+            payload.put("type", row.get("type"));
+            payload.put("summary", row.get("summary"));
+            payload.put("categoryName", row.get("category"));
+            payload.put("url", "/announcements/" + id);
+
+            docs.add(new SearchDoc(id, str(row.get("title")), "content", extra, payload));
+        }
+
+        for (Map<String, Object> row : community.exportDocs()) {
+            String id = str(row.get("id"));
+            if (id == null) continue;
+            Map<String, String> extra = new LinkedHashMap<>();
+            putIfText(extra, "summary", row.get("summary"));
+            putIfText(extra, "body", row.get("body"));
+            // 帖子的话题标签就是「分类」：搜「公告」要能出所有带 #公告 的帖子
+            putIfText(extra, "tags", joinList(row.get("tags")));
+            putIfText(extra, "board", row.get("boardName"));
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("id", id);
+            payload.put("kind", "post");
+            payload.put("title", str(row.get("title")));
+            payload.put("summary", row.get("summary"));
+            payload.put("boardId", row.get("boardId"));
+            payload.put("boardName", row.get("boardName"));
+            payload.put("tags", row.get("tags"));
+            payload.put("url", "/community/posts/" + id);
+
+            docs.add(new SearchDoc(id, str(row.get("title")), "post", extra, payload));
+        }
+
+        log.debug("站内搜索收集文档 {} 篇，用时 {} ms", docs.size(), (System.nanoTime() - started) / 1_000_000);
+        return docs;
+    }
+
+    /**
+     * 指纹没变就不重建。指纹取「id + 标题 + 附加文本」，漏掉正文改动的情况：
+     * 正文改了指纹会变（body 在 extra 里），所以实际能覆盖。
+     */
+    private void ensureIndexed(List<SearchDoc> docs) {
+        String fingerprint = fingerprint(docs);
+        if (Objects.equals(fingerprint, builtFingerprint) && index.docCount() > 0) {
+            return;
+        }
+        synchronized (rebuildLock) {
+            if (Objects.equals(fingerprint, builtFingerprint) && index.docCount() > 0) {
+                return;
+            }
+            index.deleteAll();
+            index.upsertAll(docs);
+            builtFingerprint = fingerprint;
+            log.info("站内搜索索引重建：{} 篇", docs.size());
+        }
+    }
+
+    private String fingerprint(List<SearchDoc> docs) {
+        List<SearchDoc> sorted = new ArrayList<>(docs);
+        sorted.sort(Comparator.comparing(SearchDoc::id));
+        StringBuilder sb = new StringBuilder();
+        for (SearchDoc doc : sorted) {
+            sb.append(doc.id()).append('\u0001')
+              .append(doc.title()).append('\u0001')
+              .append(doc.extra()).append('\u0002');
+        }
+        return Integer.toHexString(sb.toString().hashCode()) + ":" + sorted.size();
+    }
+
+    private static String str(Object value) {
+        if (value == null) return null;
+        String s = value.toString();
+        return s.isBlank() ? null : s;
+    }
+
+    private static void putIfText(Map<String, String> target, String key, Object value) {
+        String s = str(value);
+        if (s != null) target.put(key, s);
+    }
+
+    private static String joinList(Object value) {
+        if (!(value instanceof List<?> list) || list.isEmpty()) return null;
+        List<String> parts = new ArrayList<>();
+        for (Object element : list) {
+            String s = str(element);
+            if (s != null) parts.add(s);
+        }
+        return parts.isEmpty() ? null : String.join(" ", parts);
+    }
+}

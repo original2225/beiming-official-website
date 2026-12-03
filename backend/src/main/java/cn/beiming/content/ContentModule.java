@@ -1390,6 +1390,43 @@ class ContentStore {
         return page(rows, page.page, page.pageSize);
     }
 
+    /**
+     * 站内搜索：导出全部「公开可见」的内容，供 Lucene 建索引。
+     *
+     * <p>分类名和标签名一起导出 —— 用户搜「指南」时，哪怕文章标题正文里没有这两个字，
+     * 只要它归在「指南」这一类下，也应该出现。这是「分类准入索引」，不是分类过滤。
+     */
+    synchronized List<Map<String, Object>> indexDocs() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ContentItem item : items.values()) {
+            if (!publicVisible(item)) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", item.contentId);
+            row.put("title", item.title);
+            row.put("slug", item.slug);
+            row.put("type", item.type);
+            row.put("summary", item.summary);
+            row.put("body", item.body);
+            String categoryName = null;
+            if (item.categoryId != null && categories.containsKey(item.categoryId)) {
+                Object name = categoryMap(categories.get(item.categoryId)).get("name");
+                categoryName = name == null ? null : name.toString();
+            }
+            row.put("category", categoryName);
+            List<String> tagNames = new ArrayList<>();
+            if (item.tagIds != null) {
+                for (String tagId : item.tagIds) {
+                    if (!tags.containsKey(tagId)) continue;
+                    Object name = tagMap(tags.get(tagId)).get("name");
+                    if (name != null) tagNames.add(name.toString());
+                }
+            }
+            row.put("tags", tagNames);
+            rows.add(row);
+        }
+        return rows;
+    }
+
     synchronized Map<String, Object> publicItem(String contentId) {
         ContentItem item = requireItem(contentId);
         if (!publicVisible(item)) {
