@@ -44,6 +44,8 @@ import { AttendancePage } from '../pages/account/AttendancePage'
 
 // 社区
 import { BoardListPage } from '../pages/community/BoardListPage'
+import { TopicsPage } from '../pages/community/TopicsPage'
+import { TopicPostsPage } from '../pages/community/TopicPostsPage'
 import { PostListPage } from '../pages/community/PostListPage'
 import { PostDetailPage } from '../pages/community/PostDetailPage'
 import { NewPostPage } from '../pages/community/NewPostPage'
@@ -177,6 +179,8 @@ export function AppRouter() {
       {/* 社区 */}
       {shell(ROUTES.BOARDS, <BoardListPage />, direction)}
       {shell(ROUTES.BOARD, <PostListPage />, direction)}
+      {shell(ROUTES.TOPICS, <TopicsPage />, direction)}
+      {shell(ROUTES.TOPIC, <TopicPostsPage />, direction)}
       {shell(ROUTES.POST, <PostDetailPage />, direction)}
       {shell(ROUTES.NEW_POST, <ProtectedRoute><NewPostPage /></ProtectedRoute>, direction)}
 

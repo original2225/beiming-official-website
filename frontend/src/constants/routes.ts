@@ -39,6 +39,8 @@ export const ROUTES = {
   // 社区
   BOARDS: '/community',
   BOARD: '/community/boards/:boardId',
+  TOPICS: '/community/topics',
+  TOPIC: '/community/topics/:tag',
   POST: '/community/posts/:postId',
   NEW_POST: '/community/new',
 

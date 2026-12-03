@@ -10,7 +10,7 @@
 
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutGrid, Plus } from 'lucide-react'
+import { Hash, LayoutGrid, Plus } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -48,13 +48,22 @@ export function BoardListPage() {
         seal="社"
         subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
         action={
-          <Link
-            to={ROUTES.NEW_POST}
-            className="btn-ink text-xs inline-flex items-center gap-2 self-start"
-          >
-            <Plus size={14} />
-            发帖
-          </Link>
+          <div className="flex items-center gap-2 self-start">
+            <Link
+              to={ROUTES.TOPICS}
+              className="btn-ink-ghost text-xs inline-flex items-center gap-2"
+            >
+              <Hash size={14} />
+              话题
+            </Link>
+            <Link
+              to={ROUTES.NEW_POST}
+              className="btn-ink text-xs inline-flex items-center gap-2"
+            >
+              <Plus size={14} />
+              发帖
+            </Link>
+          </div>
         }
       />
 
