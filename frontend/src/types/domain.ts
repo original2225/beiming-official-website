@@ -64,7 +64,7 @@ export interface GuideSummary {
   updatedAt: string
 }
 
-/** 素材列表项，素材展示页和首页精选区用 */
+/** 素材列表项。后端 `coverAsset.publicAssetUrl` / `author.displayName` 经 public.ts 归一到 coverUrl / authorName。 */
 export interface MaterialSummary {
   materialId: string
   title: string
@@ -72,6 +72,12 @@ export interface MaterialSummary {
   featured: boolean
   authorName: string
   coverUrl?: string
+  kind?: string
+  category?: string
+  summary?: string
+  tags?: string[]
+  licenseType?: string
+  publishedAt?: string
 }
 
 /** 活动列表项，活动列表页和首页活动日历用 */

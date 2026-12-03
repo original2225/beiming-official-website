@@ -137,6 +137,41 @@ function mapPage<T, U>(page: PageResult<T>, mapper: (item: T) => U): PageResult<
   }
 }
 
+/** 后端素材项：封面在 `coverAsset.publicAssetUrl`，作者在 `author.displayName`。 */
+type BackendMaterial = Partial<MaterialSummary> & {
+  coverAsset?: { publicAssetUrl?: unknown } | null
+  category?: BackendCategory
+  author?: { displayName?: unknown } | null
+  license?: { licenseType?: unknown } | null
+  status?: unknown
+}
+
+function mapMaterial(material: BackendMaterial): MaterialSummary {
+  return {
+    materialId: String(material.materialId ?? ''),
+    title: String(material.title ?? ''),
+    slug: String(material.slug ?? ''),
+    featured: material.featured === true || material.status === 'FEATURED',
+    authorName:
+      typeof material.author?.displayName === 'string' ? material.author.displayName : '',
+    coverUrl:
+      typeof material.coverAsset?.publicAssetUrl === 'string'
+        ? material.coverAsset.publicAssetUrl
+        : typeof material.coverUrl === 'string'
+          ? material.coverUrl
+          : undefined,
+    kind: typeof material.kind === 'string' ? material.kind : undefined,
+    category: categoryName(material.category),
+    summary: typeof material.summary === 'string' ? material.summary : undefined,
+    tags: Array.isArray(material.tags)
+      ? material.tags.filter((tag): tag is string => typeof tag === 'string')
+      : [],
+    licenseType:
+      typeof material.license?.licenseType === 'string' ? material.license.licenseType : undefined,
+    publishedAt: typeof material.publishedAt === 'string' ? material.publishedAt : undefined,
+  }
+}
+
 // ── 内容 ──
 export const getHome = () => get<unknown>(ep.content.home())
 export const getContentItems = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<ContentSummary>>(ep.content.items(), { params })
@@ -178,9 +213,22 @@ export const getExternalChannels = () => get<unknown>(ep.guide.externalChannels(
 export const getRulesCurrent = () => get<unknown>(ep.guide.rulesCurrent())
 
 // ── 素材 ──
-export const getFeaturedMaterials = () => get<MaterialSummary[]>(ep.material.featured())
-export const getMaterials = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<MaterialSummary>>(ep.material.list(), { params })
+export const getFeaturedMaterials = async () => {
+  const page = await get<{ items?: BackendMaterial[] }>(ep.material.featured())
+  return (page.items ?? []).map(mapMaterial)
+}
+export const getMaterials = async (params?: Record<string, string | number | boolean | undefined>) =>
+  mapPage(await get<PageResult<BackendMaterial>>(ep.material.list(), { params }), mapMaterial)
 export const getMaterialDetail = (materialId: string) => get<unknown>(ep.material.detail(materialId))
+export const getMaterialCategories = async () => {
+  const page = await get<{ items?: Array<{ categoryId?: unknown; name?: unknown }> }>(
+    ep.material.categories(),
+  )
+  return (page.items ?? []).map((category) => ({
+    categoryId: String(category.categoryId ?? ''),
+    name: String(category.name ?? ''),
+  }))
+}
 
 // ── 活动 ──
 export const getActivities = (params?: Record<string, string | number | boolean | undefined>) => get<PageResult<ActivitySummary>>(ep.activity.events(), { params })
