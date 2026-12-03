@@ -220,7 +220,7 @@ class ExamApiContractTest {
         performJson(post("/api/v1/exams/me/sessions/" + reviewId + "/submit").header("Authorization", bearer("supplement-token")),
                 Map.of("idempotencyKey", "supp-submit-1", "answers", answers()), 200);
         JsonNode supplementRequest = performJson(patch("/api/v1/exams/admin/sessions/" + reviewId + "/request-supplement").header("Authorization", bearer("admin-token")),
-                Map.of("idempotencyKey", "supp-admin-1", "questionIds", List.of("q-redstone-short"), "publicComment", "补充说明", "supplementDueAt", "2026-05-30T12:00:00Z", "reason", "needs detail"), 200);
+                Map.of("idempotencyKey", "supp-admin-1", "questionIds", List.of("q-redstone-short"), "publicComment", "补充说明", "supplementDueAt", java.time.Instant.now().plusSeconds(7L * 24 * 60 * 60).toString(), "reason", "needs detail"), 200);
         assertThat(supplementRequest.at("/data/status").asText()).isEqualTo("NEEDS_SUPPLEMENT");
         JsonNode supplemented = performJson(patch("/api/v1/exams/me/sessions/" + reviewId + "/supplement").header("Authorization", bearer("supplement-token")),
                 Map.of("idempotencyKey", "supp-user-1", "answers", List.of(Map.of("questionId", "q-redstone-short", "textAnswer", "补充内容"))), 200);
@@ -414,9 +414,14 @@ class ExamApiContractTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
-                .andExpect(status().is(status))
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString());
+        String raw = result.getResponse().getContentAsString();
+        int actual = result.getResponse().getStatus();
+        // 状态不符时把响应体一起抛出来 —— 只报 expected/actual 时根本看不出是哪个校验拦下的。
+        if (actual != status) {
+            throw new AssertionError("expected " + status + " but was " + actual + " body=" + raw);
+        }
+        return objectMapper.readTree(raw);
     }
 
     private JsonNode performJson(MockHttpServletRequestBuilder builder, Map<String, Object> body, int status, int code) throws Exception {

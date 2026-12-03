@@ -368,7 +368,11 @@ class ExamController {
 }
 
 class ExamStore implements cn.beiming.core.ExamHandoffResolver {
+    /** 仅保留给演示/种子数据；运行时字段一律走 nowIso()。
+     *  以前 41 处全引用它，考试的开始、保存、提交、批阅时间全停在 2026-05-23T12:00:00Z。 */
     private static final String NOW = "2026-05-23T12:00:00Z";
+    /** 运行时的真实时间戳（UTC 带 Z）。 */
+    private static String nowIso() { return java.time.Instant.now().toString(); }
     private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL");
     /**
      * 服型（花蝉 2026-11-27 定）：考核内容分岔的维度。
@@ -486,8 +490,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         // 服型：NULL 表示两服共用，别硬塞成 MODPACK，否则通用题就变成整合包专属了
         question.serverType = row.get("serverType") == null ? null : String.valueOf(row.get("serverType"));
         question.version = row.get("version") instanceof Number number ? number.intValue() : 1;
-        question.createdAt = row.get("createdAt") == null ? NOW : String.valueOf(row.get("createdAt"));
-        question.updatedAt = row.get("updatedAt") == null ? NOW : String.valueOf(row.get("updatedAt"));
+        question.createdAt = row.get("createdAt") == null ? nowIso() : String.valueOf(row.get("createdAt"));
+        question.updatedAt = row.get("updatedAt") == null ? nowIso() : String.valueOf(row.get("updatedAt"));
         return question;
     }
 
@@ -507,8 +511,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         template.contentRuleVersion = row.get("contentRuleVersion") == null ? null : String.valueOf(row.get("contentRuleVersion"));
         template.retakeCooldownHours = row.get("retakeCooldownHours") instanceof Number number ? number.intValue() : 0;
         template.version = row.get("version") instanceof Number number ? number.intValue() : 1;
-        template.createdAt = row.get("createdAt") == null ? NOW : String.valueOf(row.get("createdAt"));
-        template.updatedAt = row.get("updatedAt") == null ? NOW : String.valueOf(row.get("updatedAt"));
+        template.createdAt = row.get("createdAt") == null ? nowIso() : String.valueOf(row.get("createdAt"));
+        template.updatedAt = row.get("updatedAt") == null ? nowIso() : String.valueOf(row.get("updatedAt"));
         template.publishedAt = row.get("publishedAt") == null ? null : String.valueOf(row.get("publishedAt"));
         template.questionRules = asRuleList(row.get("questionRules"));
         return template;
@@ -595,10 +599,15 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.timeLimitMinutes = template.timeLimitMinutes;
         session.passScore = template.passScore;
         session.objectivePassScore = template.objectivePassScore;
-        session.expiresAt = "2026-05-30T12:00:00Z";
-        session.startedAt = NOW;
-        session.createdAt = NOW;
-        session.updatedAt = NOW;
+        session.startedAt = nowIso();
+        // 2026-12-03：expiresAt 原来写死 "2026-05-30T12:00:00Z"，进入 12 月后
+        // 每个新会话一创建就已经过期，提交直接 400（契约测试就是这样红的）。
+        // 正确口径是「开始时间 + 模板限时」；不限时（timeLimitMinutes<=0）就给 null。
+        session.expiresAt = session.timeLimitMinutes > 0
+                ? java.time.Instant.parse(session.startedAt).plusSeconds(60L * session.timeLimitMinutes).toString()
+                : null;
+        session.createdAt = nowIso();
+        session.updatedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
         sessions.put(session.sessionId, session);
         currentByUser.put(user.userId(), session.sessionId);
@@ -653,9 +662,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         validateAnswers(session, answers, false, false);
         failStoreOnly(request);
         session.answers = copyList(answers);
-        session.lastSavedAt = NOW;
-        session.updatedAt = NOW;
-        Map<String, Object> sheet = mapOf("sessionId", session.sessionId, "answers", session.answers, "draft", true, "savedAt", NOW, "submittedAt", null);
+        session.lastSavedAt = nowIso();
+        session.updatedAt = nowIso();
+        Map<String, Object> sheet = mapOf("sessionId", session.sessionId, "answers", session.answers, "draft", true, "savedAt", nowIso(), "submittedAt", null);
         remember(user.userId(), "SAVE:" + sessionId, body, sheet);
         persistence.persistAnswerWrite(request, user.userId(), actorRole(user), "exam.save-answers", "EXAM_ANSWERS_SAVED", idempotencyKey(body), canonical(body), answerPersistenceView(session, sheet), sheet, 200);
         return sheet;
@@ -674,8 +683,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         failBeforeWrite(request);
         session.answers = copyList(answers);
         score(session, answers);
-        session.submittedAt = NOW;
-        session.updatedAt = NOW;
+        session.submittedAt = nowIso();
+        session.updatedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
         audit(user, "EXAM_SESSION", session.sessionId, "EXAM_SUBMITTED", "MEDIUM", "IN_PROGRESS", session.status, null);
         Map<String, Object> view = sessionView(session, false);
@@ -697,7 +706,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         String before = session.status;
         session.status = "SUPPLEMENT_SUBMITTED";
         session.result = "PENDING";
-        session.updatedAt = NOW;
+        session.updatedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
         audit(user, "EXAM_SESSION", session.sessionId, "EXAM_SUPPLEMENT_SUBMITTED", "MEDIUM", before, session.status, null);
         Map<String, Object> view = sessionView(session, false);
@@ -766,10 +775,10 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.status = passed ? "MANUAL_PASSED" : "MANUAL_FAILED";
         session.result = passed ? "PASSED" : "FAILED";
         session.finalPassed = passed;
-        session.passedAt = passed ? NOW : null;
-        session.reviewedAt = NOW;
+        session.passedAt = passed ? nowIso() : null;
+        session.reviewedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
-        session.manualReview = mapOf("reviewId", "review-" + (++idSeq), "reviewerUserId", actor.userId(), "reviewerDisplayNameSnapshot", actor.displayName(), "manualScores", scores, "publicComment", publicComment, "internalNote", string(body.get("internalNote")), "result", result, "reviewedAt", NOW);
+        session.manualReview = mapOf("reviewId", "review-" + (++idSeq), "reviewerUserId", actor.userId(), "reviewerDisplayNameSnapshot", actor.displayName(), "manualScores", scores, "publicComment", publicComment, "internalNote", string(body.get("internalNote")), "result", result, "reviewedAt", nowIso());
         audit(actor, "EXAM_SESSION", session.sessionId, passed ? "EXAM_MANUAL_PASSED" : "EXAM_MANUAL_FAILED", "MEDIUM", before, session.status, string(body.get("reason")));
         Map<String, Object> view = sessionView(session, true);
         remember(actor.userId(), "REVIEW:" + sessionId, body, view);
@@ -802,11 +811,11 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.finalPassed = passed;
         session.status = passed ? (session.manualRequired ? "MANUAL_PASSED" : "AUTO_PASSED") : (session.manualRequired ? "MANUAL_FAILED" : "AUTO_FAILED");
         session.result = passed ? "PASSED" : "FAILED";
-        session.passedAt = passed ? NOW : null;
-        session.reviewedAt = NOW;
-        session.updatedAt = NOW;
+        session.passedAt = passed ? nowIso() : null;
+        session.reviewedAt = nowIso();
+        session.updatedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
-        session.manualReview = mapOf("reviewId", "review-" + (++idSeq), "reviewerUserId", actor.userId(), "reviewerDisplayNameSnapshot", actor.displayName(), "manualScores", scores, "publicComment", publicComment, "internalNote", string(body.get("internalNote")), "result", result, "reviewedAt", NOW, "correction", true, "correctedFromStatus", beforeStatus, "correctedFromResult", beforeResult);
+        session.manualReview = mapOf("reviewId", "review-" + (++idSeq), "reviewerUserId", actor.userId(), "reviewerDisplayNameSnapshot", actor.displayName(), "manualScores", scores, "publicComment", publicComment, "internalNote", string(body.get("internalNote")), "result", result, "reviewedAt", nowIso(), "correction", true, "correctedFromStatus", beforeStatus, "correctedFromResult", beforeResult);
         audit(actor, "EXAM_SESSION", session.sessionId, "EXAM_RESULT_CORRECTED", "MEDIUM", beforeStatus, session.status, string(body.get("reason")));
         Map<String, Object> view = sessionView(session, true);
         remember(actor.userId(), "CORRECTION:" + sessionId, body, view);
@@ -830,7 +839,12 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         validateRequiredString(body, "publicComment", 1, 1000);
         String dueAt = validateRequiredString(body, "supplementDueAt", 1, 80);
         try {
-            if (!Instant.parse(dueAt).isAfter(Instant.parse(NOW)) || Instant.parse(dueAt).isAfter(Instant.parse("2026-06-06T12:00:00Z"))) {
+            // 2026-12-03：上限原来写死 "2026-06-06T12:00:00Z"，而校验同时要求 dueAt 晚于当前时间 ——
+            // 过了 6 月 6 日就再也填不出合法的截止时间，补交功能整体不可用。
+            // 正确口径是窗口长度：必须晚于现在、且不超过 30 天，与具体日期无关。
+            Instant now = Instant.parse(nowIso());
+            Instant due = Instant.parse(dueAt);
+            if (!due.isAfter(now) || due.isAfter(now.plusSeconds(30L * 24 * 60 * 60))) {
                 throw new ExamException(400, 40001, "invalid supplement due");
             }
         } catch (DateTimeParseException ex) {
@@ -841,9 +855,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.status = "NEEDS_SUPPLEMENT";
         session.result = "NEEDS_SUPPLEMENT";
         session.supplementQuestionIds = questionIds;
-        session.supplementRequest = mapOf("questionIds", questionIds, "publicComment", string(body.get("publicComment")), "supplementDueAt", dueAt, "internalNote", string(body.get("internalNote")), "requestedAt", NOW);
+        session.supplementRequest = mapOf("questionIds", questionIds, "publicComment", string(body.get("publicComment")), "supplementDueAt", dueAt, "internalNote", string(body.get("internalNote")), "requestedAt", nowIso());
         session.notificationStatus = notificationStatus(request);
-        session.updatedAt = NOW;
+        session.updatedAt = nowIso();
         audit(actor, "EXAM_SESSION", session.sessionId, "EXAM_SUPPLEMENT_REQUESTED", "MEDIUM", before, session.status, string(body.get("reason")));
         Map<String, Object> view = sessionView(session, true);
         remember(actor.userId(), "REQ_SUPP:" + sessionId, body, view);
@@ -864,8 +878,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         String before = session.status;
         session.status = "CANCELLED";
         session.result = "CANCELLED";
-        session.cancelledAt = NOW;
-        session.updatedAt = NOW;
+        session.cancelledAt = nowIso();
+        session.updatedAt = nowIso();
         session.notificationStatus = notificationStatus(request);
         audit(actor, "EXAM_SESSION", session.sessionId, "EXAM_CANCELLED", "MEDIUM", before, session.status, string(body.get("reason")));
         Map<String, Object> view = sessionView(session, true);
@@ -879,7 +893,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         if (!Set.of("AUTO_PASSED", "MANUAL_PASSED").contains(session.status)) throw new ExamException(409, 43924, "not passed");
         whitelistHandoffSnapshotsTotal++;
         whitelistHandoffGenerated.add(sessionId);
-        Map<String, Object> snapshot = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", 1, "onboardingHandoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "serverType", session.serverType, "attemptType", session.attemptType, "result", "PASSED", "scoreSummary", scoreSummary(session), "passedAt", session.passedAt == null ? NOW : session.passedAt, "reviewerSnapshot", reviewerSnapshot(session), "generatedAt", NOW);
+        Map<String, Object> snapshot = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", 1, "onboardingHandoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "serverType", session.serverType, "attemptType", session.attemptType, "result", "PASSED", "scoreSummary", scoreSummary(session), "passedAt", session.passedAt == null ? nowIso() : session.passedAt, "reviewerSnapshot", reviewerSnapshot(session), "generatedAt", nowIso());
         persistence.persistHandoff(request, actor.userId(), snapshot);
         return snapshot;
     }
@@ -956,7 +970,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
             updated.status = next;
         }
         updated.version = old.version + 1;
-        updated.updatedAt = NOW;
+        updated.updatedAt = nowIso();
         questions.put(questionId, updated);
         rememberQuestionVersion(updated);
         audit(actor, "EXAM_QUESTION", questionId, "EXAM_QUESTION_UPDATED", "MEDIUM", old.status, updated.status, string(body.get("reason")));
@@ -975,8 +989,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         failBeforeWrite(request);
         String before = question.status;
         question.status = "ARCHIVED";
-        question.archivedAt = NOW;
-        question.updatedAt = NOW;
+        question.archivedAt = nowIso();
+        question.updatedAt = nowIso();
         audit(actor, "EXAM_QUESTION", questionId, "EXAM_QUESTION_ARCHIVED", "MEDIUM", before, question.status, string(body.get("reason")));
         Map<String, Object> view = questionView(question, true);
         remember(actor.userId(), "ARCHIVE_QUESTION:" + questionId, body, view);
@@ -1030,7 +1044,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
             template.status = "DRAFT";
             template.publishedAt = null;
         }
-        template.updatedAt = NOW;
+        template.updatedAt = nowIso();
         audit(actor, "EXAM_TEMPLATE", templateId, "EXAM_TEMPLATE_UPDATED", "MEDIUM", null, template.status, string(body.get("reason")));
         Map<String, Object> view = templateView(template);
         remember(actor.userId(), "UPDATE_TEMPLATE:" + templateId, body, view);
@@ -1056,8 +1070,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         failBeforeWrite(request);
         String before = template.status;
         template.status = "PUBLISHED";
-        template.publishedAt = NOW;
-        template.updatedAt = NOW;
+        template.publishedAt = nowIso();
+        template.updatedAt = nowIso();
         audit(actor, "EXAM_TEMPLATE", templateId, "EXAM_TEMPLATE_PUBLISHED", "MEDIUM", before, template.status, string(body.get("reason")));
         Map<String, Object> view = templateView(template);
         remember(actor.userId(), "PUBLISH_TEMPLATE:" + templateId, body, view);
@@ -1074,7 +1088,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         failBeforeWrite(request);
         String before = template.status;
         template.status = "ARCHIVED";
-        template.updatedAt = NOW;
+        template.updatedAt = nowIso();
         audit(actor, "EXAM_TEMPLATE", templateId, "EXAM_TEMPLATE_ARCHIVED", "MEDIUM", before, template.status, string(body.get("reason")));
         Map<String, Object> view = templateView(template);
         remember(actor.userId(), "ARCHIVE_TEMPLATE:" + templateId, body, view);
@@ -1296,7 +1310,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.status = passed ? "AUTO_PASSED" : "AUTO_FAILED";
         session.result = passed ? "PASSED" : "FAILED";
         session.finalPassed = passed;
-        session.passedAt = passed ? NOW : null;
+        session.passedAt = passed ? nowIso() : null;
     }
 
     private List<Map<String, Object>> mergeSupplement(ExamSessionRecord session, List<Map<String, Object>> supplement) {
@@ -1357,7 +1371,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> scoreSummary(ExamSessionRecord session) {
-        return mapOf("objectiveScore", session.objectiveScore, "manualScore", session.manualScore, "totalScore", session.totalScore, "objectivePassed", session.objectivePassed, "finalPassed", session.finalPassed, "passScore", session.passScore, "objectivePassScore", session.objectivePassScore, "manualRequired", session.manualRequired, "scoredAt", session.submittedAt == null ? NOW : session.submittedAt);
+        return mapOf("objectiveScore", session.objectiveScore, "manualScore", session.manualScore, "totalScore", session.totalScore, "objectivePassed", session.objectivePassed, "finalPassed", session.finalPassed, "passScore", session.passScore, "objectivePassScore", session.objectivePassScore, "manualRequired", session.manualRequired, "scoredAt", session.submittedAt == null ? nowIso() : session.submittedAt);
     }
 
     private Map<String, Object> manualReviewView(ExamSessionRecord session, boolean admin) {
@@ -1514,8 +1528,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         question.score = score;
         question.tags = new ArrayList<>(tags);
         question.status = status;
-        question.createdAt = NOW;
-        question.updatedAt = NOW;
+        question.createdAt = nowIso();
+        question.updatedAt = nowIso();
         return question;
     }
 
@@ -1542,9 +1556,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         template.questionRules = copyList(rules);
         template.contentRuleVersion = "2026-05-22";
         template.retakeCooldownHours = 24;
-        template.createdAt = NOW;
-        template.updatedAt = NOW;
-        template.publishedAt = "PUBLISHED".equals(status) ? NOW : null;
+        template.createdAt = nowIso();
+        template.updatedAt = nowIso();
+        template.publishedAt = "PUBLISHED".equals(status) ? nowIso() : null;
         return template;
     }
 
@@ -1576,7 +1590,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> auditRow(String id, String actorId, String targetType, String targetId, String action, String result, String risk, String before, String after, String reason) {
-        return mapOf("id", id, "requestId", ExamController.requestId(), "actorUserId", actorId, "actorRole", "ADMIN", "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", targetType, "targetId", targetId, "action", action, "riskLevel", risk, "reason", reason == null ? "contract" : reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", NOW);
+        return mapOf("id", id, "requestId", ExamController.requestId(), "actorUserId", actorId, "actorRole", "ADMIN", "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", targetType, "targetId", targetId, "action", action, "riskLevel", risk, "reason", reason == null ? "contract" : reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", result, "failureReason", null, "createdAt", nowIso());
     }
 
     private void failBeforeWrite(HttpServletRequest request) {
