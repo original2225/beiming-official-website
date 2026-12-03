@@ -302,7 +302,9 @@ export function WaterDropSidebar() {
     event.preventDefault()
     const keyword = query.trim()
     if (!keyword) return
-    navigate(`${ROUTES.BOARDS}?keyword=${encodeURIComponent(keyword)}`)
+    // 2026-12-03：这里原来只跳社区板块，等于「全站搜索框只搜社区」。
+    // 现在 /search 聚合了站内内容与社区帖子，参数名是 q 而不是 keyword。
+    navigate(`${ROUTES.SEARCH}?q=${encodeURIComponent(keyword)}`)
   }
 
   const expanded = open || searching
@@ -466,7 +468,8 @@ export function WaterDropSidebar() {
             className="bm-drop-search-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索社区内容…"
+            placeholder="搜索站内内容…"
+            aria-label="搜索站内内容"
             tabIndex={searching ? 0 : -1}
             aria-hidden={!searching}
           />
