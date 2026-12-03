@@ -534,8 +534,18 @@ class GuideApiContractTest {
         assertThat(ops.at("/data/service").asText()).isEqualTo("guide");
         assertThat(ops.at("/data/port").asInt()).isEqualTo(8134);
         assertThat(ops.at("/data/legacyPort").asInt()).isEqualTo(8127);
-        assertThat(ops.at("/data/storageMode").asText()).isEqualTo("IN_MEMORY");
-        assertThat(ops.at("/data/productionGaps").toString()).contains("PERSISTENT_STORAGE_NOT_ENABLED", "REAL_CROSS_SERVICE_HTTP_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
+        // 存储模式按实装如实报：接了 PostgreSQL 就说 POSTGRESQL_PRIMARY，没接才说 IN_MEMORY。
+        // 两种状态都约束住 —— 报 IN_MEMORY 就必须同时承认「数据没落库」这个缺口，
+        // 报 POSTGRESQL_PRIMARY 就不许再挂 PERSISTENT_STORAGE_NOT_ENABLED。
+        String guideStorageMode = ops.at("/data/storageMode").asText();
+        assertThat(guideStorageMode).isIn("IN_MEMORY", "POSTGRESQL_PRIMARY");
+        String guideGaps = ops.at("/data/productionGaps").toString();
+        assertThat(guideGaps).contains("REAL_CROSS_SERVICE_HTTP_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
+        if ("IN_MEMORY".equals(guideStorageMode)) {
+            assertThat(guideGaps).contains("PERSISTENT_STORAGE_NOT_ENABLED");
+        } else {
+            assertThat(guideGaps).doesNotContain("PERSISTENT_STORAGE_NOT_ENABLED");
+        }
         assertThat(ops.toString()).doesNotContain("token", "secret", "sharePassword", "adminNote", "reviewOpinion", "stackTrace");
         performJson(get("/api/v1/guides/admin/ops/summary").header("Authorization", bearer("helper-token")), 403, 42001);
 

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -45,12 +46,15 @@ import java.util.concurrent.ConcurrentHashMap;
 @Configuration
 class GuideModule {
     @Bean
-    GuideStore guideStore(ObjectProvider<JdbcTemplate> jdbcTemplateProvider, ObjectMapper objectMapper) {
+    GuideStore guideStore(ObjectProvider<JdbcTemplate> jdbcTemplateProvider, ObjectMapper objectMapper,
+                          ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         GuideStore store = new GuideStore();
         JdbcTemplate jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
         store.persistence = jdbcTemplate == null
                 ? new NoopGuidePersistence()
                 : new GuidePostgresPersistence(jdbcTemplate, objectMapper);
+        // 事件发布器可缺省：纯单元测试的切片里不一定有 Spring 上下文。
+        store.eventPublisher = eventPublisherProvider.getIfAvailable();
         // 先读库；库里没有（首次启动 / 没有持久化后端）才落 seed 数据。
         if (!store.hydrate()) {
             store.seed();
@@ -422,6 +426,55 @@ class GuideStore {
     GuidePersistence persistence = new NoopGuidePersistence();
 
     /**
+     * 发事件用。可以是 null —— 单元测试直接 new GuideStore() 不会注入，
+     * 通知是副作用，缺了它业务照跑。
+     */
+    ApplicationEventPublisher eventPublisher;
+
+    /**
+     * 给所有能管指南的人发一条站内通知。
+     *
+     * <p>只管把事件扔出去，收件人由通知模块自己算 —— 见 {@link GuideContentEvent} 的说明。
+     *
+     * <p>整个方法吞异常：通知发不出去不该让一次内容修改失败。
+     */
+    void notifyStaff(String kind, String title, String detail, String targetId, String actionUrl) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(new GuideContentEvent(kind, title, detail, targetId, actionUrl, null));
+        } catch (RuntimeException ignored) {
+            // 通知是副作用，发不出去不能回滚已经生效的内容修改。
+        }
+    }
+
+    /** 给单个用户发一条站内通知。同样吞异常：通知失败不影响业务。 */
+    void notifyUser(String kind, String title, String detail, String targetId, String actionUrl, String recipientUserId) {
+        if (eventPublisher == null || recipientUserId == null || recipientUserId.isBlank()) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(new GuideContentEvent(kind, title, detail, targetId, actionUrl, recipientUserId));
+        } catch (RuntimeException ignored) {
+            // 同上：副作用不参与主流程成败。
+        }
+    }
+
+    /** 反馈类型的中文说法，用在通知正文里，免得管理员看到一串 OUTDATED 这种码。 */
+    private static String feedbackTypeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "HELPFUL" -> "有用";
+            case "NOT_HELPFUL" -> "没帮上忙";
+            case "OUTDATED" -> "内容过时";
+            case "BROKEN_LINK" -> "链接失效";
+            case "UNCLEAR_STEP" -> "步骤不清楚";
+            case "WRONG_COMMAND" -> "命令写错";
+            default -> "其他";
+        };
+    }
+
+    /**
      * 把库里读到的整包快照覆盖进内存。
      *
      * <p>覆盖式还原、不做合并：合并会让已下线、已归档的条目「复活」，
@@ -478,6 +531,9 @@ class GuideStore {
         if (payload.get("idSeq") instanceof Number number) {
             idSeq = Math.max(idSeq, number.intValue());
         }
+        // 打一行日志：没有它就无法区分「库里有数据并且回读成功」和「回读没跑、全是 seed」。
+        System.out.println("[guide] hydrated " + guides.size() + " guides / " + categories.size()
+                + " categories / " + feedback.size() + " feedback / " + audits.size() + " audits from guide_snapshot");
         return true;
     }
 
@@ -734,6 +790,10 @@ class GuideStore {
         Map<String, Object> value = mapOf("feedbackId", feedbackId, "guideId", guideId, "guideVersion", guide.currentVersion, "type", body.get("type"), "status", "OPEN", "message", message, "anchor", optionalString(body, "anchor", null), "actorUserId", actor.id(), "actorDisplayNameSnapshot", actor.displayName(), "resolvedBy", null, "resolutionNote", null, "createdAt", now(), "resolvedAt", null);
         feedback.put(feedbackId, value);
         audit(actor, guideId, "GUIDE_FEEDBACK_CREATED", "SUCCESS", null, value, message);
+        notifyStaff(GuideContentEvent.FEEDBACK_CREATED, guide.title,
+                actor.displayName() + " 对《" + guide.title + "》提交了「" + feedbackTypeLabel(String.valueOf(body.get("type")))
+                        + "」建议" + (message == null || message.isBlank() ? "：" : "：" + message),
+                feedbackId, "/admin/guides/feedback");
         idempotent(idemKey, body, value);
         return value;
     }
@@ -760,7 +820,7 @@ class GuideStore {
                 .filter(g -> query.get("tag") == null || g.tags.contains(query.get("tag")))
                 .filter(g -> query.get("maintainerUserId") == null || query.get("maintainerUserId").equals(text(g.maintainer.get("userId"))))
                 .filter(g -> query.get("ruleVersion") == null || query.get("ruleVersion").equals(g.ruleVersion))
-                .filter(g -> !"true".equals(query.get("expired")) || Instant.parse(g.expiresAt).isBefore(Instant.parse(now())))
+                .filter(g -> !"true".equals(query.get("expired")) || (g.expiresAt != null && Instant.parse(g.expiresAt).isBefore(Instant.parse(now()))))
                 .filter(g -> keyword.isBlank() || contains(g.title, keyword) || contains(g.summary, keyword) || contains(g.body, keyword) || contains(g.slug, keyword))
                 .sorted(adminComparator(query.get("sort")))
                 .map(this::adminView)
@@ -811,6 +871,10 @@ class GuideStore {
         guide.currentVersion++;
         addVersion(guide, "UPDATED", actor, requiredString(body, "reason"), null);
         audit(actor, guideId, "GUIDE_UPDATED", "SUCCESS", null, adminView(guide), requiredString(body, "reason"));
+        notifyStaff(GuideContentEvent.UPDATED, guide.title,
+                actor.displayName() + " 修改了《" + guide.title + "》，原因：" + requiredString(body, "reason")
+                        + "。7 天内可在后台撤回这次修改。",
+                guideId, "/admin/guides/" + guideId);
         Map<String, Object> value = adminView(guide);
         idempotent(idemKey, body, value);
         return value;
@@ -905,11 +969,21 @@ class GuideStore {
         Map<String, Object> existing = idempotent(idemKey, body, null);
         if (existing != null) return existing;
         Map<String, Object> record = version(guideId, version);
+        // 只允许撤回 7 天内的修改。更早的版本可能已经被后续改动反复覆盖过语义，
+        // 一键还原会把后来补充的规则整段抹掉 —— 事故面比「改错一处」大得多。
+        Instant recordCreatedAt = parseOptionalInstant(text(record.get("createdAt")));
+        if (recordCreatedAt != null && recordCreatedAt.isBefore(Instant.now().minus(7, java.time.temporal.ChronoUnit.DAYS))) {
+            throw new GuideException(409, 43916, "restore window expired");
+        }
         restoreGuideFields(guide, map(record.get("snapshot")));
         guide.updatedAt = now();
         guide.currentVersion++;
         addVersion(guide, "RESTORED", actor, requiredString(body, "reason"), version);
         audit(actor, guideId, "GUIDE_VERSION_RESTORED", "SUCCESS", null, adminView(guide), requiredString(body, "reason"));
+        notifyStaff(GuideContentEvent.RESTORED, guide.title,
+                actor.displayName() + " 把《" + guide.title + "》撤回到第 " + version + " 版，原因："
+                        + requiredString(body, "reason"),
+                guideId, "/admin/guides/" + guideId);
         Map<String, Object> value = adminView(guide);
         idempotent(idemKey, body, value);
         return value;
@@ -1087,14 +1161,44 @@ class GuideStore {
         item.put("resolutionNote", optionalString(body, "resolutionNote", null));
         item.put("resolvedAt", now());
         audit(actor, feedbackId, "GUIDE_FEEDBACK_" + status, "SUCCESS", null, item, requiredString(body, "reason"));
+        // 回执给提建议的人：他提完就没了下文，等于白提。自己处理自己提的不必通知。
+        String feedbackAuthor = text(item.get("actorUserId"));
+        if (feedbackAuthor != null && !feedbackAuthor.equals(actor.id())) {
+            String feedbackGuideId = text(item.get("guideId"));
+            GuideArticle feedbackGuide = feedbackGuideId == null ? null : guides.get(feedbackGuideId);
+            String feedbackGuideTitle = feedbackGuide == null ? "指南" : feedbackGuide.title;
+            notifyUser(GuideContentEvent.FEEDBACK_RESOLVED, "你的指南修正建议已处理",
+                    ("RESOLVED".equals(status) ? "管理员采纳并处理了" : "管理员看过了")
+                            + "你对《" + feedbackGuideTitle + "》提的建议，处理说明："
+                            + (optionalString(body, "resolutionNote", null) == null ? "（无）" : optionalString(body, "resolutionNote", null)),
+                    feedbackId, feedbackGuideId == null ? "/guides" : "/guides/" + feedbackGuideId, feedbackAuthor);
+        }
         idempotent(idemKey, body, item);
         return item;
+    }
+
+    /**
+     * 如实报存储模式：接了 PostgreSQL 就说接了，没接才说 IN_MEMORY。
+     *
+     * <p>写死 IN_MEMORY 的代价不是「不好看」，而是运维照着这个字段判断「重启会不会丢数据」时
+     * 得到相反答案。
+     */
+    private String storageMode() {
+        return persistence instanceof NoopGuidePersistence ? "IN_MEMORY" : "POSTGRESQL_PRIMARY";
+    }
+
+    /** 还没做到的，一条不说就少一条。持久化做完之后它不该再出现在这里。 */
+    private List<String> productionGaps() {
+        if (persistence instanceof NoopGuidePersistence) {
+            return List.of("PERSISTENT_STORAGE_NOT_ENABLED", "REAL_CROSS_SERVICE_HTTP_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
+        }
+        return List.of("REAL_CROSS_SERVICE_HTTP_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED");
     }
 
     Map<String, Object> ops() {
         long published = guides.values().stream().filter(g -> "PUBLISHED".equals(g.status)).count();
         long openFeedback = feedback.values().stream().filter(f -> "OPEN".equals(f.get("status"))).count();
-        return mapOf("service", "guide", "port", 8134, "legacyPort", 8127, "testControlsEnabled", false, "storageMode", "IN_MEMORY", "authAdapterMode", "TEST_STUB", "profileAdapterMode", "TEST_STUB", "notificationAdapterMode", "TEST_STUB", "resourceAdapterMode", "TEST_STUB", "serverStatusAdapterMode", "TEST_STUB", "guidesTotal", guides.size(), "publishedGuidesTotal", published, "ruleVersionsTotal", guides.values().stream().filter(g -> g.ruleVersion != null).count(), "externalChannelsTotal", channels.size(), "feedbackTotal", feedback.size(), "openFeedbackTotal", openFeedback, "searchSummariesTotal", published, "auditTotal", audits.size(), "idempotencyRecordsTotal", idem.size(), "productionGaps", List.of("PERSISTENT_STORAGE_NOT_ENABLED", "REAL_CROSS_SERVICE_HTTP_NOT_ENABLED", "GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED"), "lastAuditAt", audits.isEmpty() ? null : audits.get(audits.size() - 1).get("createdAt"));
+        return mapOf("service", "guide", "port", 8134, "legacyPort", 8127, "testControlsEnabled", false, "storageMode", storageMode(), "authAdapterMode", "TEST_STUB", "profileAdapterMode", "TEST_STUB", "notificationAdapterMode", "TEST_STUB", "resourceAdapterMode", "TEST_STUB", "serverStatusAdapterMode", "TEST_STUB", "guidesTotal", guides.size(), "publishedGuidesTotal", published, "ruleVersionsTotal", guides.values().stream().filter(g -> g.ruleVersion != null).count(), "externalChannelsTotal", channels.size(), "feedbackTotal", feedback.size(), "openFeedbackTotal", openFeedback, "searchSummariesTotal", published, "auditTotal", audits.size(), "idempotencyRecordsTotal", idem.size(), "productionGaps", productionGaps(), "lastAuditAt", audits.isEmpty() ? null : audits.get(audits.size() - 1).get("createdAt"));
     }
 
     private void seedGuides() {
@@ -1118,7 +1222,9 @@ class GuideStore {
         addSeed("guide-deleted", "deleted-guide", "JOIN_GUIDE", "DELETED", "cat-join", List.of("join"), null, false, "Deleted", "deleted");
         addSeed("guide-member", "member-guide", "JOIN_GUIDE", "PUBLISHED", "cat-join", List.of("join"), null, false, "Member Guide", "member").visibility = "MEMBER_ONLY";
         addSeed("guide-admin", "admin-guide", "JOIN_GUIDE", "PUBLISHED", "cat-join", List.of("join"), null, false, "Admin Guide", "admin").visibility = "ADMIN_ONLY";
-        addSeed("guide-future", "future-guide", "JOIN_GUIDE", "PUBLISHED", "cat-join", List.of("join"), null, false, "Future Guide", "future").visibleFrom = "2026-06-01T00:00:00Z";
+        // 用 2099 而不是「明年某天」：这个 seed 的语义是「未来才可见」，
+        // 写死成 2026-06-01 之后，一到那天它就真的出现在公开列表里，测试跟着红。
+        addSeed("guide-future", "future-guide", "JOIN_GUIDE", "PUBLISHED", "cat-join", List.of("join"), null, false, "Future Guide", "future").visibleFrom = "2099-01-01T00:00:00Z";
         addSeed("guide-expired-hidden", "expired-hidden", "JOIN_GUIDE", "PUBLISHED", "cat-join", List.of("join"), null, false, "Expired Hidden", "expired").visibleUntil = "2026-05-01T00:00:00Z";
     }
 
@@ -1150,10 +1256,13 @@ class GuideStore {
         guide.toc = list(body.get("toc"));
         guide.commandEntries = list(body.get("commandEntries"));
         guide.externalChannelIds = strings(body.get("externalChannelIds"));
-        guide.visibleFrom = optionalString(body, "visibleFrom", "2026-05-01T00:00:00Z");
-        guide.visibleUntil = optionalString(body, "visibleUntil", "2026-12-31T00:00:00Z");
+        // 可见期与失效时间默认留空。此前默认写死 2026-12-31，结果元旦一过，
+        // 所有没显式设置过 expiresAt 的指南都会在「查已过期」里被当成失效内容。
+        // 指南本身没有自然寿命，什么时候该更新由维护人判断，不该由日历决定。
+        guide.visibleFrom = optionalString(body, "visibleFrom", null);
+        guide.visibleUntil = optionalString(body, "visibleUntil", null);
         guide.verifiedAt = optionalString(body, "verifiedAt", now());
-        guide.expiresAt = optionalString(body, "expiresAt", "2026-12-31T00:00:00Z");
+        guide.expiresAt = optionalString(body, "expiresAt", null);
         guide.maintainer = maintainer(actor);
         return guide;
     }
@@ -1714,8 +1823,15 @@ class GuideStore {
     private static final Set<String> STATUSES = Set.of("DRAFT", "PENDING_REVIEW", "APPROVED", "REJECTED", "NEEDS_CHANGES", "PUBLISHED", "OFFLINE", "ARCHIVED", "DELETED");
     private static final Set<String> CHANNEL_TYPES = Set.of("OOPZ", "QQ_GROUP", "IN_GAME_CHAT", "DISCORD", "WEBSITE", "OTHER");
     private static final Set<String> FEEDBACK_TYPES = Set.of("HELPFUL", "NOT_HELPFUL", "OUTDATED", "BROKEN_LINK", "UNCLEAR_STEP", "WRONG_COMMAND", "OTHER");
+    /**
+     * 当前时间。
+     *
+     * <p>此前这里直接 return "2026-05-30T00:00:00Z" —— 所有发布时间、修改时间、
+     * 版本记录时间、审计时间都是同一个假值。页面上每篇指南都显示「更新于 2026-05-30」，
+     * 而且「只能撤回 7 天内的修改」这条规则根本没法算：所有版本看着都比 7 天前更早。
+     */
     private static String now() {
-        return "2026-05-30T00:00:00Z";
+        return java.time.Instant.now().toString();
     }
 }
 
