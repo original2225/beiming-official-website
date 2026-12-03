@@ -18,8 +18,7 @@ import {
   Send,
   Shield,
   ThumbsUp,
-  X,
-} from 'lucide-react'
+  X, Bookmark } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -47,8 +46,10 @@ import {
   createComment,
   getComments,
   getPost,
+  favoritePost,
   likePost,
   reportPost,
+  unfavoritePost,
   unlikePost,
 } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
@@ -298,6 +299,8 @@ export function PostDetailPage() {
   // 审核员最需要知道「这篇被举报了」：只有进后台举报台才看得见的话，帖子页面等于瞎的。
   const [openReportCount, setOpenReportCount] = useState<number | null>(null)
   const [likeCount, setLikeCount] = useState(0)
+  const [favorited, setFavorited] = useState(false)
+  const [favoriteCount, setFavoriteCount] = useState(0)
   const [actionError, setActionError] = useState('')
   const [reportOpen, setReportOpen] = useState(false)
   const [reportSubmitting, setReportSubmitting] = useState(false)
@@ -343,6 +346,9 @@ export function PostDetailPage() {
     setLikeCount(current.likeCount)
     // 刷新后保持「已赞」状态，否则用户会以为没点上、再点一次实际是取消。
     setLiked(current.likedByMe === true)
+    const raw = rawPost as { favoritedByMe?: unknown; favoriteCount?: unknown } | null
+    setFavorited(raw?.favoritedByMe === true)
+    setFavoriteCount(typeof raw?.favoriteCount === 'number' ? raw.favoriteCount : 0)
     setPinnedNow(current.pinned === true)
   }, [rawPost])
 
@@ -423,6 +429,25 @@ export function PostDetailPage() {
       setLiked(!liked)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : '操作失败，请稍后重试。')
+    }
+  }
+
+  /**
+   * 收藏：和点赞一样是集合增删，重复点不会报错。
+   * 数量以接口返回为准，不本地加减 —— 别人同时收藏时本地算的会飘。
+   */
+  const handleFavorite = async () => {
+    if (!postId) return
+    setActionError('')
+    try {
+      const result = (favorited ? await unfavoritePost(postId) : await favoritePost(postId)) as {
+        favoriteCount?: unknown
+      }
+      const next = result && typeof result.favoriteCount === 'number' ? result.favoriteCount : undefined
+      setFavorited(!favorited)
+      if (typeof next === 'number') setFavoriteCount(next)
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : '操作失败，请稍后再试。')
     }
   }
 
@@ -611,6 +636,20 @@ export function PostDetailPage() {
                 <ThumbsUp size={13} />
                 {likeCount}
               </span>
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={handleFavorite}
+                  className={`btn-ink-ghost inline-flex items-center gap-1 text-xs ${
+                    favorited ? 'btn-ink-ghost-active text-ochre' : ''
+                  }`}
+                  aria-pressed={favorited}
+                >
+                  <Bookmark size={13} className={favorited ? 'fill-current' : ''} />
+                  {favorited ? '已收藏' : '收藏'}
+                  {favoriteCount > 0 && <span className="text-text-muted">{favoriteCount}</span>}
+                </button>
+              ) : null}
               {isAuthenticated ? (
                 <button
                   type="button"

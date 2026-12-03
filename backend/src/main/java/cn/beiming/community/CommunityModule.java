@@ -123,7 +123,11 @@ class CommunityController {
         // 2026-12-03：已登录时补「我是否点过赞」。之前不回传，用户点完赞一刷新按钮
         // 又显示「点赞」，再点一次其实是取消 —— 按钮在骗人。游客不带这个字段。
         CommunityUser me = optionalUser(authorization);
-        if (me != null) view.put("likedByMe", store.hasPostLike(me.userId(), postId));
+        if (me != null) {
+            view.put("likedByMe", store.hasPostLike(me.userId(), postId));
+            // 收藏同理：不回传的话，收藏按钮刷新后又会变回「未收藏」，点一下反而是取消。
+            view.put("favoritedByMe", store.hasPostFavorite(me.userId(), postId));
+        }
         return ok(view);
     }
 
@@ -871,6 +875,11 @@ class CommunityStore {
     /** 当前用户是否点过这条帖子的赞。键格式与 setPostLike 一致：userId + ":POST:" + postId。 */
     boolean hasPostLike(String userId, String postId) {
         return postLikes.contains(userId + ":POST:" + postId);
+    }
+
+    /** 当前用户是否收藏了这条帖子。键格式与 setPostFavorite 一致。 */
+    boolean hasPostFavorite(String userId, String postId) {
+        return favorites.contains(userId + ":POST:" + postId);
     }
 
     Map<String, Object> publicComments(String postId, Map<String, String> query, CommunityUser viewer) {
