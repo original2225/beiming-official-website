@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
 import { titleForPath } from './documentTitle'
@@ -146,6 +147,14 @@ function shellAccount(path: string, element: React.ReactNode, direction: NavDire
   )
 }
 
+/**
+ * 社区内容区统一带 `data-ctx-scope`：站内右键菜单只在这类区域接管。
+ * 包在路由这一层而不是列表组件里，空态、加载态同样是可右键的范围。
+ */
+function ctx(node: ReactNode): ReactNode {
+  return <div data-ctx-scope>{node}</div>
+}
+
 export function AppRouter() {
   const { pathname } = useLocation()
   const { direction, major } = useNavTransition(pathname)
@@ -180,13 +189,14 @@ export function AppRouter() {
       {shell(ROUTES.CHANGELOG, <ChangelogPage />, direction)}
       {shell(ROUTES.CHANGELOG_DETAIL, <ChangelogDetailPage />, direction)}
 
-      {/* 社区 */}
-      {shell(ROUTES.BOARDS, <BoardListPage />, direction)}
-      {shell(ROUTES.BOARD, <PostListPage />, direction)}
-      {shell(ROUTES.TOPICS, <TopicsPage />, direction)}
-      {shell(ROUTES.TOPIC, <TopicPostsPage />, direction)}
-      {shell(ROUTES.POST, <PostDetailPage />, direction)}
-      {shell(ROUTES.NEW_POST, <ProtectedRoute><NewPostPage /></ProtectedRoute>, direction)}
+      {/* 社区 —— 整块带 data-ctx-scope，右键走站内菜单。
+          包在路由层而不是列表里：空态、加载态也要能右键，否则空白处又会掉回浏览器菜单。 */}
+      {shell(ROUTES.BOARDS, ctx(<BoardListPage />), direction)}
+      {shell(ROUTES.BOARD, ctx(<PostListPage />), direction)}
+      {shell(ROUTES.TOPICS, ctx(<TopicsPage />), direction)}
+      {shell(ROUTES.TOPIC, ctx(<TopicPostsPage />), direction)}
+      {shell(ROUTES.POST, ctx(<PostDetailPage />), direction)}
+      {shell(ROUTES.NEW_POST, ctx(<ProtectedRoute><NewPostPage /></ProtectedRoute>), direction)}
 
       {/* 用户中心 */}
       {shellAccount(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}

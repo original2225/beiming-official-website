@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -39,8 +39,25 @@ const SORT_LABELS: Record<SortMode, string> = {
 }
 
 function PostRow({ post }: { post: CommunityPost }) {
+  const navigate = useNavigate()
+  const href = ROUTES.POST.replace(':postId', post.postId)
+  // 整块白框都是入口。原来只有标题那几个字能点，鼠标移到行上都变不成手型，
+  // 用户会以为这一条坏了 —— 花蝉 2026-12-04 直接点出来的就是这个。
   return (
-    <div className="flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo rim-light transition-all">
+    <div
+      role="link"
+      tabIndex={0}
+      data-post-id={post.postId}
+      data-post-title={post.title}
+      onClick={() => navigate(href)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          navigate(href)
+        }
+      }}
+      className="flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo hover:bg-surface-elevated/80 rim-light transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo"
+    >
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
           {post.pinned && (
@@ -54,12 +71,9 @@ function PostRow({ post }: { post: CommunityPost }) {
               {postTypeLabel(post.type)}
             </span>
           )}
-          <Link
-            to={ROUTES.POST.replace(':postId', post.postId)}
-            className="text-sm text-text-primary hover:text-indigo transition-colors truncate"
-          >
+          <span className="text-sm text-text-primary truncate">
             {post.title}
-          </Link>
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-text-muted">

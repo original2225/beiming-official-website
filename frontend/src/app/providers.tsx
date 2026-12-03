@@ -11,6 +11,7 @@
 import type { ReactNode } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { setTokenGetter, setUnauthorizedHandler } from '../api/client'
+import { StationMenuProvider } from '../components/context-menu/StationMenu'
 
 setTokenGetter(() => useAuthStore.getState().token)
 
@@ -32,5 +33,6 @@ setUnauthorizedHandler(() => {
 })
 
 export function AppProviders({ children }: { children: ReactNode }) {
-  return <>{children}</>
+  // 站内右键菜单：只在带 data-ctx-scope 的内容区接管，输入框放行原生。
+  return <StationMenuProvider>{children}</StationMenuProvider>
 }
