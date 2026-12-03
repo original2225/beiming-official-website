@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Pagination } from '../../components/data-display/Pagination'
 import { Seal } from '../../components/common/Seal'
@@ -80,6 +81,7 @@ export function AdminCommentsPage() {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState('')
   const [reason, setReason] = useState('')
@@ -88,6 +90,7 @@ export function AdminCommentsPage() {
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
+    setLoadError('')
     try {
       const params: Record<string, string | number> = { page, pageSize: PAGE_SIZE }
       if (status) params.status = status
@@ -96,7 +99,9 @@ export function AdminCommentsPage() {
       setRows(nextRows)
       setTotal(typeof result?.total === 'number' ? result.total : nextRows.length)
     } catch (e) {
-      setError(e instanceof ApiError ? describeApiError(e.code, e.message) : '待确认评论加载失败，请稍后重试。')
+      // 列表加载失败单独记：不能和「审核动作失败」共用一个 error，
+      // 否则一次处理失败会把整页换成错误页。
+      setLoadError(e instanceof ApiError ? describeApiError(e.code, e.message) : '待确认评论加载失败，请稍后重试。')
       setRows([])
       setTotal(0)
     } finally {
@@ -178,6 +183,8 @@ export function AdminCommentsPage() {
 
       {loading ? (
         <LoadingState text="正在加载评论" />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void load()} />
       ) : rows.length === 0 ? (
         <EmptyState
           title={status === 'PENDING_REVIEW' ? '没有待确认的评论' : '没有评论'}

@@ -14,6 +14,7 @@ import { Boxes } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { ErrorState } from '../../components/feedback/ErrorState'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
@@ -53,9 +54,12 @@ export function AdminModulesPage() {
       </div>
 
       {loading && <LoadingState />}
-      {error && <div className="panel-ink p-4 text-sm text-red-400">{error.message}</div>}
 
-      {data && (modules.length === 0 ? (
+      {!loading && error && (
+        <ErrorState message="模块索引取不到，请稍后再试。" onRetry={() => run(() => getAdminModules())} />
+      )}
+
+      {!loading && !error && data && (modules.length === 0 ? (
         <EmptyState text="没有模块索引" />
       ) : (
         <>
