@@ -15,6 +15,10 @@ import type {
   AdminTodoPage,
   AdminTodoView,
   AdminUserPage,
+  CommunityAdminPostView,
+  CommunityReportPage,
+  CommunityReportView,
+  InvitationUsageView,
   MetricsSummaryView,
 } from '../../types/view-models'
 
@@ -42,7 +46,14 @@ export const updateAdminUser = (userId: string, body: unknown) => patch<unknown>
 export const updateUserRoles = (userId: string, body: unknown) => put<unknown>(`/api/v1/auth/admin/users/${userId}/roles`, body)
 export const getAdminInvitations = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/auth/admin/invitations', { params })
 export const createInvitation = (body: unknown) => post<unknown>('/api/v1/auth/admin/invitations', body)
-export const disableInvitation = (invitationId: string) => patch<unknown>(`/api/v1/auth/admin/invitations/${invitationId}/disable`)
+// 停用接口从 body 读 reason 写审计；只发空 PATCH 会回 400/40001，看起来点了、实际没停用。
+export const disableInvitation = (invitationId: string, body: unknown) => patch<unknown>(`/api/v1/auth/admin/invitations/${invitationId}/disable`, body)
+/** 某张邀请码的使用记录。后端只回 publicId / registeredAt / status，没有用户名或邮箱。 */
+export const getInvitationUsageRecords = (invitationId: string, params?: Record<string, string | number | boolean | undefined>) =>
+  get<{ items: InvitationUsageView[]; page: number; pageSize: number; total: number }>(
+    `/api/v1/auth/admin/invitations/${invitationId}/usage-records`,
+    { params },
+  )
 
 // ── content 后台 ──
 export const getAdminContent = (params?: Record<string, string | number | boolean | undefined>) => get<AdminContentPage>('/api/v1/content/admin/items', { params })
@@ -57,14 +68,31 @@ export const deleteContent = (contentId: string) => patch<unknown>(`/api/v1/cont
 export const getAdminBoards = () => get<unknown>('/api/v1/community/admin/boards')
 export const createBoard = (body: unknown) => post<unknown>('/api/v1/community/admin/boards', body)
 export const getAdminPosts = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/posts', { params })
+export const getAdminPost = (postId: string) => get<CommunityAdminPostView>(`/api/v1/community/admin/posts/${encodeURIComponent(postId)}`)
 export const approvePost = (postId: string) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/approve`)
 export const rejectPost = (postId: string) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/reject`)
-export const offlinePost = (postId: string) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/offline`)
+// 下线必须带 reason + publicReason：后端 validateReason / validateRequiredString 都会拒空，
+// 只发空 PATCH 看着点了、实际 400/40001。
+export const offlinePost = (postId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/posts/${postId}/offline`, body)
+export const offlineComment = (commentId: string, body?: unknown) => patch<unknown>(`/api/v1/community/admin/comments/${commentId}/offline`, body)
 export const getAdminTickets = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/tickets', { params })
 export const getAdminTicket = (ticketId: string) => get<unknown>(`/api/v1/community/admin/tickets/${ticketId}`)
 export const assignTicket = (ticketId: string, body: unknown) => patch<unknown>(`/api/v1/community/admin/tickets/${ticketId}/assign`, body)
 export const replyTicket = (ticketId: string, body: unknown) => post<unknown>(`/api/v1/community/admin/tickets/${ticketId}/messages`, body)
-export const getAdminReports = (params?: Record<string, string | number | boolean | undefined>) => get<unknown>('/api/v1/community/admin/reports', { params })
+
+// 举报处理：三条写接口都要求 reason（审计用）；assign 额外认 assigneeUserId，
+// finishReport（resolve / dismiss）要求 resolution 1~1000 字，缺了直接 400/40001。
+// 状态只允许 OPEN / UNDER_REVIEW，否则 409/49014 —— 页面必须把这个码翻成「已被别人处理」。
+export const getAdminReports = (params?: Record<string, string | number | boolean | undefined>) =>
+  get<CommunityReportPage>('/api/v1/community/admin/reports', { params })
+export const getAdminReport = (reportId: string) =>
+  get<CommunityReportView>(`/api/v1/community/admin/reports/${encodeURIComponent(reportId)}`)
+export const assignCommunityReport = (reportId: string, body: unknown) =>
+  patch<CommunityReportView>(`/api/v1/community/admin/reports/${reportId}/assign`, body)
+export const resolveCommunityReport = (reportId: string, body: unknown) =>
+  patch<CommunityReportView>(`/api/v1/community/admin/reports/${reportId}/resolve`, body)
+export const dismissCommunityReport = (reportId: string, body: unknown) =>
+  patch<CommunityReportView>(`/api/v1/community/admin/reports/${reportId}/dismiss`, body)
 
 // ── whitelist 后台 ──
 // 审核动作都要求请求体：后端从 body 里读 reason（审计）和 reviewComment / publicComment（用户可见）。

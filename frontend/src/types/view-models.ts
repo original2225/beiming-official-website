@@ -480,3 +480,55 @@ export interface InvitationView {
 
 export type InvitationPage = PageResult<InvitationView>
 export type InvitationUsageRecordPage = PageResult<InvitationUsageView>
+
+/**
+ * 社区后台举报（`GET /community/admin/reports`，reportView(admin=true)）。
+ *
+ * 这是后端 Map 拼出来的响应，不是 DTO：视图里**没有**被举报帖子的标题与作者，
+ * 只有 `targetType` / `targetId`，标题要再调 `/admin/posts/{postId}` 才有。
+ */
+export interface CommunityReportView {
+  reportId: string
+  /** POST / COMMENT。 */
+  targetType: string
+  targetId: string
+  /** SPAM | HARASSMENT | INAPPROPRIATE | COPYRIGHT | IMPERSONATION | GAME_VIOLATION | OTHER */
+  reasonType: string
+  description?: string
+  evidenceLinks?: string[]
+  /** OPEN | UNDER_REVIEW | RESOLVED | DISMISSED | ESCALATED | ARCHIVED */
+  status: string
+  reporter?: CommunityAuthorSnapshot | null
+  /** 处理人 userId（后端只存 id，不存显示名）。 */
+  assigneeUserId?: string | null
+  linkedPenaltyId?: string | null
+  /** 处理完成 / 忽略时写入的说明；后端没有单独的「处置方式」字段。 */
+  resolution?: string | null
+  notificationStatus?: string | null
+  createdAt?: string
+  updatedAt?: string
+  resolvedAt?: string | null
+}
+
+/** 社区响应里的作者快照（`author(...)`）。 */
+export interface CommunityAuthorSnapshot {
+  userId?: string
+  memberId?: string
+  displayNameSnapshot?: string
+  avatarUrlSnapshot?: string | null
+  memberGroupSnapshot?: string
+}
+
+export type CommunityReportPage = PageResult<CommunityReportView>
+
+/** `GET /community/admin/posts/{postId}` 里举报处理台要用的字段。 */
+export interface CommunityAdminPostView {
+  postId: string
+  title?: string
+  summary?: string
+  body?: string
+  status?: string
+  author?: CommunityAuthorSnapshot | null
+  createdAt?: string
+  offlineAt?: string | null
+}

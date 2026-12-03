@@ -53,6 +53,7 @@ export const ROUTES = {
   ADMIN_APPROVALS: '/admin/approvals',
   ADMIN_INVITATIONS: '/admin/invitations',
   ADMIN_WHITELIST_DIRECT: '/admin/whitelist-direct',
+  ADMIN_REPORTS: '/admin/reports',
 
   // 运维
   OPS: '/ops',

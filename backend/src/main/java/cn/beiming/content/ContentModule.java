@@ -62,8 +62,12 @@ class ContentModule {
     }
 
     @Bean("contentTestAuthContextProvider")
-    TestAuthContextProvider testAuthContextProvider() {
-        return new TestAuthContextProvider();
+    TestAuthContextProvider testAuthContextProvider(
+            ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        // 2026-12-03：此前这里 new 出来的 provider 只认 owner-token 之类硬编码 token，
+        // 真实登录用户的 ses_* 会话一律 41001 invalid session —— 内容是第一个有界面的
+        // admin 子模块，一打开就全站登出。把会话解析器传进去，测试桩照旧优先。
+        return new TestAuthContextProvider(sessionResolver);
     }
 
     @Bean
@@ -2839,6 +2843,16 @@ class ContentStore {
 }
 
 class TestAuthContextProvider {
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    TestAuthContextProvider() {
+        this(null);
+    }
+
+    TestAuthContextProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     private boolean failUnavailable;
     private boolean failTimeout;
     private boolean failIncompatible;
@@ -2879,9 +2893,28 @@ class TestAuthContextProvider {
         }
         if (authorization == null || authorization.isBlank()) throw new ContentException(41000, HttpStatus.UNAUTHORIZED, "not authenticated");
         if (!authorization.startsWith("Bearer ")) throw new ContentException(41003, HttpStatus.UNAUTHORIZED, "invalid token format");
-        AuthUser user = users.get(authorization.substring("Bearer ".length()));
-        if (user == null) throw new ContentException(41001, HttpStatus.UNAUTHORIZED, "invalid session");
-        return user;
+        String token = authorization.substring("Bearer ".length());
+        // 测试桩 token 优先：既有用例全靠它们造角色，不能被真实会话挤掉。
+        AuthUser stub = users.get(token);
+        if (stub != null) return stub;
+        AuthUser real = resolveRealSession(authorization);
+        if (real != null) return real;
+        throw new ContentException(41001, HttpStatus.UNAUTHORIZED, "invalid session");
+    }
+
+    /**
+     * 真实登录会话（ses_* token）。返回 null 交给调用方报 41001，与 core 契约一致：
+     * 解析器本身不抛异常，错误码由各模块自己决定。
+     */
+    private AuthUser resolveRealSession(String authorization) {
+        if (sessionResolver == null) return null;
+        cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+        if (resolver == null) return null;
+        cn.beiming.core.AuthSessionResolver.ResolvedSession resolved = resolver.resolve(authorization);
+        if (resolved == null) return null;
+        Set<String> roles = new LinkedHashSet<>();
+        if (resolved.role() != null && !resolved.role().isBlank()) roles.add(resolved.role());
+        return new AuthUser(resolved.userId(), resolved.userId(), roles, "ACTIVE");
     }
 
     void failNextCurrentUnavailable() {

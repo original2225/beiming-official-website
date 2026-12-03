@@ -55,8 +55,11 @@ class CommunityModule {
     }
 
     @Bean
-    TestCommunityAuthProvider communityAuthProvider() {
-        return new TestCommunityAuthProvider();
+    TestCommunityAuthProvider communityAuthProvider(
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        // 2026-12-03：同 content —— 只认硬编码 token 时真实会话恒 41001，
+        // 举报处理台一打开就登出。测试桩仍然优先。
+        return new TestCommunityAuthProvider(sessionResolver);
     }
 
     @Bean
@@ -2930,6 +2933,16 @@ class CommunityStore {
 }
 
 class TestCommunityAuthProvider {
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    TestCommunityAuthProvider() {
+        this(null);
+    }
+
+    TestCommunityAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     CommunityUser requireUser(String authorization) {
         try {
             var trusted = TrustedGatewayAuth.from(currentRequest());
@@ -2943,6 +2956,10 @@ class TestCommunityAuthProvider {
         if (authorization == null || authorization.isBlank()) throw new CommunityException(401, 41000, "not logged in");
         if (!authorization.startsWith("Bearer ")) throw new CommunityException(401, 41003, "bad token format");
         String token = authorization.substring("Bearer ".length());
+        // 真实登录会话先于测试桩判断会挤掉 owner-token 之类用例，所以放在 switch 之后：
+        // 命中不到任何桩 token 时才去问会话解析器。
+        CommunityUser real = resolveRealSession(authorization);
+        if (real != null) return real;
         return switch (token) {
             case "auth-unavailable-token", "disabled-token", "banned-token", "deleted-token" -> throw new CommunityException(502, 49200, "auth unavailable");
             case "auth-timeout-token" -> throw new CommunityException(504, 49201, "auth timeout");
@@ -2964,6 +2981,17 @@ class TestCommunityAuthProvider {
         Set<String> allowed = new LinkedHashSet<>(List.of(roles));
         if (user.roles().stream().noneMatch(allowed::contains)) throw new CommunityException(403, 42001, "role permission denied");
         return user;
+    }
+
+    private CommunityUser resolveRealSession(String authorization) {
+        if (sessionResolver == null) return null;
+        cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+        if (resolver == null) return null;
+        cn.beiming.core.AuthSessionResolver.ResolvedSession resolved = resolver.resolve(authorization);
+        if (resolved == null) return null;
+        Set<String> roles = new LinkedHashSet<>();
+        if (resolved.role() != null && !resolved.role().isBlank()) roles.add(resolved.role());
+        return new CommunityUser(resolved.userId(), resolved.userId(), roles, "ACTIVE", "REAL_SESSION");
     }
 
     private CommunityUser local(String userId, String displayName, Set<String> roles, String status) {

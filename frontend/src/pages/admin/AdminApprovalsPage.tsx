@@ -132,6 +132,15 @@ export function AdminApprovalsPage() {
   const [acting, setActing] = useState(false)
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
+  // 批量操作：后端三条动作接口一次只处理一条申请，批量只能在前端串行循环。
+  // 选中的是 applicationId 而不是整条记录，队列刷新后靠 id 剔除已不存在的项。
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set())
+  const [bulkMode, setBulkMode] = useState<'approve' | 'reject' | null>(null)
+  const [bulkComment, setBulkComment] = useState('')
+  const [bulkError, setBulkError] = useState('')
+  const [bulkRunning, setBulkRunning] = useState(false)
+  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 })
+
   const loadQueue = useCallback(async () => {
     setLoading(true)
     setQueueError('')
@@ -182,6 +191,121 @@ export function AdminApprovalsPage() {
 
   const visible = sortedQueue.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
   const longestWait = sortedQueue[0]?.submittedAt ?? sortedQueue[0]?.createdAt ?? null
+
+  // 选中按 id 保存；真正要操作的集合每次都从当前队列现算，
+  // 队列里已消失的 id 既不计数也不会被提交，不需要再写一个清理 effect。
+  const selectedApplications = sortedQueue.filter((item) => checkedIds.has(item.applicationId))
+
+  const toggleChecked = (applicationId: string) => {
+    setCheckedIds((current) => {
+      const next = new Set(current)
+      if (next.has(applicationId)) next.delete(applicationId)
+      else next.add(applicationId)
+      return next
+    })
+    setBulkError('')
+  }
+
+  // 全选只作用于当前页：翻页后看不见的申请若被悄悄带上，批量操作会误伤。
+  const allVisibleChecked = visible.length > 0 && visible.every((item) => checkedIds.has(item.applicationId))
+
+  const toggleAllVisible = () => {
+    setCheckedIds((current) => {
+      const next = new Set(current)
+      if (visible.every((item) => next.has(item.applicationId))) {
+        visible.forEach((item) => next.delete(item.applicationId))
+      } else {
+        visible.forEach((item) => next.add(item.applicationId))
+      }
+      return next
+    })
+    setBulkError('')
+  }
+
+  const invertVisible = () => {
+    setCheckedIds((current) => {
+      const next = new Set(current)
+      visible.forEach((item) => {
+        if (next.has(item.applicationId)) next.delete(item.applicationId)
+        else next.add(item.applicationId)
+      })
+      return next
+    })
+    setBulkError('')
+  }
+
+  const openBulk = (kind: 'approve' | 'reject') => {
+    setBulkMode(kind)
+    setBulkComment(kind === 'approve' ? APPROVE_COMMENT_DEFAULT : '')
+    setBulkError('')
+  }
+
+  const closeBulk = () => {
+    if (bulkRunning) return
+    setBulkMode(null)
+    setBulkError('')
+  }
+
+  const runBulk = async (kind: 'approve' | 'reject') => {
+    const targets = selectedApplications
+    if (!targets.length) return
+    const comment = bulkComment.trim()
+    if (!comment) {
+      setBulkError(kind === 'reject' ? '批量驳回必须填写理由。' : '批量通过前请填写审核意见。')
+      return
+    }
+
+    const label = kind === 'approve' ? '批量通过' : '批量驳回'
+    setBulkRunning(true)
+    setBulkError('')
+    setBulkProgress({ done: 0, total: targets.length })
+
+    const succeeded: string[] = []
+    const failures: Array<{ applicationId: string; name: string; message: string }> = []
+    let blocked = 0
+
+    // 串行而不是 Promise.all：后端没有批量端点，并发只会让失败归属变得不可读，
+    // 逐条 await 还能按队列顺序把进度报给审核人。
+    for (let index = 0; index < targets.length; index += 1) {
+      const target = targets[index]
+      try {
+        const result = kind === 'approve'
+          ? await approveWhitelistApplication(target.applicationId, {
+              reviewComment: comment,
+              reason: '白名单审核通过（批量）',
+            })
+          : await rejectWhitelistApplication(target.applicationId, {
+              reviewComment: comment,
+              reason: '白名单审核驳回（批量）',
+            })
+        succeeded.push(target.applicationId)
+        // 审核决定写进去了但成员档案没激活：算这条成功，但要单独点出来，否则会误以为玩家已能进服。
+        if (kind === 'approve' && result?.status === 'APPROVAL_BLOCKED') blocked += 1
+      } catch (e) {
+        failures.push({
+          applicationId: target.applicationId,
+          name: applicantName(target),
+          message: e instanceof ApiError ? describeApiError(e.code, e.message) : '请求失败，请稍后重试。',
+        })
+      }
+      setBulkProgress({ done: index + 1, total: targets.length })
+    }
+
+    // 只把成功的从本地队列摘掉；失败的保持原样留在列表里，审核人可以核对后重试。
+    setQueue((current) => current.filter((item) => !succeeded.includes(item.applicationId)))
+    setCheckedIds(new Set(failures.map((item) => item.applicationId)))
+
+    const parts = [`${label}完成：成功 ${succeeded.length} 条，失败 ${failures.length} 条`]
+    if (failures.length) {
+      parts.push(`（${failures.map((item) => `申请人 ${item.name}：${item.message}`).join('；')}）`)
+    }
+    if (blocked) {
+      parts.push(`其中 ${blocked} 条已记录通过决定，但成员档案激活失败，已转入「待人工处理」。`)
+    }
+    setFeedback({ tone: failures.length || blocked ? 'warn' : 'ok', text: parts.join('') })
+    setBulkRunning(false)
+    setBulkMode(null)
+  }
 
   const openDetail = (application: WhitelistApplicationView) => {
     setSelectedId(application.applicationId)
@@ -310,41 +434,188 @@ export function AdminApprovalsPage() {
       {!loading && !queueError && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
           <section className="min-w-0">
-            <div className="mb-2 flex items-baseline justify-between gap-3">
-              <h2 className="font-display text-sm text-ochre">
-                待审核队列{sortedQueue.length ? `（${sortedQueue.length}）` : ''}
-              </h2>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="font-display text-sm text-ochre">
+                  待审核队列{sortedQueue.length ? `（${sortedQueue.length}）` : ''}
+                </h2>
+                {canReview && sortedQueue.length > 0 && (
+                  <>
+                    <label className="flex items-center gap-1.5 text-xs text-text-secondary">
+                      {/* indeterminate 是 DOM 属性，不赋值时半选没有任何视觉反馈。 */}
+                      <input
+                        type="checkbox"
+                        aria-label="全选本页"
+                        checked={allVisibleChecked}
+                        ref={(element) => {
+                          if (element) {
+                            element.indeterminate = !allVisibleChecked && visible.some((item) => checkedIds.has(item.applicationId))
+                          }
+                        }}
+                        onChange={toggleAllVisible}
+                        disabled={bulkRunning}
+                        className="h-3.5 w-3.5 accent-ochre"
+                      />
+                      全选本页
+                    </label>
+                    <button
+                      type="button"
+                      onClick={invertVisible}
+                      disabled={bulkRunning}
+                      className="text-xs text-text-secondary underline decoration-dotted hover:text-text-primary disabled:opacity-40"
+                    >
+                      反选
+                    </button>
+                  </>
+                )}
+              </div>
               {longestWait && (
                 <span className="text-xs text-text-muted">最长已等待 {waitingLabel(longestWait)}</span>
               )}
             </div>
+
+            {canReview && selectedApplications.length > 0 && (
+              <div className="panel-ink mb-3 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-text-primary">已选 {selectedApplications.length} 条</span>
+                  <button
+                    type="button"
+                    onClick={() => openBulk('approve')}
+                    disabled={bulkRunning}
+                    className="rounded-full bg-jade/12 px-3 py-1 text-xs text-jade transition-colors hover:bg-jade/20 disabled:opacity-40"
+                  >
+                    批量通过
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBulk('reject')}
+                    disabled={bulkRunning}
+                    className="rounded-full bg-cinnabar/12 px-3 py-1 text-xs text-cinnabar transition-colors hover:bg-cinnabar/20 disabled:opacity-40"
+                  >
+                    批量驳回
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setCheckedIds(new Set()); setBulkMode(null); setBulkError('') }}
+                    disabled={bulkRunning}
+                    className="text-xs text-text-secondary underline decoration-dotted hover:text-text-primary disabled:opacity-40"
+                  >
+                    取消选择
+                  </button>
+                  {bulkRunning && (
+                    <span className="text-xs text-ochre" role="status">
+                      正在处理 {bulkProgress.done}/{bulkProgress.total}
+                    </span>
+                  )}
+                </div>
+
+                {bulkMode && (
+                  <div className="mt-3 border-t border-ink-600/40 pt-3">
+                    <p className="text-xs text-text-secondary">
+                      批量{ACTION_LABELS[bulkMode]}，{selectedApplications.length} 条申请共用同一段
+                      {bulkMode === 'reject' ? '驳回理由' : '审核意见'}，每位申请人都能看到这段内容。
+                    </p>
+
+                    {bulkMode === 'reject' && (
+                      <div className="mt-2">
+                        <p className="text-xs text-text-muted">常用驳回理由</p>
+                        <div className="mt-1 flex flex-col gap-1">
+                          {REJECT_REASON_TEMPLATES.map((template) => (
+                            <button
+                              key={template}
+                              type="button"
+                              onClick={() => { setBulkComment(template); setBulkError('') }}
+                              disabled={bulkRunning}
+                              className="rounded-sm bg-ink-700/60 px-2 py-1 text-left text-xs text-text-secondary hover:text-text-primary disabled:opacity-40"
+                            >
+                              {template}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <textarea
+                      value={bulkComment}
+                      onChange={(event) => { setBulkComment(event.target.value); setBulkError('') }}
+                      rows={3}
+                      maxLength={1000}
+                      disabled={bulkRunning}
+                      aria-label={bulkMode === 'reject' ? '批量驳回理由' : '批量审核意见'}
+                      placeholder={bulkMode === 'reject'
+                        ? '填写这批申请的共用驳回理由，玩家可以看到这段内容。'
+                        : '填写这批申请的共用审核意见，玩家可以看到这段内容。'}
+                      className="mt-2 w-full rounded-md border border-ink-600 bg-surface-dark px-3 py-2 text-sm text-text-primary outline-none focus:border-indigo disabled:opacity-60"
+                    />
+
+                    {bulkError && <p className="mt-2 text-xs text-cinnabar">{bulkError}</p>}
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void runBulk(bulkMode)}
+                        disabled={bulkRunning}
+                        className="rounded-full bg-ochre/12 px-4 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/20 disabled:opacity-50"
+                      >
+                        {bulkRunning
+                          ? `正在处理 ${bulkProgress.done}/${bulkProgress.total}`
+                          : `确认批量${ACTION_LABELS[bulkMode]}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closeBulk}
+                        disabled={bulkRunning}
+                        className="text-xs text-text-secondary underline decoration-dotted hover:text-text-primary disabled:opacity-40"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {sortedQueue.length === 0 && <EmptyState text="没有待审核的申请" />}
 
             {visible.map((application) => {
               const active = application.applicationId === selectedId
               const submittedAt = application.submittedAt ?? application.createdAt
+              const checked = checkedIds.has(application.applicationId)
               return (
-                <button
+                <div
                   key={application.applicationId}
-                  type="button"
-                  onClick={() => openDetail(application)}
-                  aria-pressed={active}
-                  className={`panel-ink mb-2 flex w-full items-start justify-between gap-3 p-3 text-left transition-colors hover:border-indigo ${active ? 'border-indigo' : ''}`}
+                  className={`panel-ink mb-2 flex items-start gap-2 p-3 transition-colors hover:border-indigo ${active ? 'border-indigo' : ''}`}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-text-primary">
-                      {applicantName(application)}
-                      {application.minecraftBindingSnapshot?.minecraftId
-                        ? ` · ${application.minecraftBindingSnapshot.minecraftId}`
-                        : ''}
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      提交 <TimeDisplay iso={submittedAt} /> · 已等待 {waitingLabel(submittedAt)}
-                    </p>
-                  </div>
-                  {statusBadge(application.status)}
-                </button>
+                  {canReview && (
+                    <input
+                      type="checkbox"
+                      aria-label={`选择 ${applicantName(application)}`}
+                      checked={checked}
+                      onChange={() => toggleChecked(application.applicationId)}
+                      disabled={bulkRunning}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-ochre"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openDetail(application)}
+                    aria-pressed={active}
+                    className="flex min-w-0 flex-1 items-start justify-between gap-3 text-left"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-text-primary">
+                        {applicantName(application)}
+                        {application.minecraftBindingSnapshot?.minecraftId
+                          ? ` · ${application.minecraftBindingSnapshot.minecraftId}`
+                          : ''}
+                      </p>
+                      <p className="mt-1 text-xs text-text-muted">
+                        提交 <TimeDisplay iso={submittedAt} /> · 已等待 {waitingLabel(submittedAt)}
+                      </p>
+                    </div>
+                    {statusBadge(application.status)}
+                  </button>
+                </div>
               )
             })}
 
@@ -519,7 +790,7 @@ export function AdminApprovalsPage() {
                     <button
                       type="button"
                       onClick={() => void submitAction(action)}
-                      disabled={acting}
+                      disabled={acting || bulkRunning}
                       className="mt-3 rounded-full bg-ochre/12 px-5 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/20 disabled:opacity-50"
                     >
                       {acting ? '提交中…' : ACTION_CONFIRM_LABELS[action]}
