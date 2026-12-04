@@ -52,9 +52,15 @@ class WhitelistModule {
                                   @org.springframework.beans.factory.annotation.Value("${whitelist.stub-handoffs-enabled:false}") boolean stubHandoffsEnabled,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ProfileActivationResolver> profileActivationResolver,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MinecraftIdentityResolver> minecraftIdentityResolver,
-                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.InvitationOriginResolver> invitationOriginResolver) {
-        return new WhitelistStore(testControls, whitelistPersistence, examHandoffResolver, stubHandoffsEnabled,
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.InvitationOriginResolver> invitationOriginResolver,
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.NotificationPublisher> notificationPublisher,
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.StaffDirectory> staffDirectory) {
+        WhitelistStore store = new WhitelistStore(testControls, whitelistPersistence, examHandoffResolver, stubHandoffsEnabled,
                 profileActivationResolver, minecraftIdentityResolver, invitationOriginResolver.getIfAvailable());
+        // 申请提交提醒（花蝉 2026-12-05）：交上来的申请要主动叫有审核权限的人，
+        // 不能等人自己去开审批台翻。用 core 契约 + ObjectProvider —— 只跑 whitelist 切片测试时拿到 null。
+        store.wireNotifications(notificationPublisher.getIfAvailable(), staffDirectory.getIfAvailable());
+        return store;
     }
 
     /**
@@ -354,6 +360,22 @@ class WhitelistStore {
     private final WhitelistPersistence persistence;
     private int idSeq = 1000;
     private int attendanceHandoffReads;
+    /** 站内通知投递口。**可为 null**：不装配 Spring 的切片测试不接通知，业务照旧。 */
+    private cn.beiming.core.NotificationPublisher notificationPublisher;
+    /** 按角色取收件人（申请提醒发给有审核权限的人）。同样可为 null。 */
+    private cn.beiming.core.StaffDirectory staffDirectory;
+
+    /**
+     * 由 {@code @Bean} 在 Spring 装配后调一次。
+     *
+     * <p>用 setter 而不是构造参数：构造签名很长，且大量测试直接 new，
+     * 而测试本来就不需要通知。
+     */
+    void wireNotifications(cn.beiming.core.NotificationPublisher publisher,
+                           cn.beiming.core.StaffDirectory directory) {
+        this.notificationPublisher = publisher;
+        this.staffDirectory = directory;
+    }
 
     WhitelistStore(WhitelistTestControls testControls, WhitelistPersistence persistence,
                    org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ExamHandoffResolver> examHandoffResolver,
@@ -754,7 +776,46 @@ class WhitelistStore {
         Map<String, Object> value = view(app, false);
         remember(user.userId(), "submit:" + applicationId, body, value);
         persistence.persistApplicationWrite(request, user.userId(), actorRole(user), "whitelist.submit", "WHITELIST_APPLICATION_SUBMITTED", before, app.status, "submit", idempotencyKey(body), canonical(body), whitelistPersistenceView(app), value, 200);
+        notifyStaffOfApplication(app, "入服申请");
         return value;
+    }
+
+    /**
+     * 申请提交后提醒有审核权限的人（花蝉 2026-12-05：白名单申请同理，推一条、点进去直达那份申请）。
+     *
+     * <p>只发给负责人、不群发：收件人 = HELPER/ADMIN/OWNER，去掉申请人自己。
+     * 正文只写公开信息（谁、哪个方向、什么服型），**审批人的内部备注一个字都不带** ——
+     * 站内通知是申请人也能点开的系统消息，不能把审核侧内容混进去。
+     * 通知失败绝不阻断申请：申请已经落库。
+     */
+    private void notifyStaffOfApplication(WhitelistApplicationRecord app, String kind) {
+        if (notificationPublisher == null || staffDirectory == null) return;
+        try {
+            List<String> staff = staffDirectory.staffUserIds(Set.of("OWNER", "ADMIN", "HELPER"));
+            List<String> targets = staff.stream().filter(id -> !id.equals(app.userId)).toList();
+            if (targets.isEmpty()) return;
+            String who = app.qqGroupNickname != null && !app.qqGroupNickname.isBlank()
+                    ? app.qqGroupNickname
+                    : app.displayNameSnapshot != null && !app.displayNameSnapshot.isBlank()
+                            ? app.displayNameSnapshot : "有玩家";
+            String direction = app.reviewDirection == null ? "通用" : switch (app.reviewDirection) {
+                case "REDSTONE" -> "生电";
+                case "LATE_GAME" -> "后期";
+                case "BUILDING" -> "建筑";
+                default -> "通用";
+            };
+            String server = "MODPACK".equals(app.serverType) ? "整合包服" : "原版生电服";
+            notificationPublisher.deliver(
+                    "有新的入服申请待审",
+                    who + " 提交了" + kind + "（" + direction + " · " + server + "），等初筛。",
+                    "WHITELIST_APPLICATION_SUBMITTED",
+                    "WHITELIST",
+                    app.applicationId,
+                    "/admin/approvals?application=" + app.applicationId,
+                    targets);
+        } catch (RuntimeException ignored) {
+            // 通知是副作用：投递失败不能让申请报错
+        }
     }
 
     synchronized Map<String, Object> supplement(WhitelistUser user, String applicationId, Map<String, Object> body, HttpServletRequest request) {
@@ -779,6 +840,7 @@ class WhitelistStore {
         Map<String, Object> value = view(app, false);
         remember(user.userId(), "supplement:" + applicationId, body, value);
         persistence.persistApplicationWrite(request, user.userId(), actorRole(user), "whitelist.supplement", "WHITELIST_SUPPLEMENT_SUBMITTED", before, app.status, "supplement", idempotencyKey(body), canonical(body), whitelistPersistenceView(app), value, 200);
+        notifyStaffOfApplication(app, "补充材料");
         return value;
     }
 

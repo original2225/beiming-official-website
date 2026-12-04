@@ -10,7 +10,8 @@
  * 剔除资格只重置这一场的成绩（本场改回 FAILED 并直接允许重考），
  * 不碰 profile 的 REMOVED —— 那是踢出成员、整套重审，比这个大得多。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -76,6 +77,7 @@ function newKey(prefix: string) {
 }
 
 export function AdminExamsPage() {
+  const [searchParams] = useSearchParams()
   const { hasRole } = usePermissions()
   const canReview = hasRole('HELPER')
   const canManage = hasRole('ADMIN')
@@ -152,6 +154,16 @@ export function AdminExamsPage() {
       setDetailLoading(false)
     }
   }, [])
+
+  // 从通知点进来会带 ?session=xxx：直接开那一场。用 ref 记已消费的 id，
+  // 免得列表刷新引起的重渲染又把它重新打开一遍（知识库：意图参数只消费一次）。
+  const autoOpened = useRef<string | null>(null)
+  useEffect(() => {
+    const id = searchParams.get('session')
+    if (!id || autoOpened.current === id) return
+    autoOpened.current = id
+    void open(id)
+  }, [searchParams, open])
 
   const questions = detail?.paper?.questions ?? []
   const shortQuestions = useMemo(

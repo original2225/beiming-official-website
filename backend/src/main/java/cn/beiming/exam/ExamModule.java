@@ -47,10 +47,15 @@ import java.util.concurrent.ConcurrentHashMap;
 class ExamModule {
     @Bean
     ExamStore examStore(ExamTestControls testControls, ExamPersistence examPersistence,
-                        org.springframework.beans.factory.ObjectProvider<cn.beiming.core.OnboardingDirectionResolver> onboardingDirectionResolver) {
+                        org.springframework.beans.factory.ObjectProvider<cn.beiming.core.OnboardingDirectionResolver> onboardingDirectionResolver,
+                        org.springframework.beans.factory.ObjectProvider<cn.beiming.core.NotificationPublisher> notificationPublisher,
+                        org.springframework.beans.factory.ObjectProvider<cn.beiming.core.StaffDirectory> staffDirectory) {
         ExamStore store = new ExamStore(testControls, examPersistence,
                 onboardingDirectionResolver.getIfAvailable());
         store.seed();
+        // 交卷提醒（花蝉 2026-12-05）：玩家交卷后要主动叫有阅卷权限的人，
+        // 不能等人想起来去开后台队列。用 core 契约 + ObjectProvider —— 只跑 exam 切片测试时拿到 null。
+        store.wireNotifications(notificationPublisher.getIfAvailable(), staffDirectory.getIfAvailable());
         return store;
     }
 
@@ -420,6 +425,22 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     private final cn.beiming.core.OnboardingDirectionResolver onboardingDirectionResolver;
     private int idSeq = 3000;
     private int whitelistHandoffSnapshotsTotal;
+    /** 站内通知投递口。**可为 null**：不装配 Spring 的切片测试不接通知，业务照旧。 */
+    private cn.beiming.core.NotificationPublisher notificationPublisher;
+    /** 按角色取收件人（交卷提醒发给有阅卷权限的人）。同样可为 null。 */
+    private cn.beiming.core.StaffDirectory staffDirectory;
+
+    /**
+     * 由 {@code @Bean} 在 Spring 装配后调一次。
+     *
+     * <p>用 setter 而不是构造参数：{@code new ExamStore(testControls, persistence)} 在大量测试里被直接调用，
+     * 改构造签名要同步改一遍，而测试本来就不需要通知。
+     */
+    void wireNotifications(cn.beiming.core.NotificationPublisher publisher,
+                           cn.beiming.core.StaffDirectory directory) {
+        this.notificationPublisher = publisher;
+        this.staffDirectory = directory;
+    }
 
     ExamStore(ExamTestControls testControls, ExamPersistence persistence) {
         this(testControls, persistence, null);
@@ -717,7 +738,50 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         Map<String, Object> view = sessionView(session, false);
         remember(user.userId(), "SUBMIT:" + sessionId, body, view);
         persistence.persistSessionWrite(request, user.userId(), actorRole(user), "exam.submit", "EXAM_SUBMITTED", "MEDIUM", "IN_PROGRESS", session.status, null, idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
+        // 只有「等人工阅卷」的卷子才叫人：自动通过的没人需要看，别拿提醒去刷协助者的通知列表。
+        if ("PENDING_MANUAL_REVIEW".equals(session.status)) {
+            notifyStaffOfSubmission(session);
+        }
         return view;
+    }
+
+    /**
+     * 交卷后提醒有阅卷权限的人（花蝉 2026-12-05：推一条「谁交了哪张卷」，点进去直达卷子）。
+     *
+     * <p>只发给负责人、不群发：收件人 = HELPER/ADMIN/OWNER，去掉考生自己。
+     * 正文只写公开信息（谁、什么方向、哪一场），内部备注一个字都不带 —— 站内通知是
+     * 系统消息，别把阅卷人才能看的东西混进去。通知失败绝不阻断交卷：卷子已经落库。
+     */
+    private void notifyStaffOfSubmission(ExamSessionRecord session) {
+        if (notificationPublisher == null || staffDirectory == null) return;
+        try {
+            List<String> staff = staffDirectory.staffUserIds(Set.of("OWNER", "ADMIN", "HELPER"));
+            List<String> targets = staff.stream().filter(id -> !id.equals(session.userId)).toList();
+            if (targets.isEmpty()) return;
+            String who = session.displayName == null || session.displayName.isBlank()
+                    ? "有玩家" : session.displayName;
+            notificationPublisher.deliver(
+                    "有新的考核卷待阅",
+                    who + " 交了" + directionLabel(session.reviewDirection) + "方向的考核卷，等人工阅卷。",
+                    "EXAM_SUBMISSION",
+                    "EXAM",
+                    session.sessionId,
+                    "/admin/exams?session=" + session.sessionId,
+                    targets);
+        } catch (RuntimeException ignored) {
+            // 通知是副作用：投递失败不能让交卷报错
+        }
+    }
+
+    private static String directionLabel(String direction) {
+        if (direction == null) return "通用";
+        return switch (direction) {
+            case "REDSTONE" -> "生电";
+            case "LATE_GAME" -> "后期";
+            case "BUILDING" -> "建筑";
+            case "TRAINEE" -> "见习";
+            default -> "通用";
+        };
     }
 
     synchronized Map<String, Object> supplement(ExamUser user, String sessionId, Map<String, Object> body, HttpServletRequest request) {

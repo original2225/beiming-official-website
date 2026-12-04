@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -117,7 +118,9 @@ export function AdminApprovalsPage() {
   const [queueTruncated, setQueueTruncated] = useState<{ more: boolean; total: number }>({ more: false, total: 0 })
   const [page, setPage] = useState(1)
 
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+  // 从通知点进来会带 ?application=xxx：直接选中那份申请（花蝉 2026-12-05）
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('application'))
   const [detail, setDetail] = useState<WhitelistApplicationView | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')

@@ -84,9 +84,9 @@ const detail = {
   },
 }
 
-function renderPage() {
+function renderPage(initialEntry = '/admin/exams') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AdminExamsPage />
     </MemoryRouter>,
   )
@@ -202,5 +202,11 @@ describe('考核后台', () => {
     fireEvent.click(await screen.findByText('统一考试'))
     expect(await screen.findByText(/统一发卷的入口还没做/)).toBeTruthy()
     expect(h.list).toHaveBeenLastCalledWith(expect.objectContaining({ origin: 'UNIFIED' }))
+  })
+
+  it('从通知带 ?session= 进来时直接打开那一场', async () => {
+    renderPage('/admin/exams?session=exam-3001')
+    await waitFor(() => expect(h.detail).toHaveBeenCalledWith('exam-3001'))
+    expect(await screen.findByText(/共享红石机前要先做什么/)).toBeTruthy()
   })
 })

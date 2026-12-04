@@ -104,6 +104,18 @@ describe('AdminApprovalsPage 审核台', () => {
     expect(screen.queryByText(/新人甲/)).toBeNull()
   })
 
+  it('从通知带 ?application= 进来时直接打开那份申请', async () => {
+    queueMode = 'one'
+    render(
+      <MemoryRouter initialEntries={['/admin/approvals?application=app-pending-1']}>
+        <AdminApprovalsPage />
+      </MemoryRouter>,
+    )
+    await waitFor(() =>
+      expect(getAdminWhitelistApplication).toHaveBeenCalledWith('app-pending-1'),
+    )
+  })
+
   it('驳回没有填写理由时拦住提交，不调用驳回接口', async () => {
     queueMode = 'one'
     render(<MemoryRouter><AdminApprovalsPage /></MemoryRouter>)
