@@ -18,6 +18,8 @@ import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
 import { GuideTitle } from '../../components/guide/GuideTitle'
+import { type GuideMark } from '../../lib/guideTitle'
+import { leadSentence } from '../../lib/leadText'
 import { useRequest } from '../../hooks/useRequest'
 import { getGuides } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
@@ -67,6 +69,14 @@ function splitCategory(name: string): { no: string; label: string } {
   const m = /^(\d+(?:\.\d+)*)\s*[-－·]?\s*(.*)$/.exec(name.trim())
   if (!m) return { no: '', label: name }
   return { no: m[1], label: m[2] || name }
+}
+
+/** 每章一个图标：条目标题自带的 emoji 优先，没有的按所属章补，保证一列下来图标齐整。 */
+const CHAPTER_MARK: Record<string, GuideMark> = {
+  '1': 'info',
+  '2': 'server',
+  '3': 'package',
+  '4': 'book',
 }
 
 interface Group {
@@ -284,9 +294,6 @@ export function GuideListPage() {
                     )
                   })}
                 </ul>
-                <p className="mt-4 border-t border-rim/70 pt-3 text-[10px] leading-relaxed text-text-muted">
-                  滚到哪一章，这里就点亮哪一章
-                </p>
               </div>
             </nav>
 
@@ -351,6 +358,7 @@ export function GuideListPage() {
                             {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
                             <GuideTitle
                               raw={g.title}
+                              fallbackMark={CHAPTER_MARK[no] ?? 'file'}
                               style={{ viewTransitionName: `guide-title-${g.guideId}` }}
                               className="text-[15px] leading-snug text-text-primary transition-colors group-hover:text-indigo"
                             />
@@ -369,8 +377,8 @@ export function GuideListPage() {
                           </div>
                         </div>
                         {g.summary && (
-                          <p className={`mt-1.5 line-clamp-1 text-xs leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
-                            {g.summary}
+                          <p className={`mt-1.5 text-xs leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
+                            {leadSentence(g.summary)}
                           </p>
                         )}
                         <div className={`mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-11' : ''}`}>

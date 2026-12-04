@@ -8,7 +8,7 @@
  * 认不出的 emoji 原样保留 —— 宁可留着，也不要把作者写进去的信息悄悄删掉。
  */
 import type { CSSProperties } from 'react'
-import { Gamepad2, Rocket, Sparkles, Waves } from 'lucide-react'
+import { BookOpen, FileText, Gamepad2, Info, Package, Rocket, Server, Sparkles, Waves } from 'lucide-react'
 import { splitGuideTitle, type GuideMark } from '../../lib/guideTitle'
 
 const MARK_ICON = {
@@ -16,10 +16,20 @@ const MARK_ICON = {
   gamepad: Gamepad2,
   rocket: Rocket,
   sparkles: Sparkles,
+  info: Info,
+  server: Server,
+  package: Package,
+  book: BookOpen,
+  file: FileText,
 } as const
 
 interface Props {
   raw: string
+  /**
+   * 标题里没有 emoji 时用的图标。
+   * 列表里必须**每条都有**图标或**都没有**，只有一半有就是花哒哒的（花蝉 17:55）。
+   */
+  fallbackMark?: GuideMark
   /** 标题文字部分的额外 class（字号、颜色、hover 等） */
   className?: string
   /** 整行的额外 class（换行、间距） */
@@ -29,8 +39,12 @@ interface Props {
   as?: 'p' | 'h1' | 'span'
 }
 
-export function GuideTitle({ raw, className = '', rowClassName = '', style, as = 'p' }: Props) {
-  const { marks, text } = splitGuideTitle(raw)
+export function GuideTitle({ raw, fallbackMark, className = '', rowClassName = '', style, as = 'p' }: Props) {
+  const parsed = splitGuideTitle(raw)
+  const text = parsed.text
+  // 传了 fallbackMark 就**只用它**：否则同一章里会出现「章节图标 + 波浪 + 火箭」混排，
+  // 比原来只有一半有图标更乱（花蝉 17:55 要的是「要不都有、要不都没有」）。
+  const marks = fallbackMark ? [fallbackMark] : parsed.marks
   const Tag = as
 
   if (marks.length === 0) {

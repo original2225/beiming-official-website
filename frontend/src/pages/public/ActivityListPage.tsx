@@ -15,6 +15,7 @@ import { getActivities } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
 import { activityStatusLabel, formatRange, isRegistrationOpen, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 /** 后端活动视图的时间字段是 startAt / endAt，没有前端类型里的 startTime / endTime */
 interface ActivityItem {
@@ -126,7 +127,7 @@ export function ActivityListPage() {
                       {open && activityStatusLabel(activity.status) !== '报名中' && <span className="text-xs text-jade">报名中</span>}
                     </div>
                     {activity.summary && (
-                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-text-secondary">{activity.summary}</p>
+                      <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(activity.summary)}</p>
                     )}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
                       {range && <span>{range}</span>}

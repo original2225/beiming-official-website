@@ -16,6 +16,7 @@ import { ROUTES } from '../../constants/routes'
 import { categoriesOf, textOf } from '../../components/content/format'
 import { cn } from '../../utils/cn'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 /** 按后端实际返回的形状读：分类是对象，摘要字段前端类型里还没有 */
 interface AnnouncementItem {
@@ -126,7 +127,7 @@ export function AnnouncementListPage() {
                       </h2>
                     </div>
                     {item.summary && (
-                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-text-secondary">{item.summary}</p>
+                      <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(item.summary)}</p>
                     )}
                     {item.publishedAt && (
                       <p className="mt-3 text-xs text-text-muted">

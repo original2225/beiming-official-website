@@ -19,6 +19,7 @@ import { usePostContextActions } from '../../hooks/usePostContextActions'
 import { getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { toPost, type CommunityPost } from './communityAdapters'
+import { leadSentence } from '../../lib/leadText'
 
 const PAGE_SIZE = 20
 
@@ -113,7 +114,7 @@ export function TopicPostsPage() {
               className="panel-glass p-4 flex flex-col gap-2 hover:border-ochre transition-colors"
             >
               <span className="font-display text-base text-ink-100">{post.title}</span>
-              {post.summary && <span className="text-sm text-text-muted line-clamp-2">{post.summary}</span>}
+              {post.summary && <span className="text-sm text-text-muted">{leadSentence(post.summary)}</span>}
               <span className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
                 <span>{post.authorName}</span>
                 {post.createdAt && <TimeDisplay iso={post.createdAt} />}

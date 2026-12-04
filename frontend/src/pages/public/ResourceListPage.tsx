@@ -22,6 +22,7 @@ import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
 import type { ResourceSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   CLIENT_PACK: '客户端整合',
@@ -243,7 +244,7 @@ export function ResourceListPage() {
                   )}
                 </div>
                 {resource.summary && (
-                  <p className="text-xs text-text-muted mt-1 line-clamp-2">{resource.summary}</p>
+                  <p className="text-xs text-text-muted mt-1">{leadSentence(resource.summary)}</p>
                 )}
                 <div className="flex items-center gap-2 text-[10px] text-text-muted mt-2 flex-wrap">
                   {resource.category && <span>{resource.category}</span>}

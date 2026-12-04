@@ -9,7 +9,17 @@
  * 不认得的原样留着 —— 宁可留着，也不要把作者写的信息悄悄删掉。
  */
 
-export type GuideMark = 'waves' | 'gamepad' | 'rocket' | 'sparkles'
+export type GuideMark =
+  | 'waves'
+  | 'gamepad'
+  | 'rocket'
+  | 'sparkles'
+  // 分类图标：标题里没有 emoji 的条目按所属章给一个，保证「每条都有图标」
+  | 'info'
+  | 'server'
+  | 'package'
+  | 'book'
+  | 'file'
 
 const EMOJI_TO_MARK: Record<string, GuideMark> = {
   '🌊': 'waves',

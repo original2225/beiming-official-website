@@ -17,6 +17,7 @@ import { CHANGELOG_TYPES, changelogTypeLabel } from '../../components/content/fo
 import { cn } from '../../utils/cn'
 import type { ChangelogSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 const PAGE_SIZE = 12
 
@@ -110,7 +111,7 @@ export function ChangelogPage() {
                       <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{release.title}</h2>
                     </div>
                     {release.summary && (
-                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-text-secondary">{release.summary}</p>
+                      <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(release.summary)}</p>
                     )}
                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-muted">
                       {release.type && <span className="chip-ink">{changelogTypeLabel(release.type)}</span>}

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { LayoutGrid } from 'lucide-react'
 import type { BoardView } from '../../types/view-models'
+import { leadSentence } from '../../lib/leadText'
 
 interface BoardCardProps {
   board: BoardView
@@ -20,9 +21,10 @@ export function BoardCard({ board }: BoardCardProps) {
           {board.name}
         </h2>
       </div>
-      <p className="text-xs text-text-secondary line-clamp-2">
-        {board.description || '暂无描述'}
-      </p>
+      {/* 没有描述就整行不显示 —— 「暂无描述」占一行，读者得不到任何信息 */}
+      {board.description && (
+        <p className="text-xs text-text-secondary">{leadSentence(board.description, 80)}</p>
+      )}
       <div className="mt-auto pt-2 border-t border-rim flex items-center justify-between text-xs text-text-muted">
         <span>帖子 {board.postCount ?? 0}</span>
         <span className="text-indigo opacity-0 group-hover:opacity-100 transition-opacity">

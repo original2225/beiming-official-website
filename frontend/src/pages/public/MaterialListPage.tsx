@@ -20,6 +20,7 @@ import { getFeaturedMaterials, getMaterialCategories, getMaterials } from '../..
 import { describeApiError } from '../../api/errorMessages'
 import type { MaterialSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 const KIND_OPTIONS = [
   { value: '', label: '全部类型' },
@@ -262,7 +263,7 @@ export function MaterialListPage() {
                 </div>
                 <p className="text-xs text-text-muted mt-0.5 truncate">{material.authorName}</p>
                 {material.summary && (
-                  <p className="text-xs text-text-muted mt-1 line-clamp-2">{material.summary}</p>
+                  <p className="text-xs text-text-muted mt-1">{leadSentence(material.summary)}</p>
                 )}
                 <div className="mt-2">
                   <MetaLine material={material} />

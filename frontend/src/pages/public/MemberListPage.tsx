@@ -23,6 +23,7 @@ import { getMembers } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
 import type { MemberSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
+import { leadSentence } from '../../lib/leadText'
 
 const SORT_OPTIONS = [
   { value: 'joinedAt_desc', label: '最近加入' },
@@ -203,7 +204,7 @@ export function MemberListPage() {
                   <p className="text-xs text-indigo truncate mt-0.5">{member.minecraftName}</p>
                 )}
                 {member.bio && (
-                  <p className="text-xs text-text-muted mt-1 line-clamp-2">{member.bio}</p>
+                  <p className="text-xs text-text-muted mt-1">{leadSentence(member.bio)}</p>
                 )}
                 {member.joinedAt && (
                   <p className="text-[10px] text-text-muted mt-1.5">
