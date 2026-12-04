@@ -59,6 +59,17 @@ function categoryLabel(name: string): string {
   return name
 }
 
+/**
+ * 章节头用「大号章号 + 名称」两段排：37 篇平铺时，读者需要一个能抓住的锚点，
+ * 光靠橙色小标题不够。数字从名称里拆出来单独放大，文字部分去掉 `1-` 前缀，
+ * 信息一点没少（`1-基本信息` = 章号 1 + 名称「基本信息」）。
+ */
+function splitCategory(name: string): { no: string; label: string } {
+  const m = /^(\d+(?:\.\d+)*)\s*[-－·]?\s*(.*)$/.exec(name.trim())
+  if (!m) return { no: '', label: name }
+  return { no: m[1], label: m[2] || name }
+}
+
 interface Group {
   name: string
   items: GuideSummary[]
@@ -280,8 +291,10 @@ export function GuideListPage() {
             </nav>
 
             {/* 右：宽卡，一章一段 */}
-            <div className="min-w-0 space-y-10">
-              {groups.map((group) => (
+            <div className="min-w-0 space-y-14">
+              {groups.map((group) => {
+                const { no, label } = splitCategory(group.name)
+                return (
                 <section
                   key={group.name}
                   id={`category-${group.name}`}
@@ -292,52 +305,92 @@ export function GuideListPage() {
                   }}
                   className="scroll-mt-24"
                 >
-                  <h2 className="mb-3 flex items-baseline gap-2 font-display text-lg text-ochre">
-                    {categoryLabel(group.name)}
-                    <span className="font-body text-xs text-text-muted">
+                  {/* 章节头：章号压大、名称收紧，底下一条实线把它和条目分开。
+                      章与章之间拉到 56px，翻章的时候视线有停顿，不至于一路滑到底。 */}
+                  <div className="mb-1 flex items-end gap-3 border-b border-[color:var(--guide-rule)] pb-2">
+                    {no && (
+                      <span
+                        aria-hidden="true"
+                        className="font-display text-[34px] leading-none text-ochre/60 tabular-nums"
+                      >
+                        {no}
+                      </span>
+                    )}
+                    <h2 className="pb-0.5 font-display text-lg leading-none text-ochre">
+                      {label}
+                    </h2>
+                    <span className="ml-auto pb-0.5 text-[10px] text-text-muted">
                       {group.items.length} 篇
                     </span>
-                  </h2>
-                  <div className="border-t border-rim/70">
-                    {group.items.map((g) => (
+                  </div>
+                  <div>
+                    {group.items.map((g, index) => {
+                      // 编号取自 slug（1.1 / 2.411 …）：条目前面有一个固定宽度的坐标，
+                      // 眼睛才有地方落，不至于顺着一列同构的标题往下滑。
+                      const rank = articleRank(g.slug)
+                      const num = rank[0] === 999 ? '' : rank.join('.')
+                      return (
                       <TransitionLink
                         key={g.guideId}
                         to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
                         state={{ title: g.title }}
-                        className="group block border-b border-rim/60 px-1 py-3.5 transition-colors hover:bg-ink/[0.03]"
+                        className={`group block border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
+                          index === 0 ? 'border-t-0' : ''
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
-                          <GuideTitle
-                            raw={g.title}
-                            style={{ viewTransitionName: `guide-title-${g.guideId}` }}
-                            className="text-[15px] leading-snug text-text-primary transition-colors group-hover:text-indigo"
-                          />
-                          {g.pinned && (
-                            <span className="shrink-0 border border-ochre/50 px-1.5 py-0.5 text-[10px] text-ochre">
-                              置顶
+                        <div className="flex items-baseline justify-between gap-4">
+                          <div className="flex min-w-0 items-baseline gap-3">
+                            {num && (
+                              <span
+                                aria-hidden="true"
+                                className="w-8 shrink-0 text-[11px] tabular-nums text-text-muted"
+                              >
+                                {num}
+                              </span>
+                            )}
+                            {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
+                            <GuideTitle
+                              raw={g.title}
+                              style={{ viewTransitionName: `guide-title-${g.guideId}` }}
+                              className="text-[15px] leading-snug text-text-primary transition-colors group-hover:text-indigo"
+                            />
+                          </div>
+                          <div className="flex shrink-0 items-baseline gap-2">
+                            {g.pinned && (
+                              <span className="border border-ochre/50 px-1.5 py-0.5 text-[10px] text-ochre">
+                                置顶
+                              </span>
+                            )}
+                            {/* 日期挪到标题同一行：单独一行会让每条多出一行灰字，
+                                三十几条叠起来就是一片灰，看不出条目边界。 */}
+                            <span className="hidden text-[10px] tabular-nums text-text-muted sm:inline">
+                              <TimeDisplay iso={g.updatedAt} />
                             </span>
-                          )}
+                          </div>
                         </div>
                         {g.summary && (
-                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-text-muted">
+                          <p className={`mt-1.5 line-clamp-1 text-xs leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
                             {g.summary}
                           </p>
                         )}
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-text-muted">
-                          <TimeDisplay iso={g.updatedAt} />
+                        <div className={`mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-11' : ''}`}>
+                          <span className="sm:hidden">
+                            <TimeDisplay iso={g.updatedAt} />
+                          </span>
                           {g.tags?.slice(0, 3).map((tag) => (
-                            <span key={tag} className="border border-rim px-1.5 py-0.5">
+                            <span key={tag} className="border border-[color:var(--guide-rule)] px-1.5 py-0.5">
                               {tag}
                             </span>
                           ))}
                           {g.degraded && <span className="text-ochre">内容可能已过时</span>}
                         </div>
                       </TransitionLink>
-                    ))}
+                      )
+                    })}
                   </div>
                 </section>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}

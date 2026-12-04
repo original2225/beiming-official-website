@@ -20,7 +20,7 @@ export function GuideSun({ scale = 1 }: { scale?: number }) {
     >
       <div
         className="guide-sun"
-        style={{ width: 340 * scale, height: 340 * scale, top: -132 * scale, right: -96 * scale }}
+        style={{ width: 420 * scale, height: 420 * scale, top: -160 * scale, right: -110 * scale }}
       />
     </div>
   )

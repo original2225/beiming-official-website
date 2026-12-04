@@ -49,6 +49,8 @@
   --color-success: #4A9B7F;
   --color-info: #3D7488;
   --color-rim: rgba(247, 245, 240, 0.08);
+  /* 列表分隔线：结构线要看得见，控件描边那点 8% 不够用 */
+  --guide-rule: rgba(247, 245, 240, 0.17);
   --color-rim-active: rgba(46, 90, 107, 0.55);
   --color-highlight: rgba(46, 90, 107, 0.15);
 
@@ -282,6 +284,11 @@
   /* 描边与高亮：深色下是「白色 8%」，浅色下必须反过来用黑 */
   --color-rim: rgba(26, 26, 26, 0.10);
   --color-rim-active: rgba(46, 90, 107, 0.45);
+  /* 列表分隔线：页面的结构线，要比 --color-rim 实一档才看得出来。
+     rim 是控件描边（10%），压到 60% 之后只剩 6%，在宣纸上等于没有。
+     **纸面这一侧用不透明色，不用 rgba**：宣纸底带一层纹理，
+     半透明的线会让纹理从线里透出来，看着发虚（实测 26% 黑仍被说"太浅"）。 */
+  --guide-rule: #C9C1B2;
   --color-highlight: rgba(46, 90, 107, 0.12);
 
   /* 阴影：深色主题的 0.2 纯黑在纸上会发脏，改成暖灰、更低、更散 */
@@ -1824,29 +1831,30 @@
   to { transform: translateX(-6%); }
 }
 
-/* 纸面主题：赭石在宣纸上会糊成土黄，色相不动、把浓度抬起来 ——
- * 第一版压到 13%，实测在宣纸底上几乎看不出有东西，等于白画。
- * 20% 配一圈 12% 的内环，才读得出"一枚低悬的日头"而不是一团灰雾。 */
+/* 纸面主题：赭石在宣纸上会糊成土黄，色相不动、把浓度抬起来。
+ * 调过三轮：13% 几乎看不出 → 20% 读得出轮廓 → 26% 仍"说不上明显"（花蝉 16:56 反馈
+ * 「不太明显」）→ 现在 36%。底色是 #EDE8DD 的暖白，赭石压上去本来就吃亏，
+ * 必须比深色主题高一大截；深色那侧 20% 就够。 */
 .paper-light .guide-sun {
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--color-ochre) 26%, transparent),
-    color-mix(in srgb, var(--color-ochre) 10%, transparent) 46%,
+    color-mix(in srgb, var(--color-ochre) 36%, transparent),
+    color-mix(in srgb, var(--color-ochre) 14%, transparent) 46%,
     transparent 70%
   );
-  border-color: color-mix(in srgb, var(--color-ochre) 22%, transparent);
+  border-color: color-mix(in srgb, var(--color-ochre) 30%, transparent);
 }
 
 .paper-light .guide-sun::after {
-  border-color: color-mix(in srgb, var(--color-ochre) 20%, transparent);
+  border-color: color-mix(in srgb, var(--color-ochre) 26%, transparent);
 }
 
 .paper-light .guide-tide {
-  color: color-mix(in srgb, var(--color-indigo) 22%, transparent);
+  color: color-mix(in srgb, var(--color-indigo) 30%, transparent);
 }
 
 .paper-light .guide-tide-back {
-  color: color-mix(in srgb, var(--color-indigo) 11%, transparent);
+  color: color-mix(in srgb, var(--color-indigo) 15%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
