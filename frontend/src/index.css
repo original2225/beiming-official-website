@@ -1751,6 +1751,151 @@
   }
 }
 
+/* ── 指南页：日轮 · 墨浪（2026-12-04 花蝉定的皮肤）──
+ *
+ * 三条边界：
+ * 1. 整层 pointer-events-none，装饰绝不抢点击。
+ * 2. 高度只到 360px，长文档往下读不会再遇到动的图形。
+ * 3. prefers-reduced-motion 下动画全关，图形保留 —— 静态的日轮墨浪也是画面的一部分。
+ *
+ * 颜色一律走令牌：深色主题是「赭石余晖 + 靛青墨浪」，纸面主题靠 .paper-light 覆盖，
+ * 不写死 rgba，否则浅色主题下会变成一层灰糊。
+ */
+.guide-watermark {
+  z-index: 0;
+}
+
+.guide-sun {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-ochre) 20%, transparent),
+    color-mix(in srgb, var(--color-ochre) 7%, transparent) 46%,
+    transparent 70%
+  );
+  border: 1px solid color-mix(in srgb, var(--color-ochre) 10%, transparent);
+  animation: guide-sun-breathe 26s ease-in-out infinite;
+}
+
+@keyframes guide-sun-breathe {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+
+/* 内环：纯径向渐变的圆看不出边界，像一团雾。加一道内收的细环，
+   才读得出"日轮"的轮廓；环本身也要淡，浓一点就成了演示文稿的圆框。 */
+.guide-sun::after {
+  content: '';
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--color-ochre) 16%, transparent);
+}
+
+/* 波浪带的容器：内部两条 svg 都是绝对定位，必须给个高度它才占位。
+   高度只 46px —— 它是一条"海面"，不是一块背景板。
+   **必须 overflow:hidden**：svg 写了 left:-6% / width:112%（为了平移时不露白边），
+   不裁的话它会伸到视口外，在窄屏上撑出横向滚动条。 */
+.guide-tide-band {
+  height: 46px;
+  overflow: hidden;
+}
+
+.guide-tide {
+  position: absolute;
+  left: -6%;
+  bottom: -2px;
+  width: 112%;
+  height: 46px;
+  color: color-mix(in srgb, var(--color-indigo) 30%, transparent);
+  animation: guide-tide-flow 34s linear infinite;
+}
+
+.guide-tide-back {
+  height: 58px;
+  bottom: -8px;
+  color: color-mix(in srgb, var(--color-indigo) 16%, transparent);
+  animation: guide-tide-flow 52s linear infinite reverse;
+}
+
+@keyframes guide-tide-flow {
+  from { transform: translateX(0); }
+  to { transform: translateX(-6%); }
+}
+
+/* 纸面主题：赭石在宣纸上会糊成土黄，色相不动、把浓度抬起来 ——
+ * 第一版压到 13%，实测在宣纸底上几乎看不出有东西，等于白画。
+ * 20% 配一圈 12% 的内环，才读得出"一枚低悬的日头"而不是一团灰雾。 */
+.paper-light .guide-sun {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-ochre) 26%, transparent),
+    color-mix(in srgb, var(--color-ochre) 10%, transparent) 46%,
+    transparent 70%
+  );
+  border-color: color-mix(in srgb, var(--color-ochre) 22%, transparent);
+}
+
+.paper-light .guide-sun::after {
+  border-color: color-mix(in srgb, var(--color-ochre) 20%, transparent);
+}
+
+.paper-light .guide-tide {
+  color: color-mix(in srgb, var(--color-indigo) 22%, transparent);
+}
+
+.paper-light .guide-tide-back {
+  color: color-mix(in srgb, var(--color-indigo) 11%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-sun,
+  .guide-tide {
+    animation: none;
+  }
+}
+
+/* ── 指南标题前的线性图标（替换原来的彩色 emoji）──
+ *
+ * 标题里的 🌊 🎮 🚀 🌟 是文档站留下的写法，由系统 emoji 字体渲染：
+ * 每台机器长得不一样、颜色也不受主题控制，跟水墨风完全是两张皮。
+ * 换成 lucide 线性图标后跟随文字色，深色/纸面主题都成立。
+ *
+ * 三条实测出来的细节：
+ * 1. 尺寸 1.05em 太小 —— 13px 下 Waves 那个图标看起来就是三条短横，认不出是水。
+ *    抬到 1.15em、笔画 1.7，才看得出波纹。
+ * 2. 颜色给赭石（ochre-ink）而不是跟标题的靛蓝：一点朱笔圈点的意思，
+ *    和标题同色会糊成一片，读起来像标题少了一截。
+ * 3. 只在垂直方向对齐到标题首行：图标比文字高，top 偏一点才不会顶到上沿。
+ */
+.guide-mark {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  stroke-width: 1.7;
+  color: var(--color-ochre-ink);
+}
+
+/* ── 搜索框：把浏览器的原生件全换掉 ──
+ *
+ * `type="search"` 在 Chromium 下自带一个灰色方块清除按钮（::-webkit-search-cancel-button）
+ * 和一个放大镜（::-webkit-search-decoration），两者都不吃我们的颜色令牌，
+ * 在深色底上是一块突兀的浅灰。原生样式先清空，需要清除按钮就自己画（见 GuideSearch 组件）。
+ */
+.guide-search::-webkit-search-decoration,
+.guide-search::-webkit-search-cancel-button,
+.guide-search::-webkit-search-results-button,
+.guide-search::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.guide-search::-ms-clear,
+.guide-search::-ms-reveal {
+  display: none;
+}
+
 /* 键盘可见性（2026-12-03）：项目里各处写了 `focus:outline-none`，鼠标点击时干净，
    但纯键盘用户会完全看不到焦点在哪。`:focus-visible` 只在键盘/读屏聚焦时生效，
    不影响鼠标点击，正好补上这一层。 */

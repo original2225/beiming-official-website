@@ -1,12 +1,14 @@
 /**
- * 指南中心 — 按分类成组，支持关键字检索
+ * 指南中心 — 左目录 + 右侧宽卡（2026-12-04 花蝉定的 A 目录 + D 宽卡）
  *
  * 数据来自 `GET /guides/articles`（只返回当前用户可见的已发布条目）。
  * 一次取 100 条按分类成组：分页会把同一章拆到两页上，读者反而找不到顺序。
  * 搜索走接口的 `keyword`，不在本地过滤 —— 本地过滤只能命中已加载的这一页。
+ *
+ * 版式上跟详情页同一副骨架（左目录常驻），读者从列表点进文章不会"换了个站"。
  */
-import { useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -15,6 +17,8 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
+import { GuideTitle } from '../../components/guide/GuideTitle'
 import { useRequest } from '../../hooks/useRequest'
 import { getGuides } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
@@ -50,17 +54,30 @@ function compareRank(a: number[], b: number[]): number {
   return 0
 }
 
+/** 分类名保持后端原文（「1-基本信息」）——数字表达章节顺序，去掉反而是信息损失。 */
+function categoryLabel(name: string): string {
+  return name
+}
+
+interface Group {
+  name: string
+  items: GuideSummary[]
+}
+
 export function GuideListPage() {
   const [draft, setDraft] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [active, setActive] = useState<string>('')
   const { data, loading, error, run } = useRequest<PageResult<GuideSummary>>()
+  const sectionRefs = useRef(new Map<string, HTMLElement>())
+  const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
   }, [run, keyword])
 
   /** 按分类归拢，分类之间按编号排，组内按文件编号排；置顶条目浮到组首。 */
-  const groups = useMemo(() => {
+  const groups = useMemo<Group[]>(() => {
     const items = data?.items ?? []
     const map = new Map<string, GuideSummary[]>()
     for (const item of items) {
@@ -80,138 +97,250 @@ export function GuideListPage() {
       }))
   }, [data])
 
+  /**
+   * 目录高亮：滚到哪一章就点亮哪一章。
+   * 用 IntersectionObserver 而不是 scroll 事件 —— scroll 每次都要重算全部章节位置，
+   * 22 篇的章节流下会掉帧。rootMargin 把判定线压到视口上部，感觉才跟得上。
+   */
+  useEffect(() => {
+    if (groups.length === 0) return
+    if (typeof IntersectionObserver === 'undefined') return
+    setActive((current) => current || groups[0].name)
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        if (visible[0]) {
+          const name = visible[0].target.getAttribute('data-group')
+          if (name) setActive(name)
+        }
+      },
+      { rootMargin: '-96px 0px -66% 0px', threshold: 0 },
+    )
+
+    for (const node of sectionRefs.current.values()) observer.observe(node)
+    return () => observer.disconnect()
+  }, [groups])
+
   const total = data?.total ?? 0
+
+  const jumpTo = (name: string) => {
+    setActive(name)
+    sectionRefs.current.get(name)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const resetSearch = () => {
+    setDraft('')
+    setKeyword('')
+  }
 
   return (
     <PageLayout variant="public">
-      <div className="flex items-start justify-between gap-4 flex-wrap mb-2">
-        <h1 className="font-display text-2xl text-indigo flex items-center gap-2">
-          <Seal text="指" />
-          指南中心
-        </h1>
-        {!loading && !error && <span className="text-xs text-text-muted mt-2">共 {total} 篇</span>}
-      </div>
-      <InkStroke className="mb-4" />
+      <div className="relative">
+        <GuideSun />
 
-      <form
-        role="search"
-        className="flex gap-2 mb-6"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setKeyword(draft.trim())
-        }}
-      >
-        <input
-          type="search"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="搜索标题、正文或标签"
-          aria-label="搜索指南"
-          className="w-64 border border-rim bg-transparent px-3 py-1.5 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-indigo"
-        />
-        <button type="submit" className="btn-ink text-xs px-3 py-1.5 flex items-center gap-1">
-          <Search size={13} />
-          搜索
-        </button>
-        {keyword && (
-          <button
-            type="button"
-            onClick={() => {
-              setDraft('')
-              setKeyword('')
-            }}
-            className="text-xs text-ochre hover:text-indigo"
-          >
-            清除
-          </button>
-        )}
-      </form>
+        <div className="relative">
+          <div className="mb-2 flex flex-wrap items-start justify-between gap-4">
+            <h1 className="flex items-center gap-2 font-display text-2xl text-indigo">
+              <Seal text="指" />
+              指南中心
+            </h1>
+            {!loading && !error && (
+              <span className="mt-2 text-xs text-text-muted">共 {total} 篇</span>
+            )}
+          </div>
+          <InkStroke className="mb-5" />
+        </div>
 
-      {loading && <LoadingState />}
-
-      {!loading && error && (
-        <ErrorState
-          message={
-            error.code < 0
-              ? '网络异常，请检查连接后重试'
-              : describeApiError(error.code, error.message)
-          }
-          onRetry={() =>
-            run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
-          }
-        />
-      )}
-
-      {!loading && !error && groups.length === 0 && (
-        <EmptyState
-          title={keyword ? '没有匹配的指南' : '还没有公开指南'}
-          text={
-            keyword
-              ? `没有找到和「${keyword}」相关的条目，换个词试试，或者清除搜索查看全部。`
-              : '安装、开服、指令与规则文档发布后会出现在这里。'
-          }
-          action={
-            keyword ? (
+        <form
+          role="search"
+          className="relative mb-6 flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            setKeyword(draft.trim())
+          }}
+        >
+          {/* 放大镜和清除按钮都自己做：浏览器的原生件不吃主题色，深色底上是一块突兀的浅灰 */}
+          <div className="relative w-full sm:w-80">
+            <Search
+              size={13}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
+            />
+            <input
+              ref={searchRef}
+              type="search"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="搜索标题、正文或标签"
+              aria-label="搜索指南"
+              className="guide-search w-full border border-rim bg-transparent py-1.5 pl-8 pr-8 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-indigo"
+            />
+            {draft && (
               <button
+                type="button"
+                aria-label="清空搜索框"
                 onClick={() => {
-                  setDraft('')
-                  setKeyword('')
+                  resetSearch()
+                  searchRef.current?.focus()
                 }}
-                className="btn-ink-ghost text-xs px-3 py-1"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted transition-colors hover:text-ochre"
               >
-                清除搜索
+                <X size={12} />
               </button>
-            ) : null
-          }
-        />
-      )}
+            )}
+          </div>
+          <button type="submit" className="btn-ink flex items-center gap-1 px-3 py-1.5 text-xs">
+            <Search size={13} />
+            搜索
+          </button>
+          {keyword && (
+            <button
+              type="button"
+              onClick={resetSearch}
+              className="text-xs text-ochre hover:text-indigo"
+            >
+              清除
+            </button>
+          )}
+        </form>
 
-      <div className="space-y-10">
-        {groups.map((group) => (
-          <section key={group.name} id={`category-${group.name}`}>
-            <h2 className="font-display text-lg text-ochre mb-3 flex items-baseline gap-2">
-              {group.name}
-              <span className="text-xs text-text-muted font-body">{group.items.length} 篇</span>
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {group.items.map((g) => (
-                <TransitionLink
-                  key={g.guideId}
-                  to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
-                  state={{ title: g.title }}
-                  className="panel-ink p-3 hover:border-indigo"
+        {/* 海面：夹在标题区和正文之间，纯装饰带，不参与布局高度以外的任何事 */}
+        <GuideTide className="-mt-3 mb-7" />
+
+        {loading && <LoadingState />}
+
+        {!loading && error && (
+          <ErrorState
+            message={
+              error.code < 0
+                ? '网络异常，请检查连接后重试'
+                : describeApiError(error.code, error.message)
+            }
+            onRetry={() =>
+              run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
+            }
+          />
+        )}
+
+        {!loading && !error && groups.length === 0 && (
+          <EmptyState
+            title={keyword ? '没有匹配的指南' : '还没有公开指南'}
+            text={
+              keyword
+                ? `没有找到和「${keyword}」相关的条目，换个词试试，或者清除搜索查看全部。`
+                : '安装、开服、指令与规则文档发布后会出现在这里。'
+            }
+            action={
+              keyword ? (
+                <button onClick={resetSearch} className="btn-ink-ghost px-3 py-1 text-xs">
+                  清除搜索
+                </button>
+              ) : null
+            }
+          />
+        )}
+
+        {!loading && !error && groups.length > 0 && (
+          <div className="relative grid gap-8 lg:grid-cols-[188px_minmax(0,1fr)] lg:gap-10">
+            {/* 左：全书目录 */}
+            <nav aria-label="指南目录" className="hidden lg:block">
+              <div className="sticky top-24">
+                <p className="mb-3 text-[10px] tracking-[0.18em] text-text-muted">全 书 目 录</p>
+                <ul className="space-y-0.5">
+                  {groups.map((group) => {
+                    const on = group.name === active
+                    return (
+                      <li key={group.name}>
+                        <button
+                          type="button"
+                          onClick={() => jumpTo(group.name)}
+                          aria-current={on ? 'true' : undefined}
+                          className={`flex w-full items-baseline justify-between gap-2 border-l-2 py-1.5 pl-2.5 pr-2 text-left text-[13px] transition-colors ${
+                            on
+                              ? 'border-ochre bg-gradient-to-r from-ochre/10 to-transparent text-ochre'
+                              : 'border-transparent text-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          <span className="truncate">{categoryLabel(group.name)}</span>
+                          <span className="shrink-0 text-[10px] text-text-muted">
+                            {group.items.length}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <p className="mt-4 border-t border-rim/70 pt-3 text-[10px] leading-relaxed text-text-muted">
+                  滚到哪一章，这里就点亮哪一章
+                </p>
+              </div>
+            </nav>
+
+            {/* 右：宽卡，一章一段 */}
+            <div className="min-w-0 space-y-10">
+              {groups.map((group) => (
+                <section
+                  key={group.name}
+                  id={`category-${group.name}`}
+                  data-group={group.name}
+                  ref={(node) => {
+                    if (node) sectionRefs.current.set(group.name, node)
+                    else sectionRefs.current.delete(group.name)
+                  }}
+                  className="scroll-mt-24"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
-                    <p
-                      style={{ viewTransitionName: `guide-title-${g.guideId}` }}
-                      className="text-sm text-text-primary"
-                    >
-                      {g.title}
-                    </p>
-                    {g.pinned && (
-                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 border border-ochre/50 text-ochre">
-                        置顶
-                      </span>
-                    )}
-                  </div>
-                  {g.summary && (
-                    <p className="mt-1 text-xs text-text-muted line-clamp-2">{g.summary}</p>
-                  )}
-                  <div className="mt-2 flex items-center gap-2 flex-wrap text-[10px] text-text-muted">
-                    <TimeDisplay iso={g.updatedAt} />
-                    {g.tags?.slice(0, 3).map((tag) => (
-                      <span key={tag} className="px-1.5 py-0.5 border border-rim">
-                        {tag}
-                      </span>
+                  <h2 className="mb-3 flex items-baseline gap-2 font-display text-lg text-ochre">
+                    {categoryLabel(group.name)}
+                    <span className="font-body text-xs text-text-muted">
+                      {group.items.length} 篇
+                    </span>
+                  </h2>
+                  <div className="border-t border-rim/70">
+                    {group.items.map((g) => (
+                      <TransitionLink
+                        key={g.guideId}
+                        to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
+                        state={{ title: g.title }}
+                        className="group block border-b border-rim/60 px-1 py-3.5 transition-colors hover:bg-ink/[0.03]"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
+                          <GuideTitle
+                            raw={g.title}
+                            style={{ viewTransitionName: `guide-title-${g.guideId}` }}
+                            className="text-[15px] leading-snug text-text-primary transition-colors group-hover:text-indigo"
+                          />
+                          {g.pinned && (
+                            <span className="shrink-0 border border-ochre/50 px-1.5 py-0.5 text-[10px] text-ochre">
+                              置顶
+                            </span>
+                          )}
+                        </div>
+                        {g.summary && (
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-text-muted">
+                            {g.summary}
+                          </p>
+                        )}
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-text-muted">
+                          <TimeDisplay iso={g.updatedAt} />
+                          {g.tags?.slice(0, 3).map((tag) => (
+                            <span key={tag} className="border border-rim px-1.5 py-0.5">
+                              {tag}
+                            </span>
+                          ))}
+                          {g.degraded && <span className="text-ochre">内容可能已过时</span>}
+                        </div>
+                      </TransitionLink>
                     ))}
-                    {g.degraded && <span className="text-ochre">内容可能已过时</span>}
                   </div>
-                </TransitionLink>
+                </section>
               ))}
             </div>
-          </section>
-        ))}
+          </div>
+        )}
       </div>
     </PageLayout>
   )

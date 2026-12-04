@@ -59,8 +59,9 @@ describe('指南中心', () => {
   it('按分类归组，分类按编号排序，置顶条目排在组首', async () => {
     renderPage()
     expect(await screen.findByText('1.1 客户端安装')).toBeTruthy()
-    expect(screen.getByText('1-基本信息')).toBeTruthy()
-    expect(screen.getByText('2-原版群组服')).toBeTruthy()
+    // 分类名在左侧目录和右侧章节标题各出现一次，这是 A 目录版式的正常结果
+    expect(screen.getAllByText('1-基本信息').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('2-原版群组服').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('置顶')).toBeTruthy()
     expect(screen.getByText('共 2 篇')).toBeTruthy()
 

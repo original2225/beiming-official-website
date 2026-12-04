@@ -5,8 +5,9 @@ import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
-import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
+import { GuideTitle } from '../../components/guide/GuideTitle'
 import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
@@ -247,70 +248,78 @@ export function GuideDetailPage() {
 
   return (
     <PageLayout variant="public">
-      <Link to={ROUTES.GUIDES} className="text-xs text-ochre hover:text-indigo mb-4 inline-block">
-        ← 返回指南
-      </Link>
+      <div className="relative">
+        {/* 装饰只铺页面顶部 360px，正文往下读不会再遇到动的图形 */}
+        <GuideSun scale={0.75} />
 
-      {loading && <LoadingState />}
+        <div className="relative">
+          <Link to={ROUTES.GUIDES} className="mb-4 inline-block text-xs text-ochre hover:text-indigo">
+            ← 返回指南
+          </Link>
 
-      {!loading && error && (
-        <ErrorState
-          message={
-            error.code === 43900
-              ? '这篇指南不存在，或还没有公开。'
-              : error.code === 41000 || error.code === 41001
-                ? '这篇指南需要登录后才能查看。'
-                : error.code < 0
-                  ? '网络异常，请检查连接后重试'
-                  : describeApiError(error.code, error.message)
-          }
-          onRetry={() => id && run(() => getGuideDetail(id))}
-        />
-      )}
+          {loading && <LoadingState />}
 
-      {!loading && !error && (initialTitle || data?.title) && (
-        <h1
-          style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
-          className="font-display text-2xl text-indigo mb-2 flex items-center gap-2"
-        >
-          <Seal text="详" />
-          {initialTitle ?? data?.title}
-        </h1>
-      )}
-
-      {!loading && !error && data && (
-        <div className={gridCols}>
-          {/* 左：章节目录 */}
-          {hasToc && (
-            <nav className="hidden lg:block">
-              <div className="sticky top-24 border-r border-rim pr-4">
-                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本篇章节</p>
-                <ul className="space-y-1.5">
-                  {data.toc.map((item, index) => {
-                    // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
-                    const anchor = item.anchor || item.title
-                    // 目录只要认得出的短标题：标题里带的「（xxx）」是解释，留在正文那边
-                    const label = item.title.replace(/（[^）]*）/g, '').trim() || item.title
-                    return (
-                      <li
-                        key={`${item.title}-${index}`}
-                        title={item.title}
-                        className={`text-xs leading-snug text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
-                      >
-                        <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
-                          {label}
-                        </a>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            </nav>
+          {!loading && error && (
+            <ErrorState
+              message={
+                error.code === 43900
+                  ? '这篇指南不存在，或还没有公开。'
+                  : error.code === 41000 || error.code === 41001
+                    ? '这篇指南需要登录后才能查看。'
+                    : error.code < 0
+                      ? '网络异常，请检查连接后重试'
+                      : describeApiError(error.code, error.message)
+              }
+              onRetry={() => id && run(() => getGuideDetail(id))}
+            />
           )}
+
+          {!loading && !error && (initialTitle || data?.title) && (
+            <GuideTitle
+              as="h1"
+              raw={initialTitle ?? data?.title ?? ''}
+              rowClassName="mb-2 items-center"
+              style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
+              className="font-display text-2xl leading-snug text-indigo"
+            />
+          )}
+        </div>
+
+        {!loading && !error && data && (
+          <div className={`relative ${gridCols}`}>
+            {/* 左：章节目录 */}
+            {hasToc && (
+              <nav className="hidden lg:block">
+                <div className="sticky top-24 border-r border-rim pr-4">
+                  <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本篇章节</p>
+                  <ul className="space-y-1.5">
+                    {data.toc.map((item, index) => {
+                      // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
+                      const anchor = item.anchor || item.title
+                      // 目录只要认得出的短标题：标题里带的「（xxx）」是解释，留在正文那边
+                      const label = item.title.replace(/（[^）]*）/g, '').trim() || item.title
+                      return (
+                        <li
+                          key={`${item.title}-${index}`}
+                          title={item.title}
+                          className={`text-xs leading-snug text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
+                        >
+                          <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
+                            {label}
+                          </a>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              </nav>
+            )}
 
           {/* 中：正文 */}
           <article className="min-w-0">
-            <InkStroke className="mb-3" />
+            <InkStroke className="mb-1" />
+            {/* 海面只铺在顶部一次；往下读长正文不会再遇到动的图形 */}
+            <GuideTide className="mb-4" />
 
             {/* 窄屏把信息收成一行；宽屏这些内容在右侧页边注里 */}
             <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted xl:hidden">
@@ -445,7 +454,8 @@ export function GuideDetailPage() {
             </div>
           </aside>
         </div>
-      )}
+        )}
+      </div>
     </PageLayout>
   )
 }
