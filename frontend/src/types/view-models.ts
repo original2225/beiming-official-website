@@ -123,6 +123,10 @@ export interface ProfileView {
   avatarUrl?: string | null
   bio?: string | null
   groupName?: string
+  /** 生电准入方向：REDSTONE / BUILDING / LATE_GAME / GENERAL / TRAINEE */
+  reviewDirection?: string | null
+  /** 整合包服标签，最多 3 个 */
+  modpackTags?: string[]
   milestones?: unknown[]
 }
 

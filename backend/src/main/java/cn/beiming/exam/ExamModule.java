@@ -373,7 +373,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     private static final String NOW = "2026-05-23T12:00:00Z";
     /** 运行时的真实时间戳（UTC 带 Z）。 */
     private static String nowIso() { return java.time.Instant.now().toString(); }
-    private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL");
+    private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL", "TRAINEE");
     /**
      * 服型（花蝉 2026-11-27 定）：考核内容分岔的维度。
      * SURVIVAL 原版生电服按《生电服服规》出题（更新抑制/立项/假人/打印机等硬性条款），

@@ -831,7 +831,8 @@ class ProfilePostgresPersistence implements ProfilePersistence {
         jdbc.query("""
                 SELECT member_id, user_id, display_name_snapshot, auth_user_status_snapshot, auth_roles_snapshot::text,
                        avatar_url, minecraft_id, minecraft_uuid, skin_url, group_id, status, visibility,
-                       joined_at, bio, admin_note, created_at, updated_at, archived_at
+                       joined_at, bio, admin_note, created_at, updated_at, archived_at,
+                       review_direction, modpack_tags::text
                 FROM profile_members
                 """, result -> {
             MemberProfile profile = new MemberProfile(
@@ -853,6 +854,8 @@ class ProfilePostgresPersistence implements ProfilePersistence {
                     instantOf(result.getTimestamp("created_at")),
                     instantOf(result.getTimestamp("updated_at")),
                     result.getTimestamp("archived_at") == null ? null : instantOf(result.getTimestamp("archived_at")));
+            profile.reviewDirection = result.getString("review_direction");
+            profile.modpackTags = readStringList(result.getString("modpack_tags"));
             byMemberId.put(profile.memberId, profile);
             loaded.add(profile);
         });
@@ -1001,14 +1004,15 @@ class ProfilePostgresPersistence implements ProfilePersistence {
 
     private void upsertMember(MemberProfile profile) {
         jdbc.update("""
-                INSERT INTO profile_members(id, member_id, user_id, display_name_snapshot, auth_user_status_snapshot, auth_roles_snapshot, avatar_url, minecraft_id, minecraft_uuid, skin_url, group_id, status, visibility, joined_at, bio, admin_note, created_at, updated_at, archived_at)
-                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (member_id) DO UPDATE SET display_name_snapshot = EXCLUDED.display_name_snapshot, auth_user_status_snapshot = EXCLUDED.auth_user_status_snapshot, auth_roles_snapshot = EXCLUDED.auth_roles_snapshot, avatar_url = EXCLUDED.avatar_url, minecraft_id = EXCLUDED.minecraft_id, minecraft_uuid = EXCLUDED.minecraft_uuid, skin_url = EXCLUDED.skin_url, group_id = EXCLUDED.group_id, status = EXCLUDED.status, visibility = EXCLUDED.visibility, joined_at = EXCLUDED.joined_at, bio = EXCLUDED.bio, admin_note = EXCLUDED.admin_note, updated_at = EXCLUDED.updated_at, archived_at = EXCLUDED.archived_at
+                INSERT INTO profile_members(id, member_id, user_id, display_name_snapshot, auth_user_status_snapshot, auth_roles_snapshot, avatar_url, minecraft_id, minecraft_uuid, skin_url, group_id, status, visibility, joined_at, bio, admin_note, created_at, updated_at, archived_at, review_direction, modpack_tags)
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
+                ON CONFLICT (member_id) DO UPDATE SET display_name_snapshot = EXCLUDED.display_name_snapshot, auth_user_status_snapshot = EXCLUDED.auth_user_status_snapshot, auth_roles_snapshot = EXCLUDED.auth_roles_snapshot, avatar_url = EXCLUDED.avatar_url, minecraft_id = EXCLUDED.minecraft_id, minecraft_uuid = EXCLUDED.minecraft_uuid, skin_url = EXCLUDED.skin_url, group_id = EXCLUDED.group_id, status = EXCLUDED.status, visibility = EXCLUDED.visibility, joined_at = EXCLUDED.joined_at, bio = EXCLUDED.bio, admin_note = EXCLUDED.admin_note, updated_at = EXCLUDED.updated_at, archived_at = EXCLUDED.archived_at, review_direction = EXCLUDED.review_direction, modpack_tags = EXCLUDED.modpack_tags
                 """,
                 UUID.randomUUID(), profile.memberId, profile.userId, profile.displayNameSnapshot, profile.authUserStatusSnapshot,
                 json(new ArrayList<>(profile.authRolesSnapshot)), profile.avatarUrl, profile.minecraftId, profile.minecraftUuid, profile.skinUrl,
                 profile.groupId, profile.status, profile.visibility, timestamp(profile.joinedAt), profile.bio, profile.adminNote,
-                timestamp(profile.createdAt), timestamp(profile.updatedAt), timestamp(profile.archivedAt));
+                timestamp(profile.createdAt), timestamp(profile.updatedAt), timestamp(profile.archivedAt),
+                profile.reviewDirection, json(new ArrayList<>(profile.modpackTags)));
     }
 
     private void replaceMilestones(MemberProfile profile) {
@@ -1130,6 +1134,19 @@ class ProfilePostgresPersistence implements ProfilePersistence {
                     new com.fasterxml.jackson.core.type.TypeReference<ArrayList<String>>() { }));
         } catch (Exception exception) {
             throw new IllegalStateException("failed to read profile roles snapshot", exception);
+        }
+    }
+
+    /** 读 jsonb 字符串数组（整合包服标签）。 */
+    private List<String> readStringList(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            return new ArrayList<>(objectMapper.readValue(rawJson,
+                    new com.fasterxml.jackson.core.type.TypeReference<ArrayList<String>>() { }));
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to read profile string list", exception);
         }
     }
 
@@ -1413,6 +1430,8 @@ class ProfileStore {
     private static final Set<String> ADMIN_SORTS = Set.of("createdAt_desc", "updatedAt_desc", "joinedAt_desc", "displayName_asc");
     private static final Set<String> MILESTONE_TYPES = Set.of("JOINED", "PROJECT", "EVENT", "AWARD", "MANAGEMENT", "OTHER");
     private static final Set<String> WORK_TYPES = Set.of("BUILD", "REDSTONE", "FARM", "ARTICLE", "IMAGE", "VIDEO", "OTHER");
+    /** 生电准入方向；TRAINEE = 见习观察期。 */
+    private static final Set<String> REVIEW_DIRECTIONS = Set.of("REDSTONE", "BUILDING", "LATE_GAME", "GENERAL", "TRAINEE");
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProfilePersistence persistence;
     private final AvatarStorage avatarStorage;
@@ -1556,24 +1575,32 @@ class ProfileStore {
         String skinUrl = optionalString(body, "skinUrl");
         String bio = optionalString(body, "bio");
         String visibility = optionalString(body, "visibility");
+        String reviewDirection = optionalString(body, "reviewDirection");
         validateUrlNullable(avatarUrl, "avatarUrl");
         validateUrlNullable(skinUrl, "skinUrl");
         validateLengthNullable(bio, 1000, "bio");
         if (visibility != null && !Set.of("PUBLIC", "PRIVATE").contains(visibility)) {
             throw ApiException.badRequest("visibility");
         }
+        if (reviewDirection != null && !REVIEW_DIRECTIONS.contains(reviewDirection)) {
+            throw ApiException.badRequest("reviewDirection");
+        }
+        List<String> modpackTags = body.containsKey("modpackTags") ? parseModpackTags(body.get("modpackTags")) : null;
         MemberProfile next = profile.copy();
         if (body.containsKey("avatarUrl")) next.avatarUrl = avatarUrl;
         if (body.containsKey("skinUrl")) next.skinUrl = skinUrl;
         if (body.containsKey("bio")) next.bio = bio;
+        if (body.containsKey("reviewDirection")) next.reviewDirection = reviewDirection;
+        if (modpackTags != null) next.modpackTags = modpackTags;
         if (visibility != null) next.visibility = visibility;
         next.updatedAt = now();
         String beforeState = state(profile);
         String afterState = state(next);
-        audit("PROFILE_SELF_UPDATED", actor, request, profile.memberId, reason, Set.of("avatarUrl", "skinUrl", "bio", "visibility"), beforeState, afterState);
+        Set<String> changedFields = Set.of("avatarUrl", "skinUrl", "bio", "visibility", "reviewDirection", "modpackTags");
+        audit("PROFILE_SELF_UPDATED", actor, request, profile.memberId, reason, changedFields, beforeState, afterState);
         profilesById.put(profile.memberId, next);
         Map<String, Object> payload = currentView(next);
-        persistence.persistMemberWrite(request, actor, next, "PROFILE_SELF_UPDATED", reason, Set.of("avatarUrl", "skinUrl", "bio", "visibility"), beforeState, afterState, null, null, payload, 200);
+        persistence.persistMemberWrite(request, actor, next, "PROFILE_SELF_UPDATED", reason, changedFields, beforeState, afterState, null, null, payload, 200);
         return payload;
     }
 
@@ -2052,6 +2079,8 @@ class ProfileStore {
                 "status", profile.status,
                 "joinedAt", profile.joinedAt == null ? null : profile.joinedAt.toString(),
                 "bio", profile.bio == null ? null : profile.bio.substring(0, Math.min(160, profile.bio.length())),
+                "reviewDirection", profile.reviewDirection,
+                "modpackTags", new ArrayList<>(profile.modpackTags),
                 "featuredWorkCount", (int) profile.works.stream().filter(work -> work.publicVisible).count(),
                 "milestoneCount", (int) profile.milestones.stream().filter(milestone -> milestone.publicVisible).count(),
                 "updatedAt", profile.updatedAt.toString()
@@ -2091,6 +2120,8 @@ class ProfileStore {
                 "visibility", profile.visibility,
                 "joinedAt", profile.joinedAt == null ? null : profile.joinedAt.toString(),
                 "bio", profile.bio,
+                "reviewDirection", profile.reviewDirection,
+                "modpackTags", new ArrayList<>(profile.modpackTags),
                 "adminNote", profile.adminNote,
                 "milestones", profile.milestones.stream().map(this::milestoneMap).toList(),
                 "workSnapshots", profile.works.stream().map(this::workMap).toList(),
@@ -2258,6 +2289,25 @@ class ProfileStore {
         if (sort != null && !allowed.contains(sort)) {
             throw ApiException.badRequest("sort");
         }
+    }
+
+    /** 整合包服标签：最多 3 个，每个 1–16 字，去重保序；不接受空串与非数组。 */
+    private List<String> parseModpackTags(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            throw ApiException.badRequest("modpackTags");
+        }
+        LinkedHashSet<String> tags = new LinkedHashSet<>();
+        for (Object item : list) {
+            String value = item == null ? "" : item.toString().trim();
+            if (value.isEmpty() || value.length() > 16) {
+                throw ApiException.badRequest("modpackTags");
+            }
+            tags.add(value);
+        }
+        if (tags.size() > 3) {
+            throw ApiException.badRequest("modpackTags");
+        }
+        return new ArrayList<>(tags);
     }
 
     private String requiredString(Map<String, Object> body, String field) {
@@ -2610,6 +2660,10 @@ class MemberProfile {
     Instant archivedAt;
     List<MemberMilestone> milestones = new ArrayList<>();
     List<MemberWork> works = new ArrayList<>();
+    /** 生电审核方向：REDSTONE / BUILDING / LATE_GAME / GENERAL / TRAINEE；整合包玩家为空。 */
+    String reviewDirection;
+    /** 整合包服标签（愚者服 / 终焉决斗 / 方可梦 …），生电玩家为空。 */
+    List<String> modpackTags = new ArrayList<>();
 
     MemberProfile(String memberId, String userId, String displayNameSnapshot, String authUserStatusSnapshot, Set<String> authRolesSnapshot, String avatarUrl, String minecraftId, String minecraftUuid, String skinUrl, String groupId, String status, String visibility, Instant joinedAt, String bio, String adminNote, Instant createdAt, Instant updatedAt, Instant archivedAt) {
         this.memberId = memberId;
@@ -2636,6 +2690,8 @@ class MemberProfile {
         MemberProfile copy = new MemberProfile(memberId, userId, displayNameSnapshot, authUserStatusSnapshot, authRolesSnapshot, avatarUrl, minecraftId, minecraftUuid, skinUrl, groupId, status, visibility, joinedAt, bio, adminNote, createdAt, updatedAt, archivedAt);
         copy.milestones = new ArrayList<>(milestones);
         copy.works = new ArrayList<>(works);
+        copy.reviewDirection = reviewDirection;
+        copy.modpackTags = new ArrayList<>(modpackTags);
         return copy;
     }
 }

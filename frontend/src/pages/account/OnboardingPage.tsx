@@ -22,6 +22,7 @@ const DIRECTIONS = [
   { value: 'REDSTONE', label: '红石' },
   { value: 'BUILDING', label: '建筑' },
   { value: 'LATE_GAME', label: '后期（全物品、伪和平等）' },
+  { value: 'TRAINEE', label: '见习（进服后跟一段观察期）' },
 ] as const
 
 const SERVER_TYPES: { value: ServerType; title: string; hint: string }[] = [

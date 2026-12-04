@@ -70,9 +70,12 @@ def main():
     failures = 0
 
     for i, q in enumerate(seed["questions"]):
-        payload = dict(q)
+        # `_key` 是给「内容改了要重新入库」准备的：同一条目换方向/换选项时，
+        # 沿用索引 key 会被后端幂等回放挡住，看起来像没改。带上 _key 就建新条目。
+        key = q.get("_key") or f"seed-q-{i:03d}"
+        payload = {k: v for k, v in q.items() if not k.startswith("_")}
         payload["reason"] = "初始化准入考核题库（《生电服服规》/《愚者服服规》取证）"
-        payload["idempotencyKey"] = f"seed-q-{i:03d}"
+        payload["idempotencyKey"] = key
         if args.dry_run:
             print(f"[dry] POST {API_PREFIX}/admin/question-bank/questions  {q['stem'][:40]}")
             continue
@@ -87,7 +90,7 @@ def main():
         # 题目建出来是 DRAFT，必须发布才进池
         status2, resp2 = call(args.base, f"{API_PREFIX}/admin/question-bank/questions/{qid}",
                               args.token,
-                              {"status": "ACTIVE", "reason": "初始化题库发布", "idempotencyKey": f"seed-q-pub-{i:03d}"},
+                              {"status": "ACTIVE", "reason": "初始化题库发布", "idempotencyKey": f"{key}-pub"},
                               method="PATCH")
         if status2 not in (200, 201) or resp2.get("code") != 0:
             print(f"✗ 题目 {i} 发布失败 {status2} {resp2.get('code')} {resp2.get('message')}")
@@ -96,10 +99,10 @@ def main():
             print(f"✓ 题目 {i} -> {qid}")
 
     for i, t in enumerate(seed["templates"]):
-        payload = dict(t)
-        payload.pop("_待办", None)
+        key = t.get("_key") or f"seed-t-{i:03d}"
+        payload = {k: v for k, v in t.items() if not k.startswith("_")}
         payload["reason"] = "初始化准入考核试卷模板"
-        payload["idempotencyKey"] = f"seed-t-{i:03d}"
+        payload["idempotencyKey"] = key
         if args.dry_run:
             print(f"[dry] POST {API_PREFIX}/admin/paper-templates  {t['name']}")
             continue

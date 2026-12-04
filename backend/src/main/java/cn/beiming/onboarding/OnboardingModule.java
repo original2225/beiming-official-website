@@ -283,7 +283,7 @@ class OnboardingStore {
     /** 运行时的真实时间戳（UTC 带 Z）。 */
     private static String nowIso() { return java.time.Instant.now().toString(); }
     private static final Set<String> STATUSES = Set.of("NOT_STARTED", "IN_PROGRESS", "BLOCKED", "READY_FOR_EXAM", "WAITING_EXAM", "READY_FOR_WHITELIST", "WAITING_WHITELIST", "COMPLETED", "CANCELLED");
-    private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL");
+    private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL", "TRAINEE");
     /**
      * 服型（花蝉 2026-11-27 定）：决定考核内容与后续绑定是否强制。
      * SURVIVAL 原版生电服 → 按《生电服服规》出题（更新抑制/立项/假人/打印机等 13+ 条硬性规定）；

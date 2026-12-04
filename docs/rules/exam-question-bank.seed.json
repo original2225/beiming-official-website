@@ -1496,7 +1496,7 @@
     },
     {
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "type": "SINGLE_CHOICE",
       "stem": "如果发现面前有一台野生的机器，你应该？",
@@ -1524,11 +1524,12 @@
       ],
       "correctOptionIds": [
         "D"
-      ]
+      ],
+      "_key": "seed-q-trainee-1"
     },
     {
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "type": "SHORT_TEXT",
       "stem": "你为什么要申请见习方向？",
@@ -1537,11 +1538,12 @@
         "见习",
         "简答"
       ],
-      "referenceAnswer": "开放题；能说明想先熟悉环境、遵守规矩跟着学习即可。"
+      "referenceAnswer": "开放题；能说明想先熟悉环境、遵守规矩跟着学习即可。",
+      "_key": "seed-q-trainee-2"
     },
     {
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "type": "SHORT_TEXT",
       "stem": "你觉得以见习身份进服后应该怎么做？",
@@ -1550,11 +1552,12 @@
         "见习",
         "简答"
       ],
-      "referenceAnswer": "开放题；要点：多看多问、不擅自动机器、不干扰他人项目、保持群里互动。"
+      "referenceAnswer": "开放题；要点：多看多问、不擅自动机器、不干扰他人项目、保持群里互动。",
+      "_key": "seed-q-trainee-3"
     },
     {
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "type": "SHORT_TEXT",
       "stem": "作为实习生，你觉得应该怎样和服内其他玩家相处？",
@@ -1563,11 +1566,12 @@
         "见习",
         "简答"
       ],
-      "referenceAnswer": "开放题；要点：尊重他人成果、遇事先问、主动帮小忙。"
+      "referenceAnswer": "开放题；要点：尊重他人成果、遇事先问、主动帮小忙。",
+      "_key": "seed-q-trainee-4"
     },
     {
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "type": "SHORT_TEXT",
       "stem": "你对开挂（矿透、飞行等）是什么态度？为什么？",
@@ -1576,7 +1580,8 @@
         "见习",
         "简答"
       ],
-      "referenceAnswer": "明确反对；生电服的公平与机器价值建立在无外挂的前提上。"
+      "referenceAnswer": "明确反对；生电服的公平与机器价值建立在无外挂的前提上。",
+      "_key": "seed-q-trainee-5"
     },
     {
       "serverType": "SURVIVAL",
@@ -1854,7 +1859,7 @@
     {
       "name": "生电服准入考核·见习",
       "serverType": "SURVIVAL",
-      "reviewDirection": "GENERAL",
+      "reviewDirection": "TRAINEE",
       "difficulty": "NORMAL",
       "timeLimitMinutes": 20,
       "passScore": 25,
@@ -1877,7 +1882,8 @@
           ]
         }
       ],
-      "retakeCooldownHours": 48
+      "retakeCooldownHours": 48,
+      "_key": "seed-t-trainee"
     }
   ]
 }

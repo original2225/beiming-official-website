@@ -36,6 +36,15 @@ const ROLE_LABEL: Record<string, string> = {
   USER: '玩家',
 }
 
+/** 生电准入方向中文名，与 onboarding 选项同一套口径。 */
+const DIRECTION_LABEL: Record<string, string> = {
+  GENERAL: '通用',
+  REDSTONE: '红石',
+  BUILDING: '建筑',
+  LATE_GAME: '后期',
+  TRAINEE: '见习',
+}
+
 function fmtDuration(seconds: number | null | undefined): string {
   if (!seconds || seconds < 60) return '不到 1 分钟'
   const hours = Math.floor(seconds / 3600)
@@ -101,9 +110,14 @@ export function ProfilePage() {
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [editingBio, setEditingBio] = useState(false)
+  const [draftBio, setDraftBio] = useState('')
+  /** 准入方向与整合包标签：同样只读态，点「编辑」才展开。 */
+  const [editingIdentity, setEditingIdentity] = useState(false)
+  const [draftDirection, setDraftDirection] = useState('')
+  const [draftTags, setDraftTags] = useState('')
+  const [identityBusy, setIdentityBusy] = useState(false)
   /** 游玩记录默认只铺 10 场，多了折起来 —— 老玩家几十场会把页面拖成一条长带。 */
   const [showAllPlays, setShowAllPlays] = useState(false)
-  const [draftBio, setDraftBio] = useState('')
 
   useEffect(() => { run(() => getMyProfile()) }, [run])
   useEffect(() => { runPlays(() => getMyPlaySessions(1, 20)) }, [runPlays])
@@ -125,6 +139,27 @@ export function ProfilePage() {
   const refreshBoth = async () => {
     await run(() => getMyProfile())
     setUser(await getMe())
+  }
+
+  /** 保存准入方向与整合包标签：逗号/空格分隔，最多 3 个，服务端再校验一次。 */
+  const saveIdentity = async () => {
+    setIdentityBusy(true)
+    setMsg('')
+    try {
+      const tags = draftTags.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean).slice(0, 3)
+      await updateMyProfile({
+        reason: '更新准入方向与整合包服标签',
+        reviewDirection: draftDirection || null,
+        modpackTags: tags,
+      })
+      await run(() => getMyProfile())
+      setEditingIdentity(false)
+      setMsg('已保存')
+    } catch (e) {
+      fail(e, '保存失败，请稍后重试')
+    } finally {
+      setIdentityBusy(false)
+    }
   }
 
   /**
@@ -637,6 +672,85 @@ export function ProfilePage() {
             <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
               Minecraft 账号在「账号安全」页登记。官网只记录你填写的名字，不做游戏内验证。
             </p>
+          </section>
+
+          <section className="panel-ink p-5">
+            <CardTitle>我的身份</CardTitle>
+            <dl className="mt-2 divide-y divide-ink/10">
+              <InfoRow label="准入方向">
+                {data?.reviewDirection
+                  ? <span className="text-indigo-ink">{DIRECTION_LABEL[data.reviewDirection] ?? data.reviewDirection}</span>
+                  : <span className="text-text-muted">未填写</span>}
+              </InfoRow>
+              <InfoRow label="整合包服">
+                {data?.modpackTags?.length
+                  ? <span className="flex flex-wrap gap-1.5">{data.modpackTags.map((t) => (
+                      <span key={t} className="rounded border border-ink/15 px-1.5 py-0.5 text-[11px] text-text-secondary">{t}</span>
+                    ))}</span>
+                  : <span className="text-text-muted">未填写</span>}
+              </InfoRow>
+            </dl>
+            {data?.memberId && !editingIdentity && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftDirection(data.reviewDirection ?? '')
+                  setDraftTags((data.modpackTags ?? []).join('，'))
+                  setEditingIdentity(true)
+                }}
+                className="mt-3 text-xs text-ochre underline decoration-dotted underline-offset-4 transition-colors hover:text-ochre/75"
+              >
+                编辑
+              </button>
+            )}
+            {data?.memberId && editingIdentity && (
+              <div className="mt-3 grid gap-3">
+                <label className="grid gap-1 text-[11px] text-text-secondary">
+                  生电准入方向
+                  <select
+                    value={draftDirection}
+                    onChange={(e) => setDraftDirection(e.target.value)}
+                    className="rounded-md border border-ink/15 bg-transparent px-2.5 py-1.5 text-sm text-text-primary focus:border-ochre/50 focus:outline-none"
+                  >
+                    <option value="">不填（只玩整合包）</option>
+                    {Object.entries(DIRECTION_LABEL).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-[11px] text-text-secondary">
+                  整合包服（最多 3 个，逗号分隔）
+                  <input
+                    value={draftTags}
+                    onChange={(e) => setDraftTags(e.target.value)}
+                    placeholder="愚者服，终焉决斗"
+                    className="rounded-md border border-ink/15 bg-transparent px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:border-ochre/50 focus:outline-none"
+                  />
+                </label>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={saveIdentity}
+                    disabled={identityBusy}
+                    className="rounded-md border border-ochre/40 px-3 py-1.5 text-xs text-ochre transition-colors hover:bg-ochre/10 disabled:opacity-50"
+                  >
+                    {identityBusy ? '保存中…' : '保存'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingIdentity(false)}
+                    className="text-xs text-text-muted transition-colors hover:text-text-secondary"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
+            {!data?.memberId && (
+              <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
+                考核通过、建立成员档案后，就能在这里填方向和标签。
+              </p>
+            )}
           </section>
         </div>
       </div>
