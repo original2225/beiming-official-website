@@ -51,6 +51,11 @@
   --color-rim: rgba(247, 245, 240, 0.08);
   /* 列表分隔线：结构线要看得见，控件描边那点 8% 不够用 */
   --guide-rule: rgba(247, 245, 240, 0.17);
+  /* 返回胶囊的渐隐遮罩：必须是同色不同 alpha。写 `transparent` 会按
+     rgba(0,0,0,0) 插值，中间过渡发灰（纸面上尤其明显）。 */
+  --back-fade-strong: rgba(45, 45, 45, 0.94);
+  --back-fade-soft: rgba(45, 45, 45, 0.62);
+  --back-fade-none: rgba(45, 45, 45, 0);
   --color-rim-active: rgba(46, 90, 107, 0.55);
   --color-highlight: rgba(46, 90, 107, 0.15);
 
@@ -289,6 +294,9 @@
      **纸面这一侧用不透明色，不用 rgba**：宣纸底带一层纹理，
      半透明的线会让纹理从线里透出来，看着发虚（实测 26% 黑仍被说"太浅"）。 */
   --guide-rule: #C9C1B2;
+  --back-fade-strong: rgba(237, 232, 221, 0.95);
+  --back-fade-soft: rgba(237, 232, 221, 0.66);
+  --back-fade-none: rgba(237, 232, 221, 0);
   --color-highlight: rgba(46, 90, 107, 0.12);
 
   /* 阴影：深色主题的 0.2 纯黑在纸上会发脏，改成暖灰、更低、更散 */
@@ -1966,3 +1974,75 @@
   transform: translateY(0);
 }
 
+
+
+/* ── 返回上一级：吸顶胶囊 ────────────────────────────────────────
+ * 花蝉 2026-12-04 18:37：返回按钮要始终在页面左上方（类似悬浮），
+ * 并且单独做成一个按钮，不能是一行跟着正文滚走的小字。
+ *
+ * 负 margin 抵掉 AppShell <main> 的 p-4，让渐隐条铺到内容区边缘。
+ * 未滚动时背景完全透明（就是一颗纽扣），滚起来才浮出薄纱，
+ * 否则一进页面标题上方会莫名其妙多一道灰带。
+ * 容器 pointer-events:none，只有胶囊可点：遮罩区不挡正文的选词和链接。 */
+.back-nav {
+  position: sticky;
+  /* 顶栏是 h-[72px] 的 sticky 条，胶囊贴 top:0 会被它压住 */
+  top: 72px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  margin: -16px -16px 10px;
+  padding: 16px 16px 14px;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--back-fade-none) 0%, var(--back-fade-none) 100%);
+  transition: background 180ms ease;
+}
+
+.back-nav[data-stuck='true'] {
+  background: linear-gradient(
+    180deg,
+    var(--back-fade-strong) 0%,
+    var(--back-fade-soft) 58%,
+    var(--back-fade-none) 100%
+  );
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.back-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--guide-rule);
+  background: var(--color-surface-glass);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+  backdrop-filter: blur(10px) saturate(120%);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  transition: color 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.back-pill svg {
+  transition: transform 160ms ease;
+}
+
+.back-pill:hover {
+  color: var(--color-indigo-ink);
+  border-color: var(--color-rim-active);
+  box-shadow: var(--shadow-paper);
+}
+
+.back-pill:hover svg {
+  transform: translateX(-2px);
+}
+
+.back-pill:focus-visible {
+  outline: 2px solid var(--color-indigo-ink);
+  outline-offset: 2px;
+}

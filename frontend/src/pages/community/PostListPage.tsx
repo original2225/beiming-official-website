@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Bookmark, ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -234,6 +235,8 @@ export function PostListPage() {
 
   return (
     <PageLayout variant="public">
+      <BackNav to={ROUTES.BOARDS} label="社区" />
+
       <Link
         to={ROUTES.BOARDS}
         className="inline-flex items-center gap-1 text-xs text-ochre hover:text-indigo mb-3"

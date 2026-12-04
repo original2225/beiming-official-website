@@ -1,6 +1,7 @@
 /** 指南详情页 */
 import { useEffect, useState, type ReactNode } from 'react'
-import { useParams, useLocation, Link } from 'react-router-dom'
+import { useParams, useLocation } from 'react-router-dom'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -251,11 +252,11 @@ export function GuideDetailPage() {
         {/* 装饰只铺页面顶部 360px，正文往下读不会再遇到动的图形 */}
         <GuideSun scale={0.72} quiet />
 
-        <div className="relative">
-          <Link to={ROUTES.GUIDES} className="mb-4 inline-block text-xs text-ochre hover:text-indigo">
-            ← 返回指南
-          </Link>
+        {/* 胶囊必须挂在这个全高容器上：sticky 只在自己父级的范围内粘，
+            塞进下面那个只包标题的 div 里就只粘得住 40 来像素（实测）。 */}
+        <BackNav to={ROUTES.GUIDES} label="指南" />
 
+        <div className="relative">
           {loading && <LoadingState />}
 
           {!loading && error && (
@@ -288,7 +289,7 @@ export function GuideDetailPage() {
             {/* 左：章节目录 */}
             {hasToc && (
               <nav className="hidden lg:block">
-                <div className="sticky top-24 border-r border-rim pr-4">
+                <div className="sticky top-[136px] border-r border-rim pr-4">
                   <p className="mb-3 text-[10.5px] tracking-[0.18em] text-text-muted">本篇章节</p>
                   <ul className="space-y-3">
                     {data.toc.map((item, index) => {

@@ -61,7 +61,8 @@ describe('公告详情页', () => {
     expect(screen.getByText('站点公告')).toBeTruthy()
     // 后端 tags 是 [{tagId,name}] 对象数组，归一后应渲染成标签而非 [object Object]
     expect(screen.getByText('维护')).toBeTruthy()
-    expect(screen.getByRole('navigation', { name: '面包屑' })).toBeTruthy()
+    // 2026-12-04 起详情页顶部换成吸顶的返回胶囊（面包屑会跟着正文滚走）
+    expect(screen.getByRole('link', { name: '返回公告' })).toBeTruthy()
   })
 
   it('正文为空时渲染「暂无正文」空态', async () => {

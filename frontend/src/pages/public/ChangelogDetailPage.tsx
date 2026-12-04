@@ -1,6 +1,7 @@
 /** 更新日志详情页 —— 版本元信息 + 正文排版 + 变更分组 + 相邻版本 */
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -9,7 +10,7 @@ import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
-import { AdjacentNav, ContentBreadcrumb } from '../../components/content/navigation'
+import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { getChangelogRelease, getChangelogReleases } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
@@ -88,7 +89,7 @@ export function ChangelogDetailPage() {
   return (
     <PageLayout variant="public">
       <article className="mx-auto max-w-3xl">
-        <ContentBreadcrumb section="更新日志" to={ROUTES.CHANGELOG} current={data?.title} />
+        <BackNav to={ROUTES.CHANGELOG} label="更新日志" />
 
         {loading && <LoadingState text="正在加载更新日志" />}
         {!loading && error && (

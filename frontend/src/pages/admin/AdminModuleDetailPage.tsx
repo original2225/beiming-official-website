@@ -6,8 +6,8 @@
  */
 
 import { useEffect } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { useParams } from 'react-router-dom'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -54,9 +54,7 @@ export function AdminModuleDetailPage() {
 
   return (
     <PageLayout variant="admin">
-      <Link to="/admin/modules" className="mb-4 inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-primary">
-        <ArrowLeft size={12} /> 模块状态
-      </Link>
+      <BackNav to="/admin/modules" label="模块状态" />
 
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-2">

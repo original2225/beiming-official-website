@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Hash, MessageSquare, ThumbsUp } from 'lucide-react'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -52,6 +53,8 @@ export function TopicPostsPage() {
 
   return (
     <PageLayout variant="public">
+      <BackNav to={ROUTES.BOARDS} label="社区" />
+
       <InkBanner
         title={`#${tag}`}
         seal="题"

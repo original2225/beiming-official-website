@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Download, FileArchive } from 'lucide-react'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -91,13 +92,7 @@ export function ResourceDetailPage() {
 
   return (
     <PageLayout variant="public">
-      <nav className="text-xs text-text-muted mb-4 flex items-center gap-1">
-        <Link to={ROUTES.RESOURCES} className="text-ochre hover:text-indigo">
-          资源中心
-        </Link>
-        <span>/</span>
-        <span className="truncate">{data?.title ?? '资源详情'}</span>
-      </nav>
+      <BackNav to={ROUTES.RESOURCES} label="资源中心" />
 
       {loading && <LoadingState />}
 

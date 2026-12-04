@@ -1,6 +1,7 @@
 /** 公告详情页 —— 面包屑 + 正文排版 + 相邻公告 */
 import { useEffect, useState } from 'react'
 import { Link, useParams, useLocation } from 'react-router-dom'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -9,7 +10,7 @@ import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
-import { AdjacentNav, ContentBreadcrumb } from '../../components/content/navigation'
+import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { getContentDetail, getContentItems } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
@@ -67,7 +68,7 @@ export function AnnouncementDetailPage() {
   return (
     <PageLayout variant="public">
       <article className="mx-auto max-w-3xl">
-        <ContentBreadcrumb section="公告" to={ROUTES.ANNOUNCEMENTS} current={data?.title ?? initialTitle} />
+        <BackNav to={ROUTES.ANNOUNCEMENTS} label="公告" />
 
         {loading && <LoadingState text="正在加载公告" />}
         {!loading && error && (

@@ -1,6 +1,7 @@
 /** 活动详情页 —— 面包屑 + 活动信息 + 正文排版 + 相邻活动 */
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -9,7 +10,7 @@ import { DetailPanel } from '../../components/data-display/DetailPanel'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
-import { AdjacentNav, ContentBreadcrumb } from '../../components/content/navigation'
+import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { getActivities, getActivityDetail } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
@@ -76,7 +77,7 @@ export function ActivityDetailPage() {
   return (
     <PageLayout variant="public">
       <article className="mx-auto max-w-3xl">
-        <ContentBreadcrumb section="活动" to={ROUTES.ACTIVITIES} current={data?.title} />
+        <BackNav to={ROUTES.ACTIVITIES} label="活动" />
 
         {loading && <LoadingState text="正在加载活动" />}
 

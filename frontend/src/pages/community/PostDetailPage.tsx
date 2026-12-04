@@ -11,7 +11,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
-  ChevronLeft,
   Flag,
   MessageSquare,
   Quote,
@@ -19,6 +18,7 @@ import {
   Shield,
   ThumbsUp,
   X, Bookmark } from 'lucide-react'
+import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { Prose } from '../../components/content/Prose'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -593,13 +593,7 @@ export function PostDetailPage() {
 
   return (
     <PageLayout variant="public">
-      <Link
-        to={ROUTES.BOARDS}
-        className="inline-flex items-center gap-1 text-xs text-ochre hover:text-indigo mb-4"
-      >
-        <ChevronLeft size={14} />
-        返回社区
-      </Link>
+      <BackNav to={ROUTES.BOARDS} label="社区" />
 
       {loading && <LoadingState text="正在加载帖子" />}
 
