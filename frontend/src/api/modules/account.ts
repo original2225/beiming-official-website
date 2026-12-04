@@ -297,6 +297,13 @@ export const getAdminExamSession = (sessionId: string) =>
  */
 export const manualReviewExam = (sessionId: string, body: unknown) =>
   patch<ExamSessionDetailView>(ep.exam.adminManualReview(sessionId), body)
+
+/**
+ * 放行重考（花蝉 2026-12-04 定的口径：考试没过的人不能自己重考，要等人放行）。
+ * 只对 result === 'FAILED' 的卷子有效，且只给 ADMIN/OWNER。
+ */
+export const allowExamRetake = (sessionId: string, body: { idempotencyKey: string; reason: string }) =>
+  patch<ExamSessionDetailView>(ep.exam.adminAllowRetake(sessionId), body)
 /** 管理员视图：全体白名单申请（按状态过滤，用于「待审」「已通过」两段）。 */
 export const getAdminWhitelistApplications = (params?: Record<string, string | number | undefined>) =>
   get<WhitelistApplicationPage>(ep.whitelist.adminApplications(), { params })

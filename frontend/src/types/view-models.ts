@@ -78,6 +78,8 @@ export interface ExamSessionView {
   expiresAt?: string | null
   /** 最新一次保存草稿的时间。 */
   lastSavedAt?: string | null
+  /** 管理员是否已放行这一次重考（花蝉 2026-12-04：没过的人要等人放行）。 */
+  retakeAuthorized?: boolean | null
 }
 
 /** 阅卷详情：比列表多整张卷子、考生作答和评分标准。 */

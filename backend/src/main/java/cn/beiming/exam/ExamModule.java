@@ -193,6 +193,16 @@ class ExamController {
         return ok(store.manualReview(actor, sessionId, bodyOrEmpty(body), request));
     }
 
+    @PatchMapping("/admin/sessions/{sessionId}/allow-retake")
+    Map<String, Object> allowRetake(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String sessionId,
+                                    @RequestBody(required = false) Map<String, Object> body,
+                                    HttpServletRequest request) {
+        // 放行重考等于决定谁能再考一次，跟白名单放人同级，只给 ADMIN/OWNER。
+        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        return ok(store.allowRetake(actor, sessionId, bodyOrEmpty(body), request));
+    }
+
     @PatchMapping("/admin/sessions/{sessionId}/result-correction")
     Map<String, Object> resultCorrection(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String sessionId,
@@ -571,6 +581,12 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 return new MutationResult(false, view);
             }
         }
+        // 没过的人不能自己重考，必须管理员放行（PATCH .../allow-retake）。
+        // 放行标记挂在「那一场」记录上：放行后再挂，新记录又是未放行，照样拦。
+        ExamSessionRecord blocked = latestFinished(user.userId());
+        if (blocked != null && "FAILED".equals(blocked.result) && !Boolean.TRUE.equals(blocked.retakeAuthorized)) {
+            throw new ExamException(409, 43916, "retake requires approval");
+        }
         String difficulty = "REMOVED".equals(user.profileStatus()) ? "RECHECK" : "NORMAL";
         String attemptType = "REMOVED".equals(user.profileStatus()) ? "RECHECK" : "FIRST_TIME";
         PaperTemplateRecord template = latestTemplate(handoff.reviewDirection(), difficulty, handoff.serverType());
@@ -751,6 +767,46 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         Map<String, Object> view = sessionView(session, actor.roles().contains("ADMIN") || actor.roles().contains("OWNER"));
         view.put("paper", paperView(session, true));
         view.put("answerSheet", mapOf("sessionId", session.sessionId, "answers", session.answers, "draft", false, "savedAt", session.lastSavedAt, "submittedAt", session.submittedAt));
+        return view;
+    }
+
+    /** 该用户最近一场已经结束的考核；从没考过返回 null。 */
+    private ExamSessionRecord latestFinished(String userId) {
+        ExamSessionRecord latest = null;
+        for (ExamSessionRecord session : sessions.values()) {
+            if (!userId.equals(session.userId) || !ended(session.status)) continue;
+            if (latest == null || session.createdAt.compareTo(latest.createdAt) > 0) latest = session;
+        }
+        return latest;
+    }
+
+    /**
+     * 放行重考（2026-12-04 花蝉定：没过的人要等人放行）。
+     *
+     * <p>只标这一场：放行后再考、又没过，新记录仍是未放行，必须再放一次。
+     * 不走 profile 的 REMOVED —— 那是「剔除成员、整套重审」，比补考重得多。
+     */
+    synchronized Map<String, Object> allowRetake(ExamUser actor, String sessionId, Map<String, Object> body, HttpServletRequest request) {
+        validateReason(body);
+        validateIdempotencyKey(body);
+        IdempotencyRecord replay = replay(actor.userId(), "ALLOW_RETAKE:" + sessionId, body);
+        if (replay != null) return replay.value();
+        ExamSessionRecord session = requireSession(sessionId);
+        if (!"FAILED".equals(session.result)) {
+            throw new ExamException(409, 43917, "retake not applicable");
+        }
+        Map<String, Object> view = sessionView(session, true);
+        if (Boolean.TRUE.equals(session.retakeAuthorized)) {
+            remember(actor.userId(), "ALLOW_RETAKE:" + sessionId, body, view);
+            return view;
+        }
+        String before = session.status;
+        session.retakeAuthorized = true;
+        session.updatedAt = nowIso();
+        audit(actor, "EXAM_SESSION", session.sessionId, "EXAM_RETAKE_ALLOWED", "MEDIUM", before, session.status, string(body.get("reason")));
+        view = sessionView(session, true);
+        remember(actor.userId(), "ALLOW_RETAKE:" + sessionId, body, view);
+        persistence.persistSessionWrite(request, actor.userId(), actorRole(actor), "exam.allow-retake", "EXAM_RETAKE_ALLOWED", "MEDIUM", before, session.status, string(body.get("reason")), idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
         return view;
     }
 
@@ -1366,7 +1422,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> sessionView(ExamSessionRecord session, boolean admin) {
-        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
+        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
         return view;
     }
 
@@ -1885,6 +1941,8 @@ class TestExamAuthProvider {
             case "blocked-token" -> new ExamUser("seed-blocked", "Blocked Player", Set.of("USER"), "ACTIVE", minecraft("BlockedSteve", "uuid-blocked"), null);
             case "content-unavailable-token" -> new ExamUser("content-unavailable", "Content Down", Set.of("USER"), "ACTIVE", minecraft("ContentSteve", "uuid-content"), "CONTENT_UNAVAILABLE");
             case "general-token" -> new ExamUser("general-user", "General User", Set.of("USER"), "ACTIVE", minecraft("GeneralSteve", "uuid-general"), null);
+            // 专供「放行重考」用例：这个人只在这个测试里考一次，状态不会被别的用例带偏
+            case "retake-token" -> new ExamUser("seed-retake", "Retake Player", Set.of("USER"), "ACTIVE", minecraft("RetakeSteve", "uuid-retake"), null);
             case "supplement-token" -> new ExamUser("supplement-user", "Supplement User", Set.of("USER"), "ACTIVE", minecraft("SupplementSteve", "uuid-supplement"), null);
             case "cancel-token" -> new ExamUser("cancel-user", "Cancel User", Set.of("USER"), "ACTIVE", minecraft("CancelSteve", "uuid-cancel"), null);
             default -> throw new ExamException(401, 41001, "invalid session");
@@ -2001,6 +2059,11 @@ class ExamSessionRecord {
     String expiresAt;
     String passedAt;
     String cancelledAt;
+    /**
+     * 管理员是否已经放行这一次重考（花蝉 2026-12-04：「等人放行」）。
+     * 没过的人不能自己再开卷，必须有人把这条记录标成 true。
+     */
+    Boolean retakeAuthorized;
     String createdAt;
     String updatedAt;
 }

@@ -395,6 +395,48 @@ class ExamApiContractTest {
                 Map.of("idempotencyKey", "handoff-correction-fail-1", "result", "FAILED", "publicComment", "handoff already generated", "reason", "late correction"), 409, 43925);
     }
 
+    @Test
+    @DisplayName("EXAM-RETAKE: 没过的人不能自己重考，管理员放行后才能再开卷")
+    void retakeRequiresApproval() throws Exception {
+        // 花蝉 2026-12-04 19:45 定的口径：没过的人要等人放行。
+        JsonNode created = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("retake-token")),
+                Map.of("applicationId", "app-retake", "idempotencyKey", "retake-create-1"), 201);
+        String sessionId = created.at("/data/sessionId").asText();
+        performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/submit").header("Authorization", bearer("retake-token")),
+                Map.of("idempotencyKey", "retake-submit-1", "answers", answers()), 200);
+        JsonNode failed = performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/manual-review")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "retake-review-1",
+                        "manualScores", List.of(Map.of("questionId", "q-redstone-short", "score", 0, "comment", "not answered")),
+                        "result", "FAILED", "publicComment", "未通过", "internalNote", "retake case", "reason", "manual fail"), 200);
+        assertThat(failed.at("/data/result").asText()).isEqualTo("FAILED");
+        assertThat(failed.at("/data/retakeAuthorized").asBoolean()).isFalse();
+
+        // 自己再开一次卷：拦住，不能靠前端藏按钮
+        performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("retake-token")),
+                Map.of("applicationId", "app-retake", "idempotencyKey", "retake-create-2"), 409, 43916);
+
+        // 协助者放不了人：跟白名单放行同级，只给 ADMIN/OWNER
+        performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/allow-retake")
+                        .header("Authorization", bearer("helper-token")),
+                Map.of("idempotencyKey", "retake-allow-helper", "reason", "helper try"), 403, 42001);
+
+        JsonNode allowed = performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/allow-retake")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "retake-allow-1", "reason", "给一次重考机会"), 200);
+        assertThat(allowed.at("/data/retakeAuthorized").asBoolean()).isTrue();
+
+        // 放行之后才发得出卷子
+        JsonNode again = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("retake-token")),
+                Map.of("applicationId", "app-retake", "idempotencyKey", "retake-create-3"), 201);
+        assertThat(again.at("/data/sessionId").asText()).isNotEqualTo(sessionId);
+
+        // 放行是「一次性的」：新卷还没考，不能对上一场反复放行刷出无限次
+        performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/allow-retake")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "retake-allow-2", "reason", "again"), 200);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))

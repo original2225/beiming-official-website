@@ -35,8 +35,7 @@ import {
   getMyExamSessions,
   manualReviewExam,
   saveExamAnswers,
-  submitExam,
-} from '../../api/modules/account'
+  submitExam, allowExamRetake } from '../../api/modules/account'
 import { newIdempotencyKey } from '../../utils/idempotency'
 import { ROUTES } from '../../constants/routes'
 import { describeApiError } from '../../api/errorMessages'
@@ -176,6 +175,10 @@ export function ExamPage() {
   const [reviewActionError, setReviewActionError] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewFeedback, setReviewFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
+  // 放行重考（花蝉 2026-12-04：没过的人要等人放行，自己开不出新卷）
+  const canApproveRetake = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  const [retakeSubmitting, setRetakeSubmitting] = useState(false)
+  const [retakeNote, setRetakeNote] = useState('')
 
   useEffect(() => { run(() => getMyExamSessions({ page, pageSize })) }, [run, page, pageSize])
 
@@ -194,6 +197,24 @@ export function ExamPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReviewer, runPending])
 
+  const approveRetake = async () => {
+    if (!reviewTargetId) return
+    setRetakeSubmitting(true)
+    setRetakeNote('')
+    try {
+      const updated = await allowExamRetake(reviewTargetId, {
+        idempotencyKey: `retake-${reviewTargetId}-${Date.now()}`,
+        reason: '管理员放行重考',
+      })
+      setReviewDetail(updated)
+      setRetakeNote('已放行，考生可以再开一次卷。')
+    } catch (error) {
+      setRetakeNote(error instanceof ApiError ? error.message : '放行失败，稍后再试。')
+    } finally {
+      setRetakeSubmitting(false)
+    }
+  }
+
   const openReview = async (sessionId: string) => {
     setReviewTargetId(sessionId)
     setReviewDetail(null)
@@ -204,6 +225,7 @@ export function ExamPage() {
     setInternalNote('')
     setReviewActionError('')
     setReviewFeedback(null)
+    setRetakeNote('')
     setReviewLoading(true)
     try {
       const detail = await getAdminExamSession(sessionId)
@@ -853,6 +875,28 @@ export function ExamPage() {
                       >
                         {reviewSubmitting ? '提交中…' : '提交阅卷'}
                       </button>
+                    </div>
+                  )}
+
+                  {canApproveRetake && reviewDetail?.result === 'FAILED' && (
+                    <div className="mt-4 border-t border-ink/20 pt-4">
+                      <p className="text-xs text-text-muted">重考放行</p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {reviewDetail.retakeAuthorized
+                          ? '已放行。考生可以再开一次卷，交卷后会回到待批阅队列。'
+                          : '这份卷子没过。按现在的规矩，考生自己开不出新卷，得先放行。'}
+                      </p>
+                      {!reviewDetail.retakeAuthorized && (
+                        <button
+                          type="button"
+                          onClick={() => void approveRetake()}
+                          disabled={retakeSubmitting}
+                          className="mt-2 rounded-full bg-ochre/12 px-5 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/20 disabled:opacity-50"
+                        >
+                          {retakeSubmitting ? '放行中…' : '放行重考'}
+                        </button>
+                      )}
+                      {retakeNote && <p className="mt-2 text-xs text-text-secondary">{retakeNote}</p>}
                     </div>
                   )}
                 </>

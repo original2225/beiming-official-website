@@ -176,7 +176,8 @@ class AdmissionCoreApiContractTest {
                 .filter(pattern -> pattern.startsWith("/api/v1/"))
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
-        assertThat(apiRouteMappings).isEqualTo(87);
+        // 2026-12-04：新增 PATCH /exams/admin/sessions/{id}/allow-retake（放行重考）
+        assertThat(apiRouteMappings).isEqualTo(88);
         assertThat(apiRoutes).contains(
                 "/api/v1/admission-core/health",
                 "/api/v1/admission-core/admin/ops/summary",

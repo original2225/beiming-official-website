@@ -332,6 +332,13 @@ class OnboardingStore {
         blocked.blockedAt = NOW;
         put(blocked);
 
+        ApplicationRecord retake = newRecord("app-retake", "seed-retake", "Retake Player", minecraft("RetakeSteve", "uuid-retake"));
+        retake.profileConfirmation = profileConfirmation(retake.displayName, "RetakeSteve", "uuid-retake");
+        retake.ruleConfirmation = ruleConfirmation();
+        retake.reviewDirection = "REDSTONE";
+        retake.status = "READY_FOR_EXAM";
+        put(retake);
+
         ApplicationRecord ready = newRecord("app-ready", "seed-ready", "Ready Player", minecraft("ReadySteve", "uuid-ready"));
         ready.profileConfirmation = profileConfirmation(ready.displayName, "ReadySteve", "uuid-ready");
         ready.ruleConfirmation = ruleConfirmation();
