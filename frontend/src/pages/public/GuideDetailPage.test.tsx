@@ -63,7 +63,7 @@ describe('指南详情', () => {
     expect(await screen.findByText('1.1 客户端安装')).toBeTruthy()
     expect(screen.getByText('三步装好客户端。')).toBeTruthy()
     expect(screen.getByText('置顶')).toBeTruthy()
-    expect(screen.getByText('1-基本信息')).toBeTruthy()
+    expect(screen.getAllByText('1-基本信息').length).toBeGreaterThan(0)
     expect(screen.getByText('维护人 花蝉')).toBeTruthy()
     expect(await screen.findByText(/先装 Java/)).toBeTruthy()
   })
@@ -72,15 +72,17 @@ describe('指南详情', () => {
     renderPage()
     expect(await screen.findByText('本篇章节')).toBeTruthy()
     expect(screen.getByText('导入整合包')).toBeTruthy()
-    expect(screen.getByText('指令速查')).toBeTruthy()
+    expect(screen.getAllByText('指令速查').length).toBeGreaterThan(0)
     expect(screen.getAllByText('/spawn').length).toBe(2)
     expect(screen.getByText('所有玩家')).toBeTruthy()
   })
 
-  it('未登录时提示登录后可提建议，不渲染表单', async () => {
+  it('未登录时点开修正建议才提示登录，不直接摆表单', async () => {
     renderPage()
+    await screen.findByText('1.1 客户端安装')
+    expect(screen.queryByText('登录后可以给这篇指南提修正建议。')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '这篇有错？提个修正建议' }))
     expect(await screen.findByText('登录后可以给这篇指南提修正建议。')).toBeTruthy()
-    expect(screen.queryByText('这篇有错？提个修正建议')).toBeNull()
   })
 
   it('指南不存在时给出 404 文案并可重试', async () => {

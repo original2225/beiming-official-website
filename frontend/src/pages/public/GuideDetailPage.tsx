@@ -1,5 +1,5 @@
 /** 指南详情页 */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useParams, useLocation, Link } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -30,19 +30,27 @@ function describeError(error: unknown): string {
   return '提交失败，请稍后重试。'
 }
 
+/** 页边注的一行：左标签用小字距，右取值用正文色 */
+function NoteRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-[3px]">
+      <span className="shrink-0 text-[10px] tracking-[0.14em] text-text-muted">{label}</span>
+      <span className="text-right text-[11px] text-text-secondary">{children}</span>
+    </div>
+  )
+}
+
 /**
- * 「提修正建议」区块 —— 相当于给这份文档提个 PR。
+ * 「提修正建议」—— 相当于给这份文档提个 PR。
  *
- * 两种提法：
- * - 说一句哪里不对（message），管理员知道要改什么；
- * - 直接把改好的正文贴上来（suggestedBody），管理员在后台并排看原文与稿子，
- *   采纳时一次应用成新版本。
- *
- * 无论哪种都不直接改正文：正文的改动要走版本、留审计、7 天内可撤回，
- * 这个权力只在管理员手上。未登录时只提示，不摆一个点了会 401 的表单。
+ * 平时只占一行小字，点开才展开表单：它是页脚的补充动作，不该比正文还响。
+ * 两种提法：说一句哪里不对（message），或把改好的正文贴上来（suggestedBody），
+ * 管理员在后台并排比对，采纳时一次应用成新版本。
+ * 无论哪种都不直接改正文 —— 正文改动要走版本、留审计、7 天内可撤回，这个权力只在管理员手上。
  */
 function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; currentBody: string }) {
   const { isAuthenticated } = useAuth()
+  const [open, setOpen] = useState(false)
   const [type, setType] = useState('OUTDATED')
   const [message, setMessage] = useState('')
   const [anchor, setAnchor] = useState('')
@@ -52,18 +60,43 @@ function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; curre
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const shell = 'mt-16 border-t border-rim pt-4'
+
+  if (!open) {
+    return (
+      <div id="guide-feedback" className={shell}>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="text-xs text-text-muted underline decoration-dotted underline-offset-4 transition-colors hover:text-ochre"
+        >
+          这篇有错？提个修正建议
+        </button>
+      </div>
+    )
+  }
+
   if (!isAuthenticated) {
     return (
-      <p className="mt-10 text-xs text-text-muted">
-        登录后可以给这篇指南提修正建议。
-      </p>
+      <div id="guide-feedback" className={shell}>
+        <p className="text-xs text-text-muted">
+          登录后可以给这篇指南提修正建议。
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="ml-3 text-text-muted underline decoration-dotted underline-offset-4 hover:text-ochre"
+          >
+            收起
+          </button>
+        </p>
+      </div>
     )
   }
 
   if (done) {
     return (
-      <div className="panel-ink mt-10 p-4">
-        <p className="text-sm text-jade">已提交。管理员处理完会通知你。</p>
+      <div id="guide-feedback" className={shell}>
+        <p className="text-xs text-jade">已提交。管理员处理完会通知你。</p>
       </div>
     )
   }
@@ -91,27 +124,26 @@ function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; curre
     }
   }
 
+  const field =
+    'border border-rim bg-transparent px-2.5 py-1.5 text-xs text-text-secondary outline-none placeholder:text-text-muted/70 focus:border-ochre/60'
+
   return (
-    <div className="panel-ink mt-10 p-4">
-      <h2 className="font-display text-base text-indigo mb-1">这篇有错？提个修正建议</h2>
-      <p className="text-xs text-text-muted mb-3">
-        提交后进入后台待办，管理员处理完会通知你。它不是直接改正文 —— 正文只有管理员能编辑。
-        {!editing && (
-          <button
-            className="ml-2 text-ochre hover:text-indigo underline decoration-dotted"
-            onClick={() => {
-              setSuggestedBody(currentBody)
-              setEditing(true)
-            }}
-          >
-            直接改一版提上来
-          </button>
-        )}
-      </p>
+    <div id="guide-feedback" className={shell}>
+      <div className="mb-3 flex items-baseline justify-between">
+        <p className="text-xs text-text-secondary">提个修正建议</p>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="text-[11px] text-text-muted hover:text-ochre"
+        >
+          收起
+        </button>
+      </div>
+
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
           <select
-            className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+            className={field}
             value={type}
             onChange={(event) => setType(event.target.value)}
           >
@@ -120,51 +152,67 @@ function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; curre
             ))}
           </select>
           <input
-            className="min-w-[12rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
-            placeholder="哪一节？（可选，例如：安装JAVA）"
+            className={`min-w-[10rem] flex-1 ${field}`}
+            placeholder="哪一节？（可选）"
             value={anchor}
             onChange={(event) => setAnchor(event.target.value)}
           />
         </div>
+
         <textarea
-          className="min-h-[5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+          className={`min-h-[4.5rem] ${field}`}
           placeholder="哪里不对、应该是什么样"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
         />
-        {editing && (
+
+        {editing ? (
           <div>
-            <div className="flex items-baseline justify-between mb-1">
-              <p className="text-xs text-text-muted">
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <p className="text-[11px] leading-relaxed text-text-muted">
                 下面是整篇正文，改完提交即是修改稿，管理员会拿它和当前版本对比。
               </p>
               <button
-                className="text-xs text-text-muted hover:text-oxblood"
+                type="button"
+                className="shrink-0 text-[11px] text-text-muted hover:text-oxblood"
                 onClick={() => { setEditing(false); setSuggestedBody('') }}
               >
                 收起
               </button>
             </div>
             <textarea
-              className="min-h-[24rem] w-full border border-rim bg-transparent px-3 py-2 font-mono text-xs text-text-primary outline-none"
+              className="min-h-[20rem] w-full border border-rim bg-transparent px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-text-secondary outline-none focus:border-ochre/60"
               value={suggestedBody}
               onChange={(event) => setSuggestedBody(event.target.value)}
               spellCheck={false}
             />
-            <p className="mt-1 text-xs text-text-muted">
-              {suggestedBody.length} 字符
-            </p>
+            <p className="mt-1 text-[11px] text-text-muted">{suggestedBody.length} 字符</p>
           </div>
-        )}
-        {error && <p className="text-sm text-oxblood">{error}</p>}
-        <div>
+        ) : (
           <button
-            className="border border-ochre bg-ochre/10 px-4 py-2 text-sm text-ochre hover:bg-ochre/20 disabled:opacity-50"
+            type="button"
+            className="self-start text-[11px] text-text-muted underline decoration-dotted underline-offset-4 hover:text-ochre"
+            onClick={() => {
+              setSuggestedBody(currentBody)
+              setEditing(true)
+            }}
+          >
+            或者直接改一版提上来
+          </button>
+        )}
+
+        {error && <p className="text-xs text-oxblood">{error}</p>}
+
+        <div className="flex flex-wrap items-baseline gap-3">
+          <button
+            type="button"
+            className="text-xs text-ochre underline decoration-ochre/40 underline-offset-4 transition-colors hover:decoration-ochre disabled:opacity-50"
             disabled={busy}
             onClick={() => void submit()}
           >
             {busy ? '提交中…' : suggestedBody.trim() ? '提交修改稿' : '提交建议'}
           </button>
+          <span className="text-[11px] text-text-muted">提交后由管理员审核，不会直接改正文</span>
         </div>
       </div>
     </div>
@@ -185,6 +233,17 @@ export function GuideDetailPage() {
   useEffect(() => { if (id) run(() => getGuideDetail(id)) }, [run, id])
 
   const body = data?.body || data?.content || ''
+  const hasToc = Boolean(data?.toc?.length)
+
+  // 后端摘要常常就是正文里的一段话，两处一起出现会读起来像重复写了一遍
+  const normalize = (value: string) => value.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '')
+  const plainBody = normalize(body)
+  const showSummary = Boolean(data?.summary) && !plainBody.includes(normalize(data?.summary ?? ''))
+
+  // 三栏：左目录、中正文、右页边注。没有目录时不留空列，页边注在 lg 以上直接顶到右边。
+  const gridCols = hasToc
+    ? 'lg:grid lg:grid-cols-[164px_minmax(0,1fr)] lg:gap-9 xl:grid-cols-[164px_minmax(0,1fr)_204px]'
+    : 'lg:grid lg:grid-cols-1 lg:gap-9 xl:grid-cols-[minmax(0,1fr)_204px]'
 
   return (
     <PageLayout variant="public">
@@ -220,11 +279,41 @@ export function GuideDetailPage() {
       )}
 
       {!loading && !error && data && (
-        <div className="lg:grid lg:grid-cols-[1fr_200px] lg:gap-8">
+        <div className={gridCols}>
+          {/* 左：章节目录 */}
+          {hasToc && (
+            <nav className="hidden lg:block">
+              <div className="sticky top-24 border-r border-rim pr-4">
+                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本篇章节</p>
+                <ul className="space-y-1.5">
+                  {data.toc.map((item, index) => {
+                    // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
+                    const anchor = item.anchor || item.title
+                    // 目录只要认得出的短标题：标题里带的「（xxx）」是解释，留在正文那边
+                    const label = item.title.replace(/（[^）]*）/g, '').trim() || item.title
+                    return (
+                      <li
+                        key={`${item.title}-${index}`}
+                        title={item.title}
+                        className={`text-xs leading-snug text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
+                      >
+                        <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
+                          {label}
+                        </a>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </nav>
+          )}
+
+          {/* 中：正文 */}
           <article className="min-w-0">
             <InkStroke className="mb-3" />
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted mb-4">
+            {/* 窄屏把信息收成一行；宽屏这些内容在右侧页边注里 */}
+            <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted xl:hidden">
               {data.pinned && (
                 <span className="px-1.5 py-0.5 border border-ochre/50 text-ochre">置顶</span>
               )}
@@ -247,8 +336,8 @@ export function GuideDetailPage() {
               {data.degraded && <span className="text-ochre">内容可能已过时</span>}
             </div>
 
-            {data.summary && (
-              <p className="mb-4 border-l-2 border-ochre/40 pl-3 text-sm text-text-secondary">
+            {showSummary && data.summary && (
+              <p className="mb-5 border-l-2 border-ochre/40 pl-3 text-sm leading-relaxed text-text-secondary">
                 {data.summary}
               </p>
             )}
@@ -258,7 +347,7 @@ export function GuideDetailPage() {
             </div>
 
             {data.commandEntries.length > 0 && (
-              <section className="mt-8">
+              <section id="指令速查" className="mt-10">
                 <h2 className="font-display text-base text-ochre mb-2">指令速查</h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -274,7 +363,7 @@ export function GuideDetailPage() {
                         <tr key={entry.command} className="border-b border-rim/50">
                           <td className="py-2 pr-3 font-mono text-xs text-text-primary">{entry.command}</td>
                           <td className="py-2 pr-3 text-text-secondary">{entry.usage ?? '—'}</td>
-                          <td className="py-2 text-text-muted text-xs">{entry.permissionHint ?? '—'}</td>
+                          <td className="py-2 text-xs text-text-muted">{entry.permissionHint ?? '—'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -296,29 +385,65 @@ export function GuideDetailPage() {
             <GuideFeedbackSection guideId={id ?? ''} currentBody={body} />
           </article>
 
-          {data.toc.length > 0 && (
-            <aside className="hidden lg:block">
-              <div className="sticky top-24 border-l border-rim pl-4">
-                <p className="text-[11px] text-text-muted mb-2">本篇章节</p>
-                <ul className="space-y-1.5">
-                  {data.toc.map((item, index) => {
-                    // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
-                    const anchor = item.anchor || item.title
-                    return (
-                      <li
-                        key={`${item.title}-${index}`}
-                        className={`text-xs text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
-                      >
-                        <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
-                          {item.title}
-                        </a>
-                      </li>
-                    )
-                  })}
+          {/* 右：页边注 —— 只放读这篇时可能用到的信息，不撑成卡片 */}
+          <aside className="hidden xl:block">
+            <div className="sticky top-24 space-y-6 border-l border-rim pl-4">
+              <div>
+                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">信 息</p>
+                <NoteRow label="分 类">{data.category ?? '未分类'}</NoteRow>
+                <NoteRow label="更 新"><TimeDisplay iso={data.updatedAt} /></NoteRow>
+                {data.verifiedAt && (
+                  <NoteRow label="校 对"><TimeDisplay iso={data.verifiedAt} /></NoteRow>
+                )}
+                {data.maintainerName && <NoteRow label="维 护">{data.maintainerName}</NoteRow>}
+                {data.visibility && data.visibility !== 'PUBLIC' && (
+                  <NoteRow label="可 见">
+                    {data.visibility === 'AUTHENTICATED'
+                      ? '需登录'
+                      : data.visibility === 'MEMBER_ONLY'
+                        ? '仅成员'
+                        : data.visibility}
+                  </NoteRow>
+                )}
+                {data.degraded && (
+                  <p className="mt-2 text-[11px] text-ochre">内容可能已过时</p>
+                )}
+              </div>
+
+              <div>
+                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本 页</p>
+                <ul className="space-y-1.5 text-[11px]">
+                  {data.commandEntries.length > 0 && (
+                    <li>
+                      <a href="#指令速查" className="text-text-secondary transition-colors hover:text-ochre">指令速查</a>
+                    </li>
+                  )}
+                  <li>
+                    <a href="#guide-feedback" className="text-text-secondary transition-colors hover:text-ochre">提个修正建议</a>
+                  </li>
                 </ul>
               </div>
-            </aside>
-          )}
+
+              {data.tags?.length ? (
+                <div>
+                  <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">标 签</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.tags.map((tag) => (
+                      <span key={tag} className="border border-rim px-1.5 py-0.5 text-[10px] text-text-muted">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="border-t border-rim/70 pt-3">
+                <p className="text-[10px] leading-relaxed text-text-muted">
+                  正文改动要走版本审核，只有管理员能编辑。有错就在页脚提一句。
+                </p>
+              </div>
+            </div>
+          </aside>
         </div>
       )}
     </PageLayout>

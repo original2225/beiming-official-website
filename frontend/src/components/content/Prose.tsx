@@ -12,7 +12,7 @@
  * 解析器，所以这里只实现这些标记的行级解析；未识别的写法按普通段落原样显示，
  * 不会吞字，也不会把 HTML 当富文本执行（所有内容都走 React 文本节点）。
  */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cn } from '../../utils/cn'
 
 interface ProseProps {
@@ -218,9 +218,12 @@ function parseBlocks(source: string): Block[] {
 function safeHref(raw: string): string | null {
   const href = raw.trim()
   if (!href) return null
+  // 协议相对地址（//music.163.com/…）在 https 页面里等价 https:。
+  // 文档站原稿里的嵌入几乎全是这种写法，先补协议再判，否则整块会被当成非法丢掉。
+  if (href.startsWith('//')) return `https:${href}`
   if (/^https?:\/\//i.test(href) || href.startsWith('/') || href.startsWith('#')) return href
   // 相对路径（uploads/a.png）没有协议头，原文里的图片常是这种写法，不能当外链拦掉
-  if (!href.startsWith('//') && !/^[a-z][a-z0-9+.-]*:/i.test(href)) return href
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) return href
   return null
 }
 
@@ -256,7 +259,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             rel={external ? 'noreferrer noopener' : undefined}
             className="text-indigo underline decoration-indigo/40 underline-offset-4 transition-colors hover:decoration-indigo"
           >
-            {link[1]}
+            {link[1].replace(/[`*_~]/g, '')}
           </a>,
         )
       } else {
@@ -268,6 +271,51 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
   if (cursor < text.length) nodes.push(text.slice(cursor))
   return nodes
+}
+
+/**
+ * 网易云外链播放器 —— 文档站原稿里是用 `auto=1` 的裸 iframe 塞在正文中间的，
+ * 86px 高的控件带着网易云自己的配色，跟页面完全不像一套东西，还压着正文。
+ * 这里默认只留一条「配乐」，点开才挂 iframe：省一次第三方请求，
+ * 也让配乐退回脚注的位置，不跟正文抢注意力。
+ * 控件仍是官方 iframe —— 音频直链不开放，自建播放器等于盗链。
+ */
+function MusicStrip({ src, className }: { src: string; className?: string }) {
+  const [open, setOpen] = useState(false)
+
+  if (!open) {
+    return (
+      <div className={cn('w-full', className)}>
+        <button type="button" onClick={() => setOpen(true)} className="group inline-flex items-center gap-1.5 py-1 text-left">
+          <span aria-hidden className="text-[13px] leading-none text-ochre/70">♪</span>
+          <span className="text-xs text-text-muted underline decoration-dotted underline-offset-4 transition-colors group-hover:text-ochre">
+            配乐
+          </span>
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className={cn('w-[330px] max-w-full', className)}>
+      <iframe
+        src={src}
+        title="页面配乐"
+        height={86}
+        frameBorder={0}
+        allow="autoplay; encrypted-media"
+        loading="lazy"
+        className="block w-full border border-rim"
+      />
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="mt-1 text-[11px] text-text-muted transition-colors hover:text-ochre"
+      >
+        收起
+      </button>
+    </div>
+  )
 }
 
 function renderBlock(block: Block, index: number): ReactNode {
@@ -354,10 +402,15 @@ function renderBlock(block: Block, index: number): ReactNode {
       )
     }
     case 'embed': {
-      // 只放行播放器域名。原稿里嵌的是 B 站，其余一律退化成普通链接，
+      // 只放行已知播放器域名。原稿里嵌的是 B 站和网易云，其余一律退化成普通链接，
       // 免得一篇文档把任意站点塞进 iframe。
       const src = safeHref(block.src)
       if (!src) return null
+      // 音乐和视频是两种东西：视频按 16:9 铺开，音乐只要一条细条，别让 86px 的
+      // 播放器在正文中间挖一个洞。域名只认官方外链播放器。
+      if (/^https:\/\/music\.163\.com\//i.test(src)) {
+        return <MusicStrip key={index} src={src} className={top ?? 'my-[1.2em]'} />
+      }
       const allowed = /^https:\/\/(player\.bilibili\.com|www\.youtube\.com|player\.vimeo\.com)\//i.test(src)
       if (!allowed) {
         return (
