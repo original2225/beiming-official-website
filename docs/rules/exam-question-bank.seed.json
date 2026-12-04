@@ -1,5 +1,5 @@
 {
-  "_说明": "北冥准入考核题库（2026-11-27 初稿，2026-11-28 扩充）。初稿取材 docs/rules/生电服服规.txt 与 docs/rules/愚者服服规.txt；扩充另取材花蝉提供的四份 WPS 审核问卷（红石向/生电后勤/建筑向/见习玩家），红石知识题均已按 Minecraft Wiki 核对事实。未自行添加资料里没有的条款。2026-12-04：按花蝉要求把四份 WPS 问卷的题目全部复刻进题库——后勤向 13 题、建筑向 7 题、见习 5 题、红石向补 5 题；有选项的做成客观题，开放题做成简答并附参考要点。",
+  "_说明": "北冥准入考核题库（2026-11-27 初稿，2026-11-28 扩充）。初稿取材 docs/rules/生电服服规.txt 与 docs/rules/愚者服服规.txt；扩充另取材花蝉提供的四份 WPS 审核问卷（红石向/生电后勤/建筑向/见习玩家），红石知识题均已按 Minecraft Wiki 核对事实。未自行添加资料里没有的条款。2026-12-04：按花蝉要求把四份 WPS 问卷的题目全部复刻进题库——后勤向 13 题、建筑向 7 题、见习 5 题、红石向补 5 题；有选项的做成客观题，开放题做成简答并附参考要点。2026-12-04：整合包不再单独出卷，两服共用「准入考核·通用」（serverType 留空，按需退回），考核重心放在生电四方向。",
   "_口径": {
     "serverType": "SURVIVAL=原版生电服，MODPACK=整合包服，null=两服通用（基本成员公约类）",
     "reviewDirection": "沿用现有四方向；生电题按内容归到 REDSTONE/LATE_GAME/BUILDING/GENERAL",
@@ -1708,8 +1708,7 @@
   ],
   "templates": [
     {
-      "name": "生电服准入考核·通用",
-      "serverType": "SURVIVAL",
+      "name": "准入考核·通用",
       "reviewDirection": "GENERAL",
       "difficulty": "NORMAL",
       "timeLimitMinutes": 30,
@@ -1734,7 +1733,8 @@
         }
       ],
       "_待办": "生电专属题（更新抑制/立项/假人/打印机等）需另配模板：reviewDirection 按 REDSTONE、LATE_GAME 各出一套，questionRules 里用 tags 限定到 ['生电服规']",
-      "retakeCooldownHours": 0
+      "retakeCooldownHours": 0,
+      "_key": "seed-t-general-v2"
     },
     {
       "name": "整合包服准入考核·通用",
@@ -1744,6 +1744,7 @@
       "timeLimitMinutes": 20,
       "passScore": 15,
       "objectivePassScore": 10,
+      "retakeCooldownHours": 0,
       "questionRules": [
         {
           "type": "TRUE_FALSE",
@@ -1762,7 +1763,7 @@
           ]
         }
       ],
-      "retakeCooldownHours": 0
+      "_skip": true
     },
     {
       "name": "生电服准入考核·红石向",

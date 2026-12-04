@@ -99,6 +99,8 @@ def main():
             print(f"✓ 题目 {i} -> {qid}")
 
     for i, t in enumerate(seed["templates"]):
+        if t.get("_skip"):
+            continue
         key = t.get("_key") or f"seed-t-{i:03d}"
         payload = {k: v for k, v in t.items() if not k.startswith("_")}
         payload["reason"] = "初始化准入考核试卷模板"

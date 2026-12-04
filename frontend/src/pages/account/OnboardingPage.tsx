@@ -44,8 +44,9 @@ export function OnboardingPage() {
   const handleChoose = async () => {
     setSaving(true)
     try {
-      // 方向和服型一起提交：分开提交会让人先考完通用卷才发现服型选错了
-      await chooseDirection({ reviewDirection: direction, serverType })
+      // 方向和服型一起提交：分开提交会让人先考完通用卷才发现服型选错了。
+      // 整合包不细分方向，统一走通用卷（花蝉 2026-12-04 定：考核以生电为主）。
+      await chooseDirection({ reviewDirection: serverType === 'MODPACK' ? 'GENERAL' : direction, serverType })
       setMsg('已保存')
       run(() => getOnboardingProgress())
       runAction(() => getNextAction())
@@ -92,17 +93,23 @@ export function OnboardingPage() {
           <p className="text-xs text-text-muted mt-1">{hint}</p>
         </FormField>
 
-        <FormField label="游玩方向">
-          <select
-            value={direction}
-            onChange={(e) => setDirection(e.target.value)}
-            className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
-          >
-            {DIRECTIONS.map((d) => (
-              <option key={d.value} value={d.value}>{d.label}</option>
-            ))}
-          </select>
-        </FormField>
+        {serverType === 'MODPACK' ? (
+          <p className="text-xs leading-relaxed text-text-muted">
+            整合包服只考通用守则卷，不用选方向。红石 / 建筑 / 后勤 / 见习这些方向只对生电服有意义。
+          </p>
+        ) : (
+          <FormField label="游玩方向">
+            <select
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+              className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+            >
+              {DIRECTIONS.map((d) => (
+                <option key={d.value} value={d.value}>{d.label}</option>
+              ))}
+            </select>
+          </FormField>
+        )}
 
         <button onClick={handleChoose} disabled={saving} className="btn-ink text-xs">
           {saving ? '保存中...' : '保存选择'}
