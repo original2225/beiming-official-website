@@ -78,6 +78,19 @@ interface ExamPaperView {
 /** 需要人工批改的两个状态：初次交卷待阅 / 补交后待阅。 */
 const PENDING_STATUSES = ['PENDING_MANUAL_REVIEW', 'SUPPLEMENT_SUBMITTED'] as const
 
+/**
+ * 考生侧进度链（花蝉 2026-12-05）：一眼看清自己卡在哪一步。
+ * 顺序就是考生真实要走的顺序，别按状态机内部枚举排列。
+ */
+const EXAM_STAGES = [
+  { key: 'NO_APPLICATION', label: '还没申请', hint: '先在「入服申请」页提交申请，管理员初筛通过后才会发卷。' },
+  { key: 'SUBMITTED', label: '已提交待初筛', hint: '申请已在管理员手里，初筛通过后就能开始考核。' },
+  { key: 'IN_EXAM', label: '卷子在手上', hint: '答题中，交卷前都能改，记得先存草稿。' },
+  { key: 'PENDING_REVIEW', label: '待阅卷', hint: '客观题已经判完，问答题在等管理员或协助者批阅。' },
+  { key: 'BLOCKED', label: '没过等放行', hint: '这次没通过，要等管理员放行后才能重考。' },
+  { key: 'PASSED', label: '已通过', hint: '考核已通过，可以继续走白名单流程。' },
+] as const
+
 const QUESTION_TYPE_LABELS: Record<string, string> = {
   SINGLE_CHOICE: '单选',
   MULTIPLE_CHOICE: '多选',
@@ -325,6 +338,21 @@ export function ExamPage() {
   const [examError, setExamError] = useState('')
   const [examNotice, setExamNotice] = useState('')
 
+  // 进度链要两份数据：当前入服申请 + 最近一场考核（花蝉 2026-12-05 要的六态）。
+  const [application, setApplication] = useState<{ applicationId?: string; status?: string } | null>(null)
+  const [applicationChecked, setApplicationChecked] = useState(false)
+  const [recentSession, setRecentSession] = useState<ExamSessionView | null>(null)
+
+  const refreshProgress = () => {
+    getCurrentWhitelistApplication()
+      .then((raw) => setApplication((raw as { applicationId?: string; status?: string } | null) ?? null))
+      .catch(() => setApplication(null))
+      .finally(() => setApplicationChecked(true))
+    getMyExamSessions({ page: 1, pageSize: 1, sort: 'createdAt_desc' })
+      .then((page) => setRecentSession(page.items?.[0] ?? null))
+      .catch(() => setRecentSession(null))
+  }
+
   const refreshCurrent = () => {
     // 没有进行中考试时后端返回 404/43900，这属于正常情况，不当错误展示。
     getCurrentExamSession()
@@ -335,10 +363,46 @@ export function ExamPage() {
 
   useEffect(() => {
     refreshCurrent()
+    refreshProgress()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const paperQuestions = paper?.questions ?? paper?.items ?? []
+
+  /**
+   * 六态进度（花蝉 2026-12-05）：当前处在哪一步、在等谁。
+   * 判据看「结果 + 有没有放行」，不看 status —— 状态机中间态太多，
+   * 考生只关心两件事：我在等什么、现在能不能点。
+   */
+  const progress = (() => {
+    if (currentSession) return { index: 2, note: EXAM_STAGES[2].hint }
+    if (recentSession) {
+      const status = recentSession.status ?? ''
+      if (status === 'PENDING_MANUAL_REVIEW' || status === 'SUPPLEMENT_SUBMITTED') {
+        return { index: 3, note: EXAM_STAGES[3].hint }
+      }
+      if (status === 'NEEDS_SUPPLEMENT') {
+        return { index: 3, note: '管理员要求补充作答，回到这份卷子补交就行。' }
+      }
+      if (recentSession.result === 'PASSED') return { index: 5, note: EXAM_STAGES[5].hint }
+      if (recentSession.result === 'FAILED') {
+        return recentSession.retakeAuthorized
+          ? { index: 4, note: '管理员已经放行，可以重新开始考试。' }
+          : { index: 4, note: EXAM_STAGES[4].hint }
+      }
+    }
+    if (application) {
+      const approved = ['APPROVED', 'PASSED', 'WHITELISTED'].includes(application.status ?? '')
+      return approved
+        ? { index: 1, note: '初筛已通过，可以开始考试。' }
+        : { index: 1, note: EXAM_STAGES[1].hint }
+    }
+    return { index: 0, note: EXAM_STAGES[0].hint }
+  })()
+
+  /** 没过且没放行：按钮直接禁用，别等人点了才吃 409/43916。 */
+  const retakeBlocked =
+    !currentSession && recentSession?.result === 'FAILED' && !recentSession.retakeAuthorized
   const answeredCount = paperQuestions.filter((question) => {
     const value = answers[question.questionId]
     if (!value) return false
@@ -460,6 +524,7 @@ export function ExamPage() {
       setCurrentSession(null)
       setExamNotice('试卷已提交。判分完成后，结果会出现在下面的考核记录里。')
       refreshCurrent()
+      refreshProgress()
       void run(() => getMyExamSessions({ page, pageSize }))
     } catch (e) {
       setExamError(e instanceof ApiError ? describeApiError(e.code, e.message) : '提交失败，请稍后重试。')
@@ -499,6 +564,45 @@ export function ExamPage() {
         </dl>
       </section>
 
+      <section className="panel-ink mb-4 p-4">
+        <h2 className="mb-2 font-display text-sm text-ochre">考核进度</h2>
+        {!applicationChecked ? (
+          <LoadingState text="正在读取考核进度…" />
+        ) : (
+          <>
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              {EXAM_STAGES.map((stage, index) => {
+                const done = index < progress.index
+                const current = index === progress.index
+                return (
+                  <li key={stage.key} className="flex items-center gap-1.5">
+                    <span
+                      className={
+                        current
+                          ? 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ochre text-[11px] text-surface'
+                          : done
+                            ? 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-jade text-[11px] text-jade'
+                            : 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink/25 text-[11px] text-text-muted'
+                      }
+                    >
+                      {done ? '✓' : index + 1}
+                    </span>
+                    <span className={current ? 'text-ochre' : done ? 'text-text-secondary' : 'text-text-muted'}>
+                      {stage.label}
+                    </span>
+                    {index < EXAM_STAGES.length - 1 && <span className="text-text-muted">→</span>}
+                  </li>
+                )
+              })}
+            </ol>
+            <p className="mt-2 text-xs text-text-muted">{progress.note}</p>
+            {recentSession?.result === 'FAILED' && recentSession.retakeAuthorized && (
+              <p className="mt-1 text-xs text-jade">管理员已放行重考，可以重新开始。</p>
+            )}
+          </>
+        )}
+      </section>
+
       <section className="mb-4">
         <h2 className="mb-2 font-display text-sm text-ochre">进行中的考核</h2>
 
@@ -513,11 +617,17 @@ export function ExamPage() {
             <button
               type="button"
               onClick={() => void startExam()}
-              disabled={starting}
+              disabled={starting || retakeBlocked}
+              title={retakeBlocked ? '这次没通过，要等管理员放行才能重考' : undefined}
               className="btn-ink mt-3 px-4 py-1.5 text-xs disabled:opacity-50"
             >
               {starting ? '正在创建…' : '开始考试'}
             </button>
+            {retakeBlocked && (
+              <p className="mt-2 text-xs text-cinnabar">
+                上一次考核没通过，要等管理员放行后才能重考 —— 现在点也不会发卷。
+              </p>
+            )}
           </div>
         )}
 

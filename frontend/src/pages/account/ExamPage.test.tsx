@@ -21,7 +21,9 @@ const pendingSessions = {
   total: 1,
 }
 
-const getMyExamSessions = vi.fn(async (_params?: Record<string, unknown>) => mySessions)
+const getMyExamSessions = vi.fn(
+  async (_params?: Record<string, unknown>): Promise<Record<string, unknown>> => mySessions,
+)
 const getAdminExamSessions = vi.fn(async (params?: Record<string, unknown>) => {
   // 2026-12-03：组件改成一次请求带逗号分隔的多个状态（PENDING_MANUAL_REVIEW,SUPPLEMENT_SUBMITTED），
   // 这里按集合判断，别再全等 —— 否则一条都匹配不上，待阅卷队列永远是空的。
@@ -127,7 +129,8 @@ describe('ExamPage 双视图', () => {
 
   it('没有进行中的考试时给出开始入口，缺申请就明说而不是报 400', async () => {
     currentRole = 'USER'
-    getCurrentWhitelistApplication.mockResolvedValueOnce(null)
+    // 进度链和「开始考试」都会各查一次申请，所以不能只 once —— 后续会被默认值填回来。
+    getCurrentWhitelistApplication.mockResolvedValue(null)
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
     expect(await screen.findByText('当前没有进行中的考试。')).toBeTruthy()
@@ -187,5 +190,85 @@ describe('ExamPage 双视图', () => {
     getMyExamSessions.mockResolvedValueOnce(mySessions)
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText('生存服考核')).toBeTruthy()
+  })
+
+  // ── 六态进度链（花蝉 2026-12-05）：考生要一眼看到卡在哪，别点完才吃 409 ──
+
+  it('没过且没放行：停在第 5 步，开始考试禁用并写清原因', async () => {
+    currentRole = 'USER'
+    getMyExamSessions.mockResolvedValue({
+      items: [
+        {
+          sessionId: 's-old',
+          status: 'MANUAL_FAILED',
+          result: 'FAILED',
+          retakeAuthorized: false,
+          createdAt: '2026-12-03T10:00:00Z',
+        },
+      ],
+      page: 1,
+      pageSize: 1,
+      total: 1,
+    })
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText('没过等放行')).toBeTruthy()
+    const start = screen.getByRole('button', { name: '开始考试' })
+    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(true))
+    expect(screen.getAllByText(/要等管理员放行后才能重考/).length).toBeGreaterThan(0)
+    expect(createExamSession).not.toHaveBeenCalled()
+  })
+
+  it('已经放行：同样这一场，按钮恢复可点', async () => {
+    currentRole = 'USER'
+    getMyExamSessions.mockResolvedValue({
+      items: [
+        {
+          sessionId: 's-old',
+          status: 'MANUAL_FAILED',
+          result: 'FAILED',
+          retakeAuthorized: true,
+          createdAt: '2026-12-03T10:00:00Z',
+        },
+      ],
+      page: 1,
+      pageSize: 1,
+      total: 1,
+    })
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/管理员已经放行，可以重新开始考试/)).toBeTruthy()
+    const start = screen.getByRole('button', { name: '开始考试' })
+    expect((start as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('待阅卷：进度停在「待阅卷」并说明客观题已判完', async () => {
+    currentRole = 'USER'
+    getMyExamSessions.mockResolvedValue({
+      items: [
+        {
+          sessionId: 's-review',
+          status: 'PENDING_MANUAL_REVIEW',
+          result: 'PENDING',
+          createdAt: '2026-12-04T10:00:00Z',
+        },
+      ],
+      page: 1,
+      pageSize: 1,
+      total: 1,
+    })
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/问答题在等管理员或协助者批阅/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
+  })
+
+  it('还没申请：进度从第 1 步开始，并指路去入服申请', async () => {
+    currentRole = 'USER'
+    getCurrentWhitelistApplication.mockResolvedValue(null)
+    getMyExamSessions.mockResolvedValue({ items: [], page: 1, pageSize: 1, total: 0 })
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/先在「入服申请」页提交申请/)).toBeTruthy()
   })
 })
