@@ -8,6 +8,7 @@ import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
 import { getMyProfile, logout as logoutApi } from '../../api/modules/account'
 import { AuthBook } from '../auth/AuthBook'
+import { useExamGate } from '../../hooks/useExamGate'
 import { cn } from '../../utils/cn'
 
 /**
@@ -54,6 +55,7 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
    */
   sticky?: boolean
 } = {}) {
+  const examGate = useExamGate()
   const location = useLocation()
   const navigate = useNavigate()
   const { isAuthenticated, user, clearAuth } = useAuthStore()
@@ -225,6 +227,26 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
               )
             })}
             </div>
+
+            {/* 考核入口（2026-12-04）：没考过的人在「资源」右边看到它，
+                考过就收走 —— 记录挪到个人中心，那儿也能申请重考。
+                协助者以上常驻，因为阅卷台也在这页。 */}
+            {examGate.show && (
+              <Link
+                to={ROUTES.EXAM}
+                className={`relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
+                  focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
+                  ${isActive(ROUTES.EXAM) ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+              >
+                {examGate.reviewer ? '考核台' : '考核'}
+                {!examGate.reviewer && !examGate.passed && (
+                  <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ochre" aria-hidden="true" />
+                )}
+                {isActive(ROUTES.EXAM) && (
+                  <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
+                )}
+              </Link>
+            )}
 
             {/* 站内搜索入口（2026-12-03）：六个直达项不动，搜索单独一枚图标。
                 放在 `hidden lg:flex` 链接容器**外面**，窄屏（抽屉模式）与桌面都能看到；
@@ -437,6 +459,18 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                   </Link>
                 )
               })}
+              {examGate.show && (
+                <Link
+                  to={ROUTES.EXAM}
+                  onClick={() => setDrawerOpen(false)}
+                  className={`flex items-center justify-between rounded-lg px-3 py-3 text-sm transition-colors ${
+                    isActive(ROUTES.EXAM) ? 'bg-ink/[0.06] text-text-primary' : 'text-text-secondary hover:bg-ink/[0.04]'
+                  }`}
+                >
+                  <span>{examGate.reviewer ? '考核台' : '考核'}</span>
+                  <span className="text-text-muted" aria-hidden="true">→</span>
+                </Link>
+              )}
             </nav>
           </div>
         </>

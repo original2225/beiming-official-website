@@ -209,6 +209,7 @@ export function AppRouter() {
       {shellAccount(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ONBOARDING, <ProtectedRoute><OnboardingPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
+      {shellAccount(ROUTES.EXAM, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_INVITATIONS, <ProtectedRoute><InvitationsPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}

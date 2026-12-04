@@ -23,6 +23,8 @@ export const ROUTES = {
   ACTIVITIES: '/activities',
   ACTIVITY_DETAIL: '/activities/:id',
   CALENDAR: '/calendar',
+  /** 独立考试页（2026-12-04）：顶栏在未通过考核时出现入口，通过后收进个人中心 */
+  EXAM: '/exam',
   CHANGELOG: '/changelog',
   CHANGELOG_DETAIL: '/changelog/:id',
 
