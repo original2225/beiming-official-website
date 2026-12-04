@@ -33,9 +33,9 @@ function describeError(error: unknown): string {
 /** 页边注的一行：左标签用小字距，右取值用正文色 */
 function NoteRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-[3px]">
-      <span className="shrink-0 text-[10px] tracking-[0.14em] text-text-muted">{label}</span>
-      <span className="text-right text-[11px] text-text-secondary">{children}</span>
+    <div className="py-[5px]">
+      <div className="text-[10.5px] tracking-[0.14em] text-text-muted">{label}</div>
+      <div className="text-[11.5px] leading-relaxed text-text-secondary">{children}</div>
     </div>
   )
 }
@@ -242,8 +242,8 @@ export function GuideDetailPage() {
 
   // 三栏：左目录、中正文、右页边注。没有目录时不留空列，页边注在 lg 以上直接顶到右边。
   const gridCols = hasToc
-    ? 'lg:grid lg:grid-cols-[164px_minmax(0,1fr)] lg:gap-9 xl:grid-cols-[164px_minmax(0,1fr)_204px]'
-    : 'lg:grid lg:grid-cols-1 lg:gap-9 xl:grid-cols-[minmax(0,1fr)_204px]'
+    ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-9 xl:grid-cols-[176px_minmax(0,1fr)_172px]'
+    : 'lg:grid lg:grid-cols-1 lg:gap-9 xl:grid-cols-[minmax(0,1fr)_172px]'
 
   return (
     <PageLayout variant="public">
@@ -289,8 +289,8 @@ export function GuideDetailPage() {
             {hasToc && (
               <nav className="hidden lg:block">
                 <div className="sticky top-24 border-r border-rim pr-4">
-                  <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本篇章节</p>
-                  <ul className="space-y-1.5">
+                  <p className="mb-3 text-[10.5px] tracking-[0.18em] text-text-muted">本篇章节</p>
+                  <ul className="space-y-3">
                     {data.toc.map((item, index) => {
                       // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
                       const anchor = item.anchor || item.title
@@ -303,7 +303,7 @@ export function GuideDetailPage() {
                         <li
                           key={`${item.title}-${index}`}
                           title={item.title}
-                          className={`text-xs leading-snug text-text-secondary ${item.level && item.level > 2 ? 'pl-3' : ''}`}
+                          className={`text-[14px] leading-relaxed text-text-secondary ${item.level && item.level > 2 ? 'pl-4' : ''}`}
                         >
                           <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
                             {label}
@@ -312,6 +312,9 @@ export function GuideDetailPage() {
                       )
                     })}
                   </ul>
+                  <p className="mt-5 text-[10.5px] text-text-muted">
+                    本篇共 {data.toc.length} 节
+                  </p>
                 </div>
               </nav>
             )}
@@ -398,7 +401,7 @@ export function GuideDetailPage() {
 
           {/* 右：页边注 —— 只放读这篇时可能用到的信息，不撑成卡片 */}
           <aside className="hidden xl:block">
-            <div className="sticky top-24 space-y-6 border-l border-rim pl-4">
+            <div className="sticky top-24 space-y-8 border-l border-rim pl-4">
               <div>
                 <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">信 息</p>
                 <NoteRow label="分 类">{data.category ?? '未分类'}</NoteRow>
@@ -417,13 +420,13 @@ export function GuideDetailPage() {
                   </NoteRow>
                 )}
                 {data.degraded && (
-                  <p className="mt-2 text-[11px] text-ochre">内容可能已过时</p>
+                  <p className="mt-2 text-[11.5px] text-ochre">内容可能已过时</p>
                 )}
               </div>
 
               <div>
                 <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本 页</p>
-                <ul className="space-y-1.5 text-[11px]">
+                <ul className="space-y-2 text-[12px]">
                   {data.commandEntries.length > 0 && (
                     <li>
                       <a href="#指令速查" className="text-text-secondary transition-colors hover:text-ochre">指令速查</a>
