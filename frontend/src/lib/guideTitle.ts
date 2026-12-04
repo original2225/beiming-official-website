@@ -29,3 +29,23 @@ export function splitGuideTitle(raw: string): { marks: GuideMark[]; text: string
   }
   return { marks, text: text.replace(/\s{2,}/g, ' ').trim() }
 }
+
+/**
+ * 正文标题（Prose 的 h2 / h3）只剥不换。
+ *
+ * 列表页的标题最多带 4 种符号，换成一枚线性图标还认得出是「水 / 手柄 / 火箭 / 闪光」。
+ * 但 37 篇正文的标题行一共用了 47 种 emoji（📝📋⚠️📥🎉🎨⚡👻🌙🛡🚫🔍📦📁🔗🔑…），
+ * 一篇文章里就有五六种糖果色小图并排 —— 那不是「图标系统」，是随手贴的贴纸，
+ * 怎么也配不出水墨风。所以正文标题这一层统一剥掉，靠层级和章号区分，不加图标。
+ *
+ * 注意：剥离只影响**显示**。`id={anchorOf(block.text)}` 仍用原文算，
+ * 后端 toc 给的 anchor 也是原文，两边才对得上（剥掉 emoji 后 anchor 就全错）。
+ */
+const DECOR_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu
+
+export function stripGuideMarks(raw: string): string {
+  return (raw ?? '')
+    .replace(DECOR_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}

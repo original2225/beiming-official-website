@@ -16,7 +16,6 @@ import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
-import { InkStroke } from '../../components/common/InkStroke'
 import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
 import { GuideTitle } from '../../components/guide/GuideTitle'
 import { useRequest } from '../../hooks/useRequest'
@@ -162,7 +161,8 @@ export function GuideListPage() {
               <span className="mt-2 text-xs text-text-muted">共 {total} 篇</span>
             )}
           </div>
-          <InkStroke className="mb-5" />
+          {/* 同上：粗墨痕换 1px 结构线，别让装饰比标题还重 */}
+          <div className="mb-5 h-px w-full bg-[color:var(--guide-rule)]" />
         </div>
 
         <form

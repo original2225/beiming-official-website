@@ -14,6 +14,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { cn } from '../../utils/cn'
+import { stripGuideMarks } from '../../lib/guideTitle'
 
 interface ProseProps {
   /** 纯文本正文，支持上面列出的少量 Markdown 标记 */
@@ -331,7 +332,7 @@ function renderBlock(block: Block, index: number): ReactNode {
           id={anchorOf(block.text)}
           className={cn('mb-[0.6em] font-display text-xl tracking-wide text-text-primary', top ?? 'mt-[2em]')}
         >
-          {renderInline(block.text, `h2-${index}`)}
+          {renderInline(stripGuideMarks(block.text), `h2-${index}`)}
         </h2>
       ) : (
         <h3
@@ -339,7 +340,7 @@ function renderBlock(block: Block, index: number): ReactNode {
           id={anchorOf(block.text)}
           className={cn('mb-[0.4em] font-display text-base tracking-wide text-text-primary', top ?? 'mt-[1.6em]')}
         >
-          {renderInline(block.text, `h3-${index}`)}
+          {renderInline(stripGuideMarks(block.text), `h3-${index}`)}
         </h3>
       )
     case 'paragraph':

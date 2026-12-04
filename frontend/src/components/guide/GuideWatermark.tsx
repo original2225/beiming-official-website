@@ -12,14 +12,14 @@
  */
 
 /** 日轮：只作背景，必须放在 `relative` 容器里。 */
-export function GuideSun({ scale = 1 }: { scale?: number }) {
+export function GuideSun({ scale = 1, quiet = false }: { scale?: number; quiet?: boolean }) {
   return (
     <div
       aria-hidden="true"
       className="guide-watermark pointer-events-none absolute inset-x-0 top-0 h-[300px] overflow-hidden"
     >
       <div
-        className="guide-sun"
+        className={`guide-sun${quiet ? ' guide-sun--quiet' : ''}`}
         style={{ width: 420 * scale, height: 420 * scale, top: -160 * scale, right: -110 * scale }}
       />
     </div>

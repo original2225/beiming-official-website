@@ -5,9 +5,8 @@ import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
-import { InkStroke } from '../../components/common/InkStroke'
-import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
-import { GuideTitle } from '../../components/guide/GuideTitle'
+import { GuideSun } from '../../components/guide/GuideWatermark'
+import { stripGuideMarks } from '../../lib/guideTitle'
 import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
@@ -250,7 +249,7 @@ export function GuideDetailPage() {
     <PageLayout variant="public">
       <div className="relative">
         {/* 装饰只铺页面顶部 360px，正文往下读不会再遇到动的图形 */}
-        <GuideSun scale={0.75} />
+        <GuideSun scale={0.72} quiet />
 
         <div className="relative">
           <Link to={ROUTES.GUIDES} className="mb-4 inline-block text-xs text-ochre hover:text-indigo">
@@ -275,13 +274,12 @@ export function GuideDetailPage() {
           )}
 
           {!loading && !error && (initialTitle || data?.title) && (
-            <GuideTitle
-              as="h1"
-              raw={initialTitle ?? data?.title ?? ''}
-              rowClassName="mb-2 items-center"
+            <h1
               style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
-              className="font-display text-2xl leading-snug text-indigo"
-            />
+              className="mb-2 font-display text-2xl leading-snug text-indigo"
+            >
+              {stripGuideMarks(initialTitle ?? data?.title ?? '')}
+            </h1>
           )}
         </div>
 
@@ -297,7 +295,10 @@ export function GuideDetailPage() {
                       // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
                       const anchor = item.anchor || item.title
                       // 目录只要认得出的短标题：标题里带的「（xxx）」是解释，留在正文那边
-                      const label = item.title.replace(/（[^）]*）/g, '').trim() || item.title
+                      // 目录也剥掉彩色 emoji：一篇文章的标题里常见五六种糖果色小图，
+                      // 摆在窄目录里就是一列花花绿绿的贴纸，跟水墨风不搭（花蝉 17:17 反馈）
+                      const plain = stripGuideMarks(item.title)
+                      const label = plain.replace(/（[^）]*）/g, '').trim() || plain
                       return (
                         <li
                           key={`${item.title}-${index}`}
@@ -317,9 +318,10 @@ export function GuideDetailPage() {
 
           {/* 中：正文 */}
           <article className="min-w-0">
-            <InkStroke className="mb-1" />
+            {/* 标题下原来是一条 32px 高的实心墨痕（InkStroke），横在标题和正文之间，
+                比正文还重；阅读页的装饰不能盖过内容，改成一条 1px 结构线。 */}
+            <div className="mb-6 h-px w-full bg-[color:var(--guide-rule)]" />
             {/* 海面只铺在顶部一次；往下读长正文不会再遇到动的图形 */}
-            <GuideTide className="mb-4" />
 
             {/* 窄屏把信息收成一行；宽屏这些内容在右侧页边注里 */}
             <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted xl:hidden">

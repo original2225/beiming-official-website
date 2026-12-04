@@ -1857,10 +1857,27 @@
   color: color-mix(in srgb, var(--color-indigo) 15%, transparent);
 }
 
+/* 详情页（阅读页）的静音版：日轮退成纸面上的一层痕。
+ * 列表页它是导航区的装饰，可以站在前面；阅读页它必须让位给正文 ——
+ * 实测 0.85 的呼吸在正文上方仍会抢第一眼（花蝉 17:17 反馈波浪抢主导，
+ * 去掉波纹后剩下这枚圆盘也还是一样的问题）。 */
+.guide-sun--quiet {
+  animation: guide-sun-quiet 30s ease-in-out infinite;
+}
+
+@keyframes guide-sun-quiet {
+  0%, 100% { opacity: 0.42; transform: scale(1); }
+  50% { opacity: 0.52; transform: scale(1.015); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .guide-sun,
   .guide-tide {
     animation: none;
+  }
+  .guide-sun--quiet {
+    animation: none;
+    opacity: 0.46;
   }
 }
 
