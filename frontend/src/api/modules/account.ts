@@ -304,6 +304,17 @@ export const manualReviewExam = (sessionId: string, body: unknown) =>
  */
 export const allowExamRetake = (sessionId: string, body: { idempotencyKey: string; reason: string }) =>
   patch<ExamSessionDetailView>(ep.exam.adminAllowRetake(sessionId), body)
+
+/**
+ * 剔除考核资格（花蝉 2026-12-05：只重置考核，不改 profile 的 REMOVED）。
+ *
+ * 只对 result === 'PASSED' 且还没生成白名单交接的场次有效：本场改回 FAILED，
+ * 同时放行重考，成员身份、白名单状态一概不动。只给 ADMIN/OWNER。
+ */
+export const revokeExamQualification = (
+  sessionId: string,
+  body: { idempotencyKey: string; reason: string },
+) => patch<ExamSessionDetailView>(ep.exam.adminRevokeQualification(sessionId), body)
 /** 管理员视图：全体白名单申请（按状态过滤，用于「待审」「已通过」两段）。 */
 export const getAdminWhitelistApplications = (params?: Record<string, string | number | undefined>) =>
   get<WhitelistApplicationPage>(ep.whitelist.adminApplications(), { params })

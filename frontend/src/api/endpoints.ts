@@ -196,6 +196,7 @@ export const exam = {
   /** 人工阅卷：提交 result / manualScores / publicComment；后端只允许 ADMIN、OWNER。 */
   adminManualReview: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}/manual-review`,
   adminAllowRetake: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}/allow-retake`,
+  adminRevokeQualification: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}/revoke-qualification`,
 } as const
 
 // ── whitelist ──

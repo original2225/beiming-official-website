@@ -70,6 +70,7 @@ import { AdminBoardsPage } from '../pages/admin/AdminBoardsPage'
 import { AdminGuidesPage } from '../pages/admin/AdminGuidesPage'
 import { AdminMaterialsPage } from '../pages/admin/AdminMaterialsPage'
 import { AdminResourcesPage } from '../pages/admin/AdminResourcesPage'
+import { AdminExamsPage } from '../pages/admin/AdminExamsPage'
 import { AdminGuideFeedbackPage } from '../pages/admin/AdminGuideFeedbackPage'
 import { AdminNotificationsPage } from '../pages/admin/AdminNotificationsPage'
 
@@ -235,6 +236,7 @@ export function AppRouter() {
       {shell(ROUTES.ADMIN_GUIDES, <ProtectedRoute requiredRole="HELPER"><AdminGuidesPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_MATERIALS, <ProtectedRoute requiredRole="HELPER"><AdminMaterialsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_RESOURCES, <ProtectedRoute requiredRole="HELPER"><AdminResourcesPage /></ProtectedRoute>, direction)}
+      {shell(ROUTES.ADMIN_EXAMS, <ProtectedRoute requiredRole="HELPER"><AdminExamsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_GUIDE_DETAIL, <ProtectedRoute requiredRole="HELPER"><AdminGuidesPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_NOTIFICATIONS, <ProtectedRoute requiredRole="HELPER"><AdminNotificationsPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ADMIN_COMMENTS, <ProtectedRoute requiredRole="HELPER"><AdminCommentsPage /></ProtectedRoute>, direction)}

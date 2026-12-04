@@ -1,0 +1,670 @@
+/**
+ * 管理员考核后台 —— 待批阅队列 + 答卷判分 + 放行重考 + 剔除考核资格。
+ *
+ * 队列按来源分两段：
+ * - 即时考核（`origin=IMMEDIATE`）：玩家提交入服申请后后端自动发卷，这是目前唯一的产生路径；
+ * - 统一考试（`origin=UNIFIED`）：管理员统一发卷的场次，后端还没有批量发卷入口，
+ *   这一段只显示空态说明，不编造数据。
+ *
+ * 权限：判分（manual-review）HELPER 起；放行重考、剔除考核资格只给 ADMIN / OWNER。
+ * 剔除资格只重置这一场的成绩（本场改回 FAILED 并直接允许重考），
+ * 不碰 profile 的 REMOVED —— 那是踢出成员、整套重审，比这个大得多。
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { PageLayout } from '../../components/layout/PageLayout'
+import { LoadingState } from '../../components/feedback/LoadingState'
+import { EmptyState } from '../../components/feedback/EmptyState'
+import { TimeDisplay } from '../../components/data-display/TimeDisplay'
+import { Seal } from '../../components/common/Seal'
+import { InkStroke } from '../../components/common/InkStroke'
+import { usePermissions } from '../../hooks/usePermissions'
+import { describeApiError } from '../../api/errorMessages'
+import { ApiError } from '../../types/api'
+import {
+  allowExamRetake,
+  getAdminExamSession,
+  getAdminExamSessions,
+  manualReviewExam,
+  revokeExamQualification,
+} from '../../api/modules/account'
+import type { ExamSessionDetailView, ExamSessionView } from '../../types/view-models'
+
+const PAGE_SIZE = 20
+
+const PENDING_STATUSES = 'PENDING_MANUAL_REVIEW,SUPPLEMENT_SUBMITTED'
+
+const STATUS_LABELS: Record<string, string> = {
+  IN_PROGRESS: '答题中',
+  PENDING_MANUAL_REVIEW: '待阅卷',
+  NEEDS_SUPPLEMENT: '待补充',
+  SUPPLEMENT_SUBMITTED: '补充已交',
+  AUTO_PASSED: '自动通过',
+  AUTO_FAILED: '自动未过',
+  MANUAL_PASSED: '阅卷通过',
+  MANUAL_FAILED: '阅卷未过',
+  EXPIRED: '已过期',
+  CANCELLED: '已取消',
+}
+
+const DIRECTION_LABELS: Record<string, string> = {
+  REDSTONE: '生电',
+  LATE_GAME: '后期',
+  BUILDING: '建筑',
+  GENERAL: '通用',
+  TRAINEE: '见习',
+}
+
+const ATTEMPT_LABELS: Record<string, string> = {
+  FIRST_TIME: '首次',
+  RECHECK: '复查',
+}
+
+const TYPE_LABELS: Record<string, string> = {
+  SINGLE_CHOICE: '单选',
+  MULTIPLE_CHOICE: '多选',
+  TRUE_FALSE: '判断',
+  SHORT_TEXT: '问答',
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) return describeApiError(error.code, error.message)
+  return '请求失败，请稍后重试。'
+}
+
+function newKey(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+export function AdminExamsPage() {
+  const { hasRole } = usePermissions()
+  const canReview = hasRole('HELPER')
+  const canManage = hasRole('ADMIN')
+
+  const [origin, setOrigin] = useState<'IMMEDIATE' | 'UNIFIED'>('IMMEDIATE')
+  const [onlyPending, setOnlyPending] = useState(true)
+  const [keyword, setKeyword] = useState('')
+  const [page, setPage] = useState(1)
+
+  const [items, setItems] = useState<ExamSessionView[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [listError, setListError] = useState<string | null>(null)
+
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<ExamSessionDetailView | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<string | null>(null)
+
+  const [scores, setScores] = useState<Record<string, string>>({})
+  const [reviewResult, setReviewResult] = useState<'PASSED' | 'FAILED'>('PASSED')
+  const [publicComment, setPublicComment] = useState('')
+  const [internalNote, setInternalNote] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setListError(null)
+    try {
+      const data = await getAdminExamSessions({
+        origin,
+        ...(onlyPending ? { status: PENDING_STATUSES } : {}),
+        ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
+        page,
+        pageSize: PAGE_SIZE,
+        sort: 'submittedAt_desc',
+      })
+      setItems(data.items ?? [])
+      setTotal(data.total ?? 0)
+    } catch (error) {
+      // 加载失败绝不能显示成空队列：管理员会以为真的没人交卷。
+      setListError(describeError(error))
+      setItems([])
+      setTotal(0)
+    } finally {
+      setLoading(false)
+    }
+  }, [origin, onlyPending, keyword, page])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const open = useCallback(async (sessionId: string) => {
+    setSelectedId(sessionId)
+    setDetail(null)
+    setDetailError(null)
+    setScores({})
+    setReviewResult('PASSED')
+    setPublicComment('')
+    setInternalNote('')
+    setReason('')
+    setActionError(null)
+    setNotice(null)
+    setDetailLoading(true)
+    try {
+      setDetail(await getAdminExamSession(sessionId))
+    } catch (error) {
+      setDetailError(describeError(error))
+    } finally {
+      setDetailLoading(false)
+    }
+  }, [])
+
+  const questions = detail?.paper?.questions ?? []
+  const shortQuestions = useMemo(
+    () => questions.filter((question) => question.type === 'SHORT_TEXT'),
+    [questions],
+  )
+  const answerMap = useMemo(
+    () => new Map((detail?.answerSheet?.answers ?? []).map((answer) => [answer.questionId, answer])),
+    [detail],
+  )
+
+  const objectiveScore = detail?.scoreSummary?.objectiveScore ?? 0
+  const manualTotal = shortQuestions.reduce((sum, question) => {
+    const raw = scores[question.questionId]
+    const value = raw === undefined || raw === '' ? 0 : Number(raw)
+    return sum + (Number.isFinite(value) ? value : 0)
+  }, 0)
+  const totalScore = objectiveScore + manualTotal
+  const passScore = detail?.scoreSummary?.passScore ?? null
+
+  const scoreInvalid = shortQuestions.some((question) => {
+    const raw = scores[question.questionId]
+    if (raw === undefined || raw === '') return true
+    const value = Number(raw)
+    return !Number.isFinite(value) || value < 0 || value > (question.score ?? 0)
+  })
+
+  const reviewable = detail
+    ? detail.status === 'PENDING_MANUAL_REVIEW' || detail.status === 'SUPPLEMENT_SUBMITTED'
+    : false
+  const canAllowRetake = detail?.result === 'FAILED' && !detail?.retakeAuthorized
+  const canRevoke = detail?.result === 'PASSED'
+
+  const submitReview = async () => {
+    if (!detail) return
+    if (!reason.trim()) {
+      setActionError('处理说明必填，会写进审计记录。')
+      return
+    }
+    if (shortQuestions.length === 0) {
+      setActionError('本卷没有需要人工评分的题目，无法提交阅卷。')
+      return
+    }
+    if (scoreInvalid) {
+      setActionError('请为每道简答题打出 0 到该题满分之间的整数分。')
+      return
+    }
+    if (!publicComment.trim()) {
+      setActionError('请填写评语，考生可以看到这段内容。')
+      return
+    }
+    setBusy(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      const updated = await manualReviewExam(detail.sessionId, {
+        result: reviewResult,
+        publicComment: publicComment.trim(),
+        manualScores: shortQuestions.map((question) => ({
+          questionId: question.questionId,
+          score: Number(scores[question.questionId]),
+        })),
+        internalNote: internalNote.trim() || undefined,
+        reason: reason.trim(),
+        idempotencyKey: newKey('review'),
+      })
+      setDetail(updated)
+      setPublicComment('')
+      setInternalNote('')
+      setReason('')
+      // 后端在「选了通过但总分不到线」时会改成未通过，文案以返回值为准。
+      setNotice(
+        updated.result === 'PASSED'
+          ? `阅卷已提交，考生通过（总分 ${updated.scoreSummary?.totalScore ?? totalScore}）。`
+          : `阅卷已提交，考生未通过（总分 ${updated.scoreSummary?.totalScore ?? totalScore}，及格线 ${passScore ?? '—'}）。`,
+      )
+      await load()
+    } catch (error) {
+      setActionError(describeError(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const allowRetake = async () => {
+    if (!detail) return
+    if (!reason.trim()) {
+      setActionError('放行重考要写处理说明，会进审计。')
+      return
+    }
+    setBusy(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      const updated = await allowExamRetake(detail.sessionId, {
+        idempotencyKey: newKey('retake'),
+        reason: reason.trim(),
+      })
+      setDetail(updated)
+      setReason('')
+      setNotice('已放行，考生可以再开一次卷。')
+      await load()
+    } catch (error) {
+      setActionError(describeError(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revokeQualification = async () => {
+    if (!detail) return
+    if (!reason.trim()) {
+      setActionError('剔除考核资格要写处理说明，会进审计。')
+      return
+    }
+    setBusy(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      const updated = await revokeExamQualification(detail.sessionId, {
+        idempotencyKey: newKey('revoke'),
+        reason: reason.trim(),
+      })
+      setDetail(updated)
+      setReason('')
+      setNotice('本场成绩已作废，考生重新考核即可；成员身份没有变动。')
+      await load()
+    } catch (error) {
+      setActionError(describeError(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  return (
+    <PageLayout variant="admin">
+      <h1 className="mb-2 flex items-center gap-2 font-display text-2xl text-indigo">
+        <Seal text="考" />
+        考核后台
+      </h1>
+      <p className="mb-4 text-sm text-text-muted">
+        玩家交卷后进入待阅卷队列，判分后结果立刻生效。没过的人默认不能再开卷，
+        要么「放行重考」，要么「剔除考核资格」——后者只作废这一场的成绩，不动成员身份。
+      </p>
+      <InkStroke className="mb-4" />
+
+      <div className="panel-ink mb-4 flex flex-wrap items-center gap-2 p-3">
+        <div className="flex gap-1">
+          <button
+            className={`border px-3 py-1.5 text-xs ${
+              origin === 'IMMEDIATE'
+                ? 'border-ochre bg-ochre/10 text-ochre'
+                : 'border-rim text-text-muted hover:border-ochre'
+            }`}
+            onClick={() => {
+              setOrigin('IMMEDIATE')
+              setPage(1)
+            }}
+          >
+            即时考核
+          </button>
+          <button
+            className={`border px-3 py-1.5 text-xs ${
+              origin === 'UNIFIED'
+                ? 'border-ochre bg-ochre/10 text-ochre'
+                : 'border-rim text-text-muted hover:border-ochre'
+            }`}
+            onClick={() => {
+              setOrigin('UNIFIED')
+              setPage(1)
+            }}
+          >
+            统一考试
+          </button>
+        </div>
+        <span className="mx-1 h-4 w-px bg-rim" />
+        <button
+          className={`border px-3 py-1.5 text-xs ${
+            onlyPending
+              ? 'border-jade bg-jade/10 text-jade'
+              : 'border-rim text-text-muted hover:border-jade'
+          }`}
+          onClick={() => {
+            setOnlyPending(true)
+            setPage(1)
+          }}
+        >
+          只看待批阅
+        </button>
+        <button
+          className={`border px-3 py-1.5 text-xs ${
+            !onlyPending
+              ? 'border-jade bg-jade/10 text-jade'
+              : 'border-rim text-text-muted hover:border-jade'
+          }`}
+          onClick={() => {
+            setOnlyPending(false)
+            setPage(1)
+          }}
+        >
+          全部场次
+        </button>
+        <input
+          className="ml-auto w-48 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+          placeholder="搜考生 / 场次号"
+          value={keyword}
+          onChange={(event) => {
+            setKeyword(event.target.value)
+            setPage(1)
+          }}
+        />
+        <span className="text-xs text-text-muted">共 {total} 场</span>
+      </div>
+
+      {origin === 'UNIFIED' && (
+        <p className="mb-3 text-xs text-text-muted">
+          管理员统一发卷的入口还没有做，这里暂时不会有场次——下面显示的「共 0 场」
+          是如实结果，不是加载失败。
+        </p>
+      )}
+
+      {listError && (
+        <div className="panel-ink mb-3 flex items-center justify-between gap-3 p-3">
+          <p className="text-sm text-oxblood">{listError}</p>
+          <button
+            className="shrink-0 border border-rim px-3 py-1 text-xs text-jade hover:border-jade"
+            onClick={() => void load()}
+          >
+            重试
+          </button>
+        </div>
+      )}
+
+      {loading && <LoadingState />}
+
+      {!loading && !listError && items.length === 0 && (
+        <EmptyState
+          title={
+            origin === 'UNIFIED'
+              ? '统一考试还没有场次'
+              : onlyPending
+                ? '没有待批阅的卷子'
+                : '这个来源下还没有场次'
+          }
+          text={
+            origin === 'UNIFIED'
+              ? '管理员统一发卷的入口还没做，做好之后批量场次会出现在这里。'
+              : onlyPending
+                ? '玩家交卷后会自动出现在这里。'
+                : '玩家提交入服申请后才会发卷。'
+          }
+        />
+      )}
+
+      {!loading && !listError && items.length > 0 && (
+        <div className="grid gap-4 lg:grid-cols-[21rem_1fr]">
+          <div className="panel-ink max-h-[40rem] overflow-auto">
+            {items.map((item) => (
+              <button
+                key={item.sessionId}
+                className={`block w-full border-b border-rim px-3 py-2 text-left hover:bg-surface ${
+                  selectedId === item.sessionId ? 'bg-surface' : ''
+                }`}
+                onClick={() => void open(item.sessionId)}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm text-text-primary">
+                    {item.displayNameSnapshot ?? item.sessionId}
+                  </span>
+                  <span className="shrink-0 text-xs text-text-muted">
+                    {STATUS_LABELS[item.status ?? ''] ?? item.status ?? '—'}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+                  <span>{DIRECTION_LABELS[item.reviewDirection ?? ''] ?? item.reviewDirection ?? '—'}</span>
+                  <span>·</span>
+                  <span>{ATTEMPT_LABELS[item.attemptType ?? ''] ?? item.attemptType ?? '—'}</span>
+                  <span>·</span>
+                  <span>{item.sessionId}</span>
+                </div>
+                <div className="mt-1 text-xs text-text-muted">
+                  {item.submittedAt ? (
+                    <>
+                      交卷 <TimeDisplay iso={item.submittedAt} />
+                    </>
+                  ) : (
+                    '还没交卷'
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="panel-ink p-4">
+            {!selectedId && <p className="text-sm text-text-muted">左侧选一场开始阅卷。</p>}
+            {detailLoading && <LoadingState />}
+            {detailError && <p className="text-sm text-oxblood">{detailError}</p>}
+
+            {detail && !detailLoading && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-text-primary">
+                    {detail.displayNameSnapshot ?? detail.sessionId}
+                  </span>
+                  <span className="border border-rim px-2 py-0.5 text-xs text-ochre">
+                    {STATUS_LABELS[detail.status ?? ''] ?? detail.status ?? '—'}
+                  </span>
+                </div>
+                <p className="text-xs text-text-muted">
+                  {detail.sessionId} · 方向{' '}
+                  {DIRECTION_LABELS[detail.reviewDirection ?? ''] ?? detail.reviewDirection ?? '—'} ·{' '}
+                  {ATTEMPT_LABELS[detail.attemptType ?? ''] ?? detail.attemptType ?? '—'} ·{' '}
+                  {detail.origin === 'UNIFIED' ? '统一考试' : '即时考核'}
+                  {detail.submittedAt && (
+                    <>
+                      {' '}
+                      · 交卷 <TimeDisplay iso={detail.submittedAt} />
+                    </>
+                  )}
+                </p>
+
+                {detail.qualificationRevocation && (
+                  <p className="border border-oxblood/40 bg-oxblood/5 px-3 py-2 text-xs text-oxblood">
+                    本场成绩已被剔除（{detail.qualificationRevocation.revokedByDisplayName ?? '管理员'}，
+                    <TimeDisplay iso={detail.qualificationRevocation.revokedAt ?? ''} />
+                    ）：{detail.qualificationRevocation.reason ?? '未填原因'}
+                  </p>
+                )}
+
+                <div className="text-xs text-text-muted">
+                  客观 {objectiveScore} + 人工 {manualTotal} = 合计 {totalScore}
+                  {passScore !== null && <> · 及格线 {passScore}</>}
+                </div>
+
+                <div className="max-h-[24rem] overflow-auto border border-rim">
+                  {questions.map((question, index) => {
+                    const answer = answerMap.get(question.questionId)
+                    return (
+                      <div key={question.questionId} className="border-b border-rim px-3 py-2 last:border-b-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm text-text-primary">
+                            {index + 1}. {question.stem}
+                          </p>
+                          <span className="shrink-0 text-xs text-text-muted">
+                            {TYPE_LABELS[question.type ?? ''] ?? question.type} · {question.score} 分
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-text-muted">
+                          考生作答：
+                          {answer?.textAnswer?.trim()
+                            ? answer.textAnswer
+                            : answer?.selectedOptionIds?.length
+                              ? answer.selectedOptionIds.join('、')
+                              : '（未作答）'}
+                        </p>
+                        {question.type === 'SHORT_TEXT' ? (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span className="text-xs text-text-muted">本题得分</span>
+                            <input
+                              className="w-20 border border-rim bg-transparent px-2 py-1 text-xs text-text-primary outline-none"
+                              inputMode="numeric"
+                              aria-label={`第 ${index + 1} 题得分`}
+                              value={scores[question.questionId] ?? ''}
+                              onChange={(event) =>
+                                setScores({ ...scores, [question.questionId]: event.target.value })
+                              }
+                            />
+                            <span className="text-xs text-text-muted">/ {question.score}</span>
+                            {question.referenceAnswer && (
+                              <span className="text-xs text-jade">
+                                参考答案：{question.referenceAnswer}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-jade">
+                            正确答案：
+                            {question.correctOptionIds?.length
+                              ? question.correctOptionIds.join('、')
+                              : question.referenceAnswer || '—'}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {questions.length === 0 && (
+                    <p className="px-3 py-4 text-xs text-text-muted">这份卷子没有题目记录。</p>
+                  )}
+                </div>
+
+                {reviewable && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-1 text-xs text-text-muted">
+                        <input
+                          type="radio"
+                          checked={reviewResult === 'PASSED'}
+                          onChange={() => setReviewResult('PASSED')}
+                        />
+                        通过
+                      </label>
+                      <label className="flex items-center gap-1 text-xs text-text-muted">
+                        <input
+                          type="radio"
+                          checked={reviewResult === 'FAILED'}
+                          onChange={() => setReviewResult('FAILED')}
+                        />
+                        未通过
+                      </label>
+                      <span className="text-xs text-text-muted">
+                        最终结果由后端按「结果 + 总分」判定，不够线会自动记为未通过。
+                      </span>
+                    </div>
+
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs text-text-muted">评语（考生可见，必填）</span>
+                      <textarea
+                        className="min-h-[3.5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                        value={publicComment}
+                        onChange={(event) => setPublicComment(event.target.value)}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs text-text-muted">内部备注（考生看不到，可选）</span>
+                      <input
+                        className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                        value={internalNote}
+                        onChange={(event) => setInternalNote(event.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-text-muted">处理说明（只进审计，所有动作都要填）</span>
+                  <input
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                </label>
+
+                {actionError && <p className="text-sm text-oxblood">{actionError}</p>}
+                {notice && <p className="text-sm text-jade">{notice}</p>}
+
+                <div className="flex flex-wrap justify-end gap-2 border-t border-rim pt-3">
+                  {reviewable && (
+                    <button
+                      className="border border-jade bg-jade/10 px-3 py-1.5 text-xs text-jade hover:bg-jade/20 disabled:opacity-50"
+                      disabled={busy || !canReview}
+                      onClick={() => void submitReview()}
+                      title={canReview ? undefined : '协助者及以上才能阅卷'}
+                    >
+                      {busy ? '提交中…' : '提交判分'}
+                    </button>
+                  )}
+                  {canAllowRetake && (
+                    <button
+                      className="border border-ochre bg-ochre/10 px-3 py-1.5 text-xs text-ochre hover:bg-ochre/20 disabled:opacity-50"
+                      disabled={busy || !canManage}
+                      onClick={() => void allowRetake()}
+                      title={canManage ? undefined : '只有管理员能放行重考'}
+                    >
+                      放行重考
+                    </button>
+                  )}
+                  {canRevoke && (
+                    <button
+                      className="border border-oxblood bg-oxblood/5 px-3 py-1.5 text-xs text-oxblood hover:bg-oxblood/10 disabled:opacity-50"
+                      disabled={busy || !canManage}
+                      onClick={() => void revokeQualification()}
+                      title={
+                        canManage
+                          ? '只作废本场成绩，不改成员身份；已生成白名单交接的场次会被后端拒绝'
+                          : '只有管理员能剔除考核资格'
+                      }
+                    >
+                      剔除考核资格
+                    </button>
+                  )}
+                  {!reviewable && !canAllowRetake && !canRevoke && (
+                    <span className="text-xs text-text-muted">这一场没有可执行的动作。</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="mt-4 flex items-center justify-center gap-3">
+          <button
+            className="border border-rim px-3 py-1 text-xs text-text-secondary disabled:opacity-40"
+            disabled={page <= 1}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+          >
+            上一页
+          </button>
+          <span className="text-xs text-text-muted">
+            {page} / {totalPages}
+          </span>
+          <button
+            className="border border-rim px-3 py-1 text-xs text-text-secondary disabled:opacity-40"
+            disabled={page >= totalPages}
+            onClick={() => setPage((value) => value + 1)}
+          >
+            下一页
+          </button>
+        </div>
+      )}
+    </PageLayout>
+  )
+}

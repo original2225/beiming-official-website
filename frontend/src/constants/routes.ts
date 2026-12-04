@@ -58,6 +58,7 @@ export const ROUTES = {
   ADMIN_USERS: '/admin/users',
   ADMIN_CONTENT: '/admin/content',
   ADMIN_APPROVALS: '/admin/approvals',
+  ADMIN_EXAMS: '/admin/exams',
   ADMIN_INVITATIONS: '/admin/invitations',
   ADMIN_WHITELIST_DIRECT: '/admin/whitelist-direct',
   ADMIN_REPORTS: '/admin/reports',

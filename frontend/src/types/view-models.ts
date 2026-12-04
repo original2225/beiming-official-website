@@ -65,8 +65,14 @@ export interface ExamSessionView {
   sessionId: string
   title?: string
   direction?: string
+  /** 考试方向（REDSTONE / LATE_GAME / BUILDING / GENERAL / TRAINEE） */
+  reviewDirection?: string
   status?: ExamStatus
   createdAt: string
+  /** 卷子来源：IMMEDIATE = 玩家申请后自动发卷；UNIFIED = 管理员统一发卷 */
+  origin?: string
+  /** FIRST_TIME = 首次考核；RECHECK = 复查 */
+  attemptType?: string
   /** 阅卷人视图才有：考生昵称快照 */
   displayNameSnapshot?: string
   result?: string
@@ -80,6 +86,15 @@ export interface ExamSessionView {
   lastSavedAt?: string | null
   /** 管理员是否已放行这一次重考（花蝉 2026-12-04：没过的人要等人放行）。 */
   retakeAuthorized?: boolean | null
+  /** 剔除考核资格的记录，只有管理员视图返回。 */
+  qualificationRevocation?: {
+    revokedBy?: string
+    revokedByDisplayName?: string
+    revokedAt?: string
+    reason?: string
+    revokedFromStatus?: string
+  } | null
+  updatedAt?: string
 }
 
 /** 阅卷详情：比列表多整张卷子、考生作答和评分标准。 */

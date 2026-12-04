@@ -177,7 +177,8 @@ class AdmissionCoreApiContractTest {
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
         // 2026-12-04：新增 PATCH /exams/admin/sessions/{id}/allow-retake（放行重考）
-        assertThat(apiRouteMappings).isEqualTo(88);
+        // 2026-12-05：新增 PATCH /exams/admin/sessions/{id}/revoke-qualification（剔除考核资格）
+        assertThat(apiRouteMappings).isEqualTo(89);
         assertThat(apiRoutes).contains(
                 "/api/v1/admission-core/health",
                 "/api/v1/admission-core/admin/ops/summary",

@@ -203,6 +203,16 @@ class ExamController {
         return ok(store.allowRetake(actor, sessionId, bodyOrEmpty(body), request));
     }
 
+    /** 剔除考核资格：只重置这一场的成绩，不动成员身份（与 profile 的 REMOVED 严格分开）。 */
+    @PatchMapping("/admin/sessions/{sessionId}/revoke-qualification")
+    Map<String, Object> revokeQualification(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String sessionId,
+                                            @RequestBody(required = false) Map<String, Object> body,
+                                            HttpServletRequest request) {
+        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        return ok(store.revokeQualification(actor, sessionId, bodyOrEmpty(body), request));
+    }
+
     @PatchMapping("/admin/sessions/{sessionId}/result-correction")
     Map<String, Object> resultCorrection(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String sessionId,
@@ -604,6 +614,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.minecraftBinding = user.minecraftBinding();
         session.reviewDirection = handoff.reviewDirection();
         session.serverType = template.serverType != null ? template.serverType : handoff.serverType();
+        session.origin = "IMMEDIATE";
         session.attemptType = attemptType;
         session.difficulty = difficulty;
         session.status = "IN_PROGRESS";
@@ -746,6 +757,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         String result = enumQuery(query, "result", RESULTS);
         String direction = enumQuery(query, "reviewDirection", DIRECTIONS);
         String attemptType = enumQuery(query, "attemptType", Set.of("FIRST_TIME", "RECHECK"));
+        String origin = enumQuery(query, "origin", Set.of("IMMEDIATE", "UNIFIED"));
         Boolean needsManual = boolQuery(query, "needsManualReview");
         String keyword = lower(query.get("keyword"));
         String sort = sort(query, Set.of("createdAt_desc", "submittedAt_desc", "updatedAt_desc", "status_asc", "score_desc"), "updatedAt_desc");
@@ -754,6 +766,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 .filter(session -> result == null || result.equals(session.result))
                 .filter(session -> direction == null || direction.equals(session.reviewDirection))
                 .filter(session -> attemptType == null || attemptType.equals(session.attemptType))
+                .filter(session -> origin == null || origin.equals(session.origin == null ? "IMMEDIATE" : session.origin))
                 .filter(session -> needsManual == null || !needsManual || Set.of("PENDING_MANUAL_REVIEW", "SUPPLEMENT_SUBMITTED").contains(session.status))
                 .filter(session -> keyword == null || matchesSession(session, keyword))
                 .map(session -> sessionView(session, false))
@@ -807,6 +820,45 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         view = sessionView(session, true);
         remember(actor.userId(), "ALLOW_RETAKE:" + sessionId, body, view);
         persistence.persistSessionWrite(request, actor.userId(), actorRole(actor), "exam.allow-retake", "EXAM_RETAKE_ALLOWED", "MEDIUM", before, session.status, string(body.get("reason")), idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
+        return view;
+    }
+
+    /**
+     * 剔除考核资格（花蝉 2026-12-05 定：只重置考核，不改 profile 的 REMOVED）。
+     *
+     * <p>语义是「这一场的成绩不算」：判过的人要重新考一遍，但成员身份、白名单状态、
+     * 入服申请一概不动。profile 的 REMOVED 是「踢出成员、整套重审」，比这个大得多。
+     *
+     * <p>实现：本场从 PASSED 改回 FAILED，同时 retakeAuthorized=true，撤完立刻能重考，
+     * 不必管理员再点一次放行。已经生成白名单交接的不许撤——那时人已经进服，
+     * 要处理走成员流程。
+     */
+    synchronized Map<String, Object> revokeQualification(ExamUser actor, String sessionId, Map<String, Object> body, HttpServletRequest request) {
+        validateReason(body);
+        validateIdempotencyKey(body);
+        IdempotencyRecord replay = replay(actor.userId(), "REVOKE_QUALIFICATION:" + sessionId, body);
+        if (replay != null) return replay.value();
+        ExamSessionRecord session = requireSession(sessionId);
+        if (!"PASSED".equals(session.result)) {
+            throw new ExamException(409, 43926, "qualification not revocable");
+        }
+        if (whitelistHandoffGenerated.contains(sessionId)) {
+            throw new ExamException(409, 43925, "handoff already generated");
+        }
+        failBeforeWrite(request);
+        String before = session.status;
+        session.result = "FAILED";
+        session.finalPassed = false;
+        session.passedAt = null;
+        session.status = session.manualRequired ? "MANUAL_FAILED" : "AUTO_FAILED";
+        session.retakeAuthorized = true;
+        session.updatedAt = nowIso();
+        session.qualificationRevocation = mapOf("revokedBy", actor.userId(), "revokedByDisplayName", actor.displayName(),
+                "revokedAt", nowIso(), "reason", string(body.get("reason")), "revokedFromStatus", before);
+        audit(actor, "EXAM_SESSION", session.sessionId, "EXAM_QUALIFICATION_REVOKED", "HIGH", before, session.status, string(body.get("reason")));
+        Map<String, Object> view = sessionView(session, true);
+        remember(actor.userId(), "REVOKE_QUALIFICATION:" + sessionId, body, view);
+        persistence.persistReviewWrite(request, actor.userId(), actorRole(actor), "exam.revoke-qualification", "EXAM_QUALIFICATION_REVOKED", before, session.status, string(body.get("reason")), idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
         return view;
     }
 
@@ -1422,7 +1474,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> sessionView(ExamSessionRecord session, boolean admin) {
-        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
+        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
         return view;
     }
 
@@ -2028,6 +2080,11 @@ class ExamSessionRecord {
     String displayName;
     Map<String, Object> minecraftBinding;
     String reviewDirection;
+    /**
+     * 这场卷子的来源：IMMEDIATE = 玩家自己申请入服后发卷；UNIFIED = 管理员统一发卷（批量场次）。
+     * 目前只有 IMMEDIATE 一条产生路径，字段先落地，队列按它分组，统一发卷入口做出来直接接上。
+     */
+    String origin = "IMMEDIATE";
     /** 本场考试按哪套服型出的卷；出卷时快照下来，事后考生换服型也不影响已考记录 */
     String serverType;
     String attemptType;
@@ -2064,6 +2121,8 @@ class ExamSessionRecord {
      * 没过的人不能自己再开卷，必须有人把这条记录标成 true。
      */
     Boolean retakeAuthorized;
+    /** 剔除考核资格的记录（2026-12-05）：谁撤的、什么时候、为什么。不碰成员身份。 */
+    Map<String, Object> qualificationRevocation;
     String createdAt;
     String updatedAt;
 }

@@ -19,6 +19,7 @@ const ITEMS = [
   { label: '邀请码', to: ROUTES.ADMIN_INVITATIONS },
   { label: '内容管理', to: ROUTES.ADMIN_CONTENT },
   { label: '入服审核', to: ROUTES.ADMIN_APPROVALS },
+  { label: '考核后台', to: ROUTES.ADMIN_EXAMS },
   { label: '举报处理', to: ROUTES.ADMIN_REPORTS },
   { label: '板块管理', to: ROUTES.ADMIN_BOARDS },
   { label: '指南管理', to: ROUTES.ADMIN_GUIDES },

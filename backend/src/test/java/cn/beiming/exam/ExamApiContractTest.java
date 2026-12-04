@@ -437,6 +437,45 @@ class ExamApiContractTest {
                 Map.of("idempotencyKey", "retake-allow-2", "reason", "again"), 200);
     }
 
+    @Test
+    @DisplayName("EXAM-REVOKE: 剔除考核资格只重置这一场，成员身份与 REMOVED 不动")
+    void revokeQualificationResetsExamOnly() throws Exception {
+        JsonNode created = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("retake-token")),
+                Map.of("applicationId", "app-retake", "idempotencyKey", "revoke-create-1"), 201);
+        String sessionId = created.at("/data/sessionId").asText();
+        // 来源字段：玩家自己申请发的卷一律是即时考核
+        assertThat(created.at("/data/origin").asText()).isEqualTo("IMMEDIATE");
+        performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/submit").header("Authorization", bearer("retake-token")),
+                Map.of("idempotencyKey", "revoke-submit-1", "answers", answers()), 200);
+        JsonNode passed = performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/manual-review")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "revoke-review-1",
+                        "manualScores", List.of(Map.of("questionId", "q-redstone-short", "score", 30, "comment", "ok")),
+                        "result", "PASSED", "publicComment", "通过", "reason", "pass"), 200);
+        assertThat(passed.at("/data/result").asText()).isEqualTo("PASSED");
+
+        // 撤资格跟放人同级：协助者不行
+        performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/revoke-qualification")
+                        .header("Authorization", bearer("helper-token")),
+                Map.of("idempotencyKey", "revoke-helper", "reason", "helper try"), 403, 42001);
+
+        JsonNode revoked = performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/revoke-qualification")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "revoke-1", "reason", "score revoked"), 200);
+        assertThat(revoked.at("/data/result").asText()).isEqualTo("FAILED");
+        // 撤完直接允许重考，不用管理员再点一次放行
+        assertThat(revoked.at("/data/retakeAuthorized").asBoolean()).isTrue();
+        assertThat(revoked.at("/data/qualificationRevocation/revokedBy").asText()).isNotBlank();
+
+        performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("retake-token")),
+                Map.of("applicationId", "app-retake", "idempotencyKey", "revoke-create-2"), 201);
+
+        // 已经不是 PASSED 的场次不能再撤
+        performJson(patch("/api/v1/exams/admin/sessions/" + sessionId + "/revoke-qualification")
+                        .header("Authorization", bearer("admin-token")),
+                Map.of("idempotencyKey", "revoke-2", "reason", "again"), 409, 43926);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))
