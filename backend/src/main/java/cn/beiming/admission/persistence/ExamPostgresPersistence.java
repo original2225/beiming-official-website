@@ -156,9 +156,9 @@ public class ExamPostgresPersistence implements ExamPersistence {
             question.put("tags", readJson(row.get("tags")));
             question.put("status", row.get("status"));
             question.put("serverType", row.get("server_type"));
-            question.put("createdAt", stringOf(row.get("created_at")));
-            question.put("updatedAt", stringOf(row.get("updated_at")));
-            question.put("archivedAt", stringOf(row.get("archived_at")));
+            question.put("createdAt", isoTime(row.get("created_at")));
+            question.put("updatedAt", isoTime(row.get("updated_at")));
+            question.put("archivedAt", isoTime(row.get("archived_at")));
             questions.add(question);
         }
         return questions;
@@ -189,9 +189,9 @@ public class ExamPostgresPersistence implements ExamPersistence {
             template.put("questionRules", readJson(row.get("question_rules")));
             template.put("contentRuleVersion", row.get("content_rule_version"));
             template.put("retakeCooldownHours", row.get("retake_cooldown_hours"));
-            template.put("createdAt", stringOf(row.get("created_at")));
-            template.put("updatedAt", stringOf(row.get("updated_at")));
-            template.put("publishedAt", stringOf(row.get("published_at")));
+            template.put("createdAt", isoTime(row.get("created_at")));
+            template.put("updatedAt", isoTime(row.get("updated_at")));
+            template.put("publishedAt", isoTime(row.get("published_at")));
             templates.add(template);
         }
         return templates;
@@ -209,6 +209,22 @@ public class ExamPostgresPersistence implements ExamPersistence {
 
     private String stringOf(Object value) {
         return value == null ? null : value.toString();
+    }
+
+    /**
+     * 时间列回读一律转 ISO-8601（知识库既有判据：写路径存什么格式，回读就必须还原成同一个格式）。
+     *
+     * <p>JDBC 取 {@code timestamptz} 回来是 {@link java.sql.Timestamp}，{@code toString()} 得到
+     * 「2026-12-04 16:58:48.869496」这种空格分隔、没时区的串；而 {@code OffsetDateTime.parse} 只认 ISO，
+     * 于是「读回整行再写回」的操作（archive 模板、更新题目）会在解析这一步 500。
+     */
+    private String isoTime(Object value) {
+        if (value == null) return null;
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant().toString();
+        if (value instanceof java.time.OffsetDateTime offsetDateTime) return offsetDateTime.toInstant().toString();
+        if (value instanceof java.time.ZonedDateTime zonedDateTime) return zonedDateTime.toInstant().toString();
+        if (value instanceof java.time.LocalDateTime localDateTime) return localDateTime.toInstant(java.time.ZoneOffset.UTC).toString();
+        return value.toString();
     }
 
     @Override
@@ -405,7 +421,17 @@ public class ExamPostgresPersistence implements ExamPersistence {
     }
 
     private OffsetDateTime ts(String value) {
-        return value == null || value.isBlank() || "null".equals(value) ? null : OffsetDateTime.parse(value);
+        if (value == null || value.isBlank() || "null".equals(value)) return null;
+        try {
+            return OffsetDateTime.parse(value);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // 库内老数据（psql / 早期 seed 直接插的行）读回来是 java.sql.Timestamp.toString()：
+            // "2026-12-04 16:58:48.869496" —— 空格分隔、没有时区。直接 OffsetDateTime.parse 必抛，
+            // 表现就是 archive 这类「读回整行再写回」的操作稳定 500（2026-12-05 实测复现）。
+            // 这类值本来就是 UTC 写进去的，按 UTC 补偏移。
+            return java.time.LocalDateTime.parse(value.trim().replace(' ', 'T'))
+                    .atOffset(java.time.ZoneOffset.UTC);
+        }
     }
 
     private int intValue(Object value, int fallback) {

@@ -1506,6 +1506,43 @@ class OnlineMapRequestIdFilter extends OncePerRequestFilter {
     }
 }
 
+/**
+ * 写请求成功后统一落快照（照 material 的做法）。
+ *
+ * <p>online-map 的写端点分散在 provider / world / layer / marker / region 各处，
+ * 不是每条都经过同一个 audit 收口，逐个写方法加 persist() 必然漏 —— 漏掉的那条就是重启后丢的那条。
+ *
+ * <p>判据是「响应 2xx」而不是「非 GET」：被 403/409 拒掉的请求内存态一个字没改，
+ * 落库只会白写一次整包（material 那边踩过这个坑）。
+ */
+@Component
+class OnlineMapSnapshotFlushFilter extends OncePerRequestFilter {
+
+    private final org.springframework.beans.factory.ObjectProvider<OnlineMapStore> storeProvider;
+
+    OnlineMapSnapshotFlushFilter(org.springframework.beans.factory.ObjectProvider<OnlineMapStore> storeProvider) {
+        this.storeProvider = storeProvider;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            String method = request.getMethod();
+            String uri = request.getRequestURI();
+            int status = response.getStatus();
+            boolean write = !"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)
+                    && !"OPTIONS".equalsIgnoreCase(method);
+            if (write && status >= 200 && status < 300 && uri != null && uri.startsWith("/api/v1/online-map")) {
+                OnlineMapStore store = storeProvider.getIfAvailable();
+                if (store != null) store.persistSnapshot();
+            }
+        }
+    }
+}
+
 @RestControllerAdvice(assignableTypes = OnlineMapController.class)
 class OnlineMapExceptionHandler {
     @ExceptionHandler(OnlineMapException.class)
@@ -1601,10 +1638,94 @@ class OnlineMapStore {
         this.properties = properties;
     }
 
+    /**
+     * 快照存取（core 契约，实现在 persistence 层）。**可为 null**：切片测试里没有数据库上下文时不装配。
+     * 本模块的契约测试禁止源码出现数据访问类的名字 —— 所以字段和类型都是 core 里的接口。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.beiming.core.OnlineMapSnapshotStore snapshotStore;
+
     @PostConstruct
     void init() {
+        // 有快照就从库里还原，别再用 seed 覆盖用户配过的地图（这是之前「重启回到演示数据」的根因）。
+        if (hydrate()) return;
         seedProviderBlueMain();
         seedProviderDisabled();
+        persistSnapshot();
+    }
+
+    /** 从快照还原。返回 false 表示没有可用快照（首次启动 / 读坏），调用方退回 seed。 */
+    private boolean hydrate() {
+        if (snapshotStore == null || !snapshotStore.enabled()) return false;
+        Map<String, Object> payload;
+        try {
+            payload = snapshotStore.load();
+        } catch (RuntimeException exception) {
+            System.out.println("[online-map] failed to load snapshot: " + exception.getMessage());
+            return false;
+        }
+        if (payload == null || payload.isEmpty()) return false;
+        // 先清空再还原：半加载状态（旧 seed + 一半新数据）比空态更难排查。
+        providers.clear();
+        worlds.clear();
+        layers.clear();
+        markers.clear();
+        regions.clear();
+        healthSnapshots.clear();
+        try {
+            snapshotStore.list(payload, "providers", OnlineMapProvider.class)
+                    .forEach(provider -> providers.put(provider.providerId, provider));
+            snapshotStore.list(payload, "worlds", OnlineMapWorld.class)
+                    .forEach(world -> worlds.put(world.worldId, world));
+            snapshotStore.list(payload, "layers", OnlineMapLayer.class)
+                    .forEach(layer -> layers.put(layer.layerId, layer));
+            snapshotStore.list(payload, "markers", OnlineMapMarker.class)
+                    .forEach(marker -> markers.put(marker.markerId, marker));
+            snapshotStore.list(payload, "regions", OnlineMapRegion.class)
+                    .forEach(region -> regions.put(region.regionId, region));
+            healthSnapshots.putAll(snapshotStore.mapOfMaps(payload, "healthSnapshots"));
+            if (payload.get("sequence") instanceof Number number) sequence = number.longValue();
+            System.out.println("[online-map] hydrated " + providers.size() + " providers / " + worlds.size()
+                    + " worlds / " + layers.size() + " layers / " + markers.size() + " markers / "
+                    + regions.size() + " regions from online_map_snapshot");
+            return true;
+        } catch (RuntimeException exception) {
+            providers.clear();
+            worlds.clear();
+            layers.clear();
+            markers.clear();
+            regions.clear();
+            healthSnapshots.clear();
+            System.out.println("[online-map] failed to hydrate snapshot: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    /** 整包落库。写库失败只打日志：内存态已经生效，下一次写会补上。 */
+    void persistSnapshot() {
+        if (snapshotStore == null || !snapshotStore.enabled()) return;
+        try {
+            snapshotStore.save(snapshot());
+        } catch (RuntimeException exception) {
+            System.out.println("[online-map] failed to persist snapshot: " + exception.getMessage());
+        }
+    }
+
+    private Map<String, Object> snapshot() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("providers", new ArrayList<>(providers.values()));
+        payload.put("worlds", new ArrayList<>(worlds.values()));
+        payload.put("layers", new ArrayList<>(layers.values()));
+        payload.put("markers", new ArrayList<>(markers.values()));
+        payload.put("regions", new ArrayList<>(regions.values()));
+        payload.put("healthSnapshots", new LinkedHashMap<>(healthSnapshots));
+        payload.put("sequence", sequence);
+        return payload;
+    }
+
+    /** 对外如实报告存储介质，别再写死 IN_MEMORY。 */
+    String storageMode() {
+        return snapshotStore != null && snapshotStore.enabled() ? "POSTGRESQL_PRIMARY" : "IN_MEMORY";
     }
 
     String healthStatus() {
@@ -1816,7 +1937,7 @@ class OnlineMapStore {
                 "service", "online-map",
                 "port", 8134,
                 "legacyPort", 8121,
-                "storageMode", "IN_MEMORY",
+                "storageMode", storageMode(),
                 "authMode", "TEST_STUB",
                 "providerAdapterMode", "TEST_STUB",
                 "serverStatusMode", "TEST_STUB",
@@ -1844,11 +1965,14 @@ class OnlineMapStore {
 
     List<String> buildGaps(boolean testControlsEnabled) {
         List<String> gaps = new ArrayList<>(List.of(
-                "REAL_PERSISTENCE_NOT_CONNECTED",
                 "REAL_PROVIDER_HTTP_NOT_CONNECTED",
                 "REAL_MARKER_SYNC_NOT_CONNECTED",
                 "REAL_TILE_PROXY_FORBIDDEN",
                 "REAL_DEPENDENCY_HTTP_NOT_CONNECTED"));
+        // 快照表接上之后就不再自报「没落库」；没有数据库上下文（切片测试）时如实保留这条缺口。
+        if (!"POSTGRESQL_PRIMARY".equals(storageMode())) {
+            gaps.add(0, "REAL_PERSISTENCE_NOT_CONNECTED");
+        }
         if (!testControlsEnabled) {
             gaps.add("TEST_CONTROLS_DISABLED_OUTSIDE_TEST");
         }
@@ -2117,8 +2241,11 @@ class OnlineMapStore {
 }
 
 class OnlineMapProvider {
-    final String providerId;
-    final String providerType;
+    /** 快照还原用：字段随后由 Jackson 按快照填回，业务代码不要直接调。 */
+    OnlineMapProvider() { }
+
+    String providerId;
+    String providerType;
     String displayName;
     String publicBaseUrl;
     String embedUrl;
@@ -2142,10 +2269,10 @@ class OnlineMapProvider {
     String createdAt;
     String updatedAt;
     int sortOrder = 1;
-    final Set<String> worldIds = ConcurrentHashMap.newKeySet();
-    final Set<String> layerIds = ConcurrentHashMap.newKeySet();
-    final Set<String> markerIds = ConcurrentHashMap.newKeySet();
-    final Set<String> regionIds = ConcurrentHashMap.newKeySet();
+    Set<String> worldIds = ConcurrentHashMap.newKeySet();
+    Set<String> layerIds = ConcurrentHashMap.newKeySet();
+    Set<String> markerIds = ConcurrentHashMap.newKeySet();
+    Set<String> regionIds = ConcurrentHashMap.newKeySet();
 
     OnlineMapProvider(String providerId, String providerType, String displayName, String publicBaseUrl, String embedUrl, String status,
                       String healthStatus, boolean publicVisible, List<String> allowedOrigins, String contentRef, String serverStatusRef,
@@ -2330,8 +2457,11 @@ class OnlineMapProvider {
 }
 
 class OnlineMapWorld {
-    final String worldId;
-    final String providerId;
+    /** 快照还原用：字段随后由 Jackson 按快照填回，业务代码不要直接调。 */
+    OnlineMapWorld() { }
+
+    String worldId;
+    String providerId;
     String worldName;
     String dimension;
     String displayName;
@@ -2348,9 +2478,9 @@ class OnlineMapWorld {
     String updatedBy;
     String createdAt;
     String updatedAt;
-    final List<String> layerIds = new ArrayList<>();
-    final List<String> markerIds = new ArrayList<>();
-    final List<String> regionIds = new ArrayList<>();
+    List<String> layerIds = new ArrayList<>();
+    List<String> markerIds = new ArrayList<>();
+    List<String> regionIds = new ArrayList<>();
 
     OnlineMapWorld(String worldId, String providerId, String worldName, String dimension, String displayName, boolean enabled, boolean publicVisible,
                    String sourceWorldKey, Map<String, Object> center, String renderStatus, String lastRenderedAt, int sortOrder, String status,
@@ -2461,9 +2591,12 @@ class OnlineMapWorld {
 }
 
 class OnlineMapLayer {
-    final String layerId;
-    final String providerId;
-    final String worldId;
+    /** 快照还原用：字段随后由 Jackson 按快照填回，业务代码不要直接调。 */
+    OnlineMapLayer() { }
+
+    String layerId;
+    String providerId;
+    String worldId;
     String displayName;
     String layerType;
     String status;
@@ -2476,8 +2609,8 @@ class OnlineMapLayer {
     String updatedBy;
     String createdAt;
     String updatedAt;
-    final List<String> markerIds = new ArrayList<>();
-    final List<String> regionIds = new ArrayList<>();
+    List<String> markerIds = new ArrayList<>();
+    List<String> regionIds = new ArrayList<>();
 
     OnlineMapLayer(String layerId, String providerId, String worldId, String displayName, String layerType, String status,
                    boolean defaultVisible, boolean toggleable, String visibility, Map<String, Object> styleSummary, int sortOrder,
@@ -2562,10 +2695,13 @@ class OnlineMapLayer {
 }
 
 class OnlineMapMarker {
-    final String markerId;
-    final String providerId;
-    final String worldId;
-    final String layerId;
+    /** 快照还原用：字段随后由 Jackson 按快照填回，业务代码不要直接调。 */
+    OnlineMapMarker() { }
+
+    String markerId;
+    String providerId;
+    String worldId;
+    String layerId;
     String markerType;
     String title;
     String summary;
@@ -2688,10 +2824,13 @@ class OnlineMapMarker {
 }
 
 class OnlineMapRegion {
-    final String regionId;
-    final String providerId;
-    final String worldId;
-    final String layerId;
+    /** 快照还原用：字段随后由 Jackson 按快照填回，业务代码不要直接调。 */
+    OnlineMapRegion() { }
+
+    String regionId;
+    String providerId;
+    String worldId;
+    String layerId;
     String title;
     String summary;
     List<Map<String, Object>> points;

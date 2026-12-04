@@ -241,6 +241,8 @@ export interface AdminContentView {
 export interface AdminUserView {
   /** 后端 userSummary 返的是 id；前端原先按 userId 读，取到的永远是 undefined */
   id: string
+  /** 对外账号 ID（干支编号，如 丙午-0007）。给管理员看的是这个，不是内部 uuid。 */
+  publicId?: string
   username: string
   displayName?: string
   /** 后端返的是 roles 数组（一个账号可能挂多个角色），不是单个 role */

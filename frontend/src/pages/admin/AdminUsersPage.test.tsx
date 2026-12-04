@@ -22,9 +22,9 @@ import { AdminUsersPage } from './AdminUsersPage'
 import { useAuthStore } from '../../store/authStore'
 
 const users = [
-  { id: 'u-1', username: 'huachan', roles: ['OWNER'], status: 'ACTIVE', createdAt: '2025-01-01' },
-  { id: 'u-2', username: 'chengzi', roles: ['USER'], status: 'ACTIVE', createdAt: '2026-03-01' },
-  { id: 'u-3', username: 'oldman', roles: ['USER'], status: 'DISABLED', createdAt: '2026-04-01' },
+  { id: 'u-1', publicId: '丙午-0001', username: 'huachan', roles: ['OWNER'], status: 'ACTIVE', createdAt: '2025-01-01' },
+  { id: 'u-2', publicId: '丙午-0007', username: 'chengzi', roles: ['USER'], status: 'ACTIVE', createdAt: '2026-03-01' },
+  { id: 'u-3', publicId: '丙午-0011', username: 'oldman', roles: ['USER'], status: 'DISABLED', createdAt: '2026-04-01' },
 ]
 
 function renderPage() {
@@ -56,6 +56,9 @@ describe('用户管理', () => {
     expect(await screen.findByText('chengzi')).toBeTruthy()
     expect(screen.getByText('服主')).toBeTruthy()
     expect(screen.getByText('已禁用')).toBeTruthy()
+    // 账号 ID 列给人看的是对外干支号（丙午-0007），不是内部 usr_ uuid。
+    expect(screen.getByText('丙午-0007')).toBeTruthy()
+    expect(screen.queryByText('u-2')).toBeNull()
     expect(h.getAdminUsers).toHaveBeenCalledWith({ page: 1, pageSize: 20 })
   })
 

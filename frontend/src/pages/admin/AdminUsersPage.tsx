@@ -141,6 +141,15 @@ export function AdminUsersPage() {
           columns={[
             { key: 'username', header: '用户名', render: (u: AdminUserView) => <span className="font-display text-sm">{u.username}</span> },
             {
+              // 花蝉 2026-12-05：这一列给人看的是对外账号 ID（丙午-0007 这种干支号），
+              // 不是内部 usr_ uuid —— 内部主键不该出现在管理界面上。
+              key: 'publicId',
+              header: '账号 ID',
+              render: (u: AdminUserView) => (
+                <span className="font-mono text-xs text-text-secondary">{u.publicId || '—'}</span>
+              ),
+            },
+            {
               key: 'role',
               header: '角色',
               render: (u: AdminUserView) => {

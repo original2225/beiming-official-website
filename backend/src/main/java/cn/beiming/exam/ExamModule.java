@@ -2244,6 +2244,9 @@ class ExamException extends RuntimeException {
 
 @RestControllerAdvice(basePackages = "cn.beiming.exam")
 class ExamExceptionHandler {
+    /** 未捕获异常一律打堆栈：51900 以前是「哑巴 500」，日志里什么都看不到（2026-12-05 补）。 */
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ExamExceptionHandler.class);
+
     @ExceptionHandler(ExamException.class)
     ResponseEntity<Map<String, Object>> handle(ExamException ex) {
         return ResponseEntity.status(ex.httpStatus).body(error(ex.code, ex.getMessage()));
@@ -2256,6 +2259,7 @@ class ExamExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex) {
+        LOG.error("exam internal error", ex);
         return ResponseEntity.status(500).body(error(51900, "exam internal error"));
     }
 

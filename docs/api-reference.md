@@ -860,7 +860,7 @@ PostgreSQL 是 `attendance` 正式持久化验收依据。成功写接口必须�
 
 错误码保持现有语义：字段校验失败 `400/40001`，分页非法 `400/40002`，排序非法 `400/40003`，未登录 `401/41000`，token 格式错误 `401/41003`，角色不足 `403/42001`，能力点不足 `403/42002`，高风险二次确认缺失 `403/42003`，provider 不存在 `404/49700`，世界不存在 `404/49701`，图层不存在 `404/49702`，marker 不存在 `404/49703`，区域不存在 `404/49704`，状态冲突 `409/49710`，provider 域名冲突 `409/49711`，幂等冲突 `409/49712`，目标地址不在允许范围 `400/49713`，坐标或高度或包围盒非法 `400/49714`，嵌入来源不在白名单 `400/49715`，健康刷新冷却中 `409/49716`，provider 仍有公开子对象 `409/49717`，auth 依赖不可用或超时或结构不兼容分别返回 `502/46820`、`504/46821` 和 `502/46822`，server-status 依赖不可用 `502/46800`，ops-control 依赖不可用 `502/46810`，模块内部错误 `500/55600`，审计写入失败 `500/55601`，健康快照写入失败 `500/55603`。
 
-`online-map` 当前只完成接口、契约测试和生产边界测试，尚未进入正式 PostgreSQL 持久化阶段：迁移目录没有 `online-map` 迁移，运维摘要自报 `productionGaps` 包含 `REAL_PERSISTENCE_NOT_CONNECTED`、`REAL_PROVIDER_HTTP_NOT_CONNECTED`、`REAL_MARKER_SYNC_NOT_CONNECTED` 和 `REAL_DEPENDENCY_HTTP_NOT_CONNECTED`。正式验收必须在补齐 Flyway 迁移、真实 provider HTTP 适配和真实 HTTP 加 SQL 校验后重新完成。
+`online-map` 的元数据（provider、世界、图层、marker、区域、健康快照）已经落 PostgreSQL：迁移 `V35__create_onlinemap_snapshot.sql` 建 `online_map_snapshot` 单行 jsonb 快照（主键固定 `default`），写请求响应 2xx 后由 `OnlineMapSnapshotFlushFilter` 整包覆盖写，启动时 `@PostConstruct` 先回读快照 —— 有快照就不再写入 seed 的两条演示数据。`GET /admin/ops/summary` 的 `storageMode` 在数据库可用时为 `POSTGRESQL_PRIMARY`，无 JDBC 的切片测试仍是 `IN_MEMORY`。`productionGaps` 里的 `REAL_PERSISTENCE_NOT_CONNECTED` 只在这类无数据库上下文时出现；`REAL_PROVIDER_HTTP_NOT_CONNECTED`、`REAL_MARKER_SYNC_NOT_CONNECTED`、`REAL_TILE_PROXY_FORBIDDEN` 和 `REAL_DEPENDENCY_HTTP_NOT_CONNECTED` 仍是真实缺口（还没有接真实地图服务商的 HTTP 适配与 marker 同步）。正式验收仍需在真实 provider HTTP 适配、真实 tile 代理和真实 HTTP 加 SQL 校验补齐后重新完成。
 
 ## 受控生产入口字段
 
