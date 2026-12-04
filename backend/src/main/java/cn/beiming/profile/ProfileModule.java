@@ -1790,6 +1790,12 @@ class ProfileStore {
         String minecraftId = target.minecraftBinding == null ? null : target.minecraftBinding.minecraftId;
         String minecraftUuid = target.minecraftBinding == null ? null : target.minecraftBinding.minecraftUuid;
         ensureMinecraftUnique(null, minecraftId, minecraftUuid);
+        // MC 名是「Usr <user_id>」这类自动串时不抄进档案：名录上会显示成一串看着像
+        // 另一个人（2026-12-05 花蝉发现 huachan 那条就是这样）。宁可空着，等本人去绑。
+        if (looksLikePlaceholder(minecraftId)) {
+            minecraftId = null;
+            minecraftUuid = null;
+        }
         MemberProfile profile = new MemberProfile("mem_" + UUID.randomUUID(), userId, target.displayName, target.status, target.roles, optionalString(body, "avatarUrl"), minecraftId, minecraftUuid, optionalString(body, "skinUrl"), groupId, "ACTIVE", optionalStringOrDefault(body, "visibility", "PUBLIC"), optionalInstant(body, "joinedAt", now()), optionalString(body, "bio"), null, now(), now(), null);
         validateUrlNullable(profile.avatarUrl, "avatarUrl");
         validateUrlNullable(profile.skinUrl, "skinUrl");
@@ -1804,6 +1810,11 @@ class ProfileStore {
         }
         persistence.persistMemberWrite(request, actor, profile, "PROFILE_MEMBER_ACTIVATED", reason, Set.of("userId", "groupId", "joinedAt", "visibility"), null, afterState, idempotencyKey, signature, payload, 201);
         return payload;
+    }
+
+    /** 「Usr <uuid>」这类系统自动拼的占位串，不该当成人名写进档案快照。 */
+    private static boolean looksLikePlaceholder(String value) {
+        return value != null && value.matches("(?i)^usr[\\s_-]*[0-9a-f]{8}[-0-9a-f]*$");
     }
 
     synchronized Map<String, Object> updateMember(AuthUser actor, HttpServletRequest request, String memberId, Map<String, Object> body) {
@@ -2066,6 +2077,7 @@ class ProfileStore {
     private boolean contains(String value, String keyword) {
         return value != null && value.toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT));
     }
+
 
     private Map<String, Object> publicSummary(MemberProfile profile) {
         return ProfileController.mapOf(
