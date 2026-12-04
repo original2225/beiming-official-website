@@ -1,5 +1,5 @@
 {
-  "_说明": "北冥准入考核题库（2026-11-27 初稿，2026-11-28 扩充）。初稿取材 docs/rules/生电服服规.txt 与 docs/rules/愚者服服规.txt；扩充另取材花蝉提供的四份 WPS 审核问卷（红石向/生电后勤/建筑向/见习玩家），红石知识题均已按 Minecraft Wiki 核对事实。未自行添加资料里没有的条款。",
+  "_说明": "北冥准入考核题库（2026-11-27 初稿，2026-11-28 扩充）。初稿取材 docs/rules/生电服服规.txt 与 docs/rules/愚者服服规.txt；扩充另取材花蝉提供的四份 WPS 审核问卷（红石向/生电后勤/建筑向/见习玩家），红石知识题均已按 Minecraft Wiki 核对事实。未自行添加资料里没有的条款。2026-12-04：按花蝉要求把四份 WPS 问卷的题目全部复刻进题库——后勤向 13 题、建筑向 7 题、见习 5 题、红石向补 5 题；有选项的做成客观题，开放题做成简答并附参考要点。",
   "_口径": {
     "serverType": "SURVIVAL=原版生电服，MODPACK=整合包服，null=两服通用（基本成员公约类）",
     "reviewDirection": "沿用现有四方向；生电题按内容归到 REDSTONE/LATE_GAME/BUILDING/GENERAL",
@@ -1113,6 +1113,592 @@
         "生电服规",
         "处罚"
       ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "MULTIPLE_CHOICE",
+      "stem": "假如你在服务器里想实装一台新机器，下列做法哪些是正确的？（多选）",
+      "score": 10,
+      "tags": [
+        "后勤向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "上 B 站找投影就行"
+        },
+        {
+          "optionId": "B",
+          "text": "先在镜像服验证可行性"
+        },
+        {
+          "optionId": "C",
+          "text": "在服务器内群多次 @全体成员，确保所有人都知道"
+        },
+        {
+          "optionId": "D",
+          "text": "询问有空的红石玩家，确认这台机器可以实装"
+        },
+        {
+          "optionId": "E",
+          "text": "用 chunkbase 查找合适的建造地点，把坐标提交到内群立项"
+        }
+      ],
+      "correctOptionIds": [
+        "B",
+        "D",
+        "E"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "列出你能熟练使用的生电辅助 mod（例如 tweakeroo、litematica、itemscroller 等），并说明各自用来做什么。",
+      "score": 10,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "能如实列出用过的辅助 mod 与用途即可：tweakeroo（视角与快捷键）、litematica（投影）、itemscroller（批量整理与合成）、syncmatica（投影共享）、minihud（信息显示）等。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "生电里说的「喷射合成」依赖的是哪个 mod 的功能？",
+      "score": 10,
+      "tags": [
+        "后勤向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "原版自动合成器"
+        },
+        {
+          "optionId": "B",
+          "text": "itemscroller"
+        },
+        {
+          "optionId": "C",
+          "text": "tweakermore"
+        },
+        {
+          "optionId": "D",
+          "text": "tweakeroo"
+        }
+      ],
+      "correctOptionIds": [
+        "C"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "简单说明什么是 QC，什么是 BUD 态。",
+      "score": 15,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "QC（准连接）指活塞会被上方或斜上方的充能方块激活；BUD 态指机械已满足条件但因没收到方块更新而暂不动作的状态，一次更新后会立刻触发。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "如果有种合成方式能一小时合成 430 万活塞，它最可能用了什么？",
+      "score": 10,
+      "tags": [
+        "后勤向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "原版自动合成器"
+        },
+        {
+          "optionId": "B",
+          "text": "itemscroller 默认功能"
+        },
+        {
+          "optionId": "C",
+          "text": "二改过的 itemscroller"
+        },
+        {
+          "optionId": "D",
+          "text": "水流与岩浆复制"
+        }
+      ],
+      "correctOptionIds": [
+        "C"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "在装了 Carpet 的生电服里，召唤一个假人的正确指令是？",
+      "score": 10,
+      "tags": [
+        "后勤向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "/player <名字> spawn"
+        },
+        {
+          "optionId": "B",
+          "text": "/player <名字> rejoin"
+        },
+        {
+          "optionId": "C",
+          "text": "/summon player"
+        },
+        {
+          "optionId": "D",
+          "text": "/bot spawn"
+        }
+      ],
+      "correctOptionIds": [
+        "A"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "在镜像服里，不需要向管理报备就能使用的指令是？",
+      "score": 10,
+      "tags": [
+        "后勤向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "/player <名字> shadow"
+        },
+        {
+          "optionId": "B",
+          "text": "/kill @e"
+        },
+        {
+          "optionId": "C",
+          "text": "/carpet fakepeace false"
+        },
+        {
+          "optionId": "D",
+          "text": "/carpet creativenoclips false"
+        }
+      ],
+      "correctOptionIds": [
+        "A"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "实装大型机器时，哪些机器可以临时关掉或调低来减少卡顿？",
+      "score": 10,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "常见可关闭或限流的有：伪和平、全物品的加载、刷铁机、刷冰机；睡觉机若在主世界也可临时关闭。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你以前玩过哪些服务器？（生电优先，建筑其次，养老服也可以）",
+      "score": 5,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "如实填写即可，用于判断经验与适配度。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "简单描述潜影贝农场的原理。",
+      "score": 10,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "利用潜影贝被潜影弹击中后的传送与复制机制，配合末地祭坛/末影螨吸引与定时击杀拿到潜影壳。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "敲击音符盒后，红石灯大约多少 game tick 后亮起、多少 tick 后熄灭？",
+      "score": 5,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "音符盒被激活后输出 1 红石刻（2 game tick）的脉冲；具体亮灭时长以实机测试为准。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "常用的无沟世吞维护时有哪些注意事项？",
+      "score": 10,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "注意区块加载边界、TNT 复制时序、掉落物清理与卡顿，维护前先备份并在镜像验证。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "简述 Kades 三向破基岩机的使用方法。",
+      "score": 10,
+      "tags": [
+        "后勤向",
+        "简答"
+      ],
+      "referenceAnswer": "按作者说明摆放对位，确认三个方向的推力，使用时注意基岩状态与活塞时序，避免损坏周围结构。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你对中式或西式建筑有兴趣或了解吗？说说你熟悉的内容，或者想在 MC 里实装的想法。",
+      "score": 10,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；能说出具体风格要素（斗拱、飞檐、柱式、拱券等）加分。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "遇到看不懂的机器结构时，你应该？",
+      "score": 10,
+      "tags": [
+        "建筑向"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "拉一下拉杆或者音符盒，看看能不能动"
+        },
+        {
+          "optionId": "B",
+          "text": "破坏外壳进入内部拿材料"
+        },
+        {
+          "optionId": "C",
+          "text": "拯救或者杀死里面的生物"
+        },
+        {
+          "optionId": "D",
+          "text": "什么也不做，并在群内询问"
+        }
+      ],
+      "correctOptionIds": [
+        "D"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你有自己设计过的建筑吗？简单描述一下（图片可以发到群里）。",
+      "score": 10,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题，按实际填写。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你对建筑辅助工具（如 WorldEdit）的使用或了解情况如何？请尽量详细说说。",
+      "score": 10,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；能说出选区、复制粘贴、//set、//walls、//sphere 等常用操作加分。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "给一台大型机器做外壳（包壳）时，你觉得建筑和机器实装该怎么融合？",
+      "score": 15,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；常见做法：先定机器占地与维护通道，再按比例设计外壳，预留进出与照明，避免遮挡红石与影响加载。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你会设计活动用的小游戏建筑吗（比如冰船赛道）？说说思路。",
+      "score": 10,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；能说出赛道宽度、转弯半径、起终点与观赛区的设计考虑加分。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你更想一个人设计建筑、让生电玩家帮你实装，还是想和群友一起设计？为什么？",
+      "score": 5,
+      "tags": [
+        "建筑向",
+        "简答"
+      ],
+      "referenceAnswer": "开放题，按实际填写。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "如果发现面前有一台野生的机器，你应该？",
+      "score": 10,
+      "tags": [
+        "见习"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "破坏方块试图查看内部结构"
+        },
+        {
+          "optionId": "B",
+          "text": "快速拉动拉杆或者音符盒"
+        },
+        {
+          "optionId": "C",
+          "text": "拯救或者杀死里面的生物"
+        },
+        {
+          "optionId": "D",
+          "text": "什么也不做，并在群内询问"
+        }
+      ],
+      "correctOptionIds": [
+        "D"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你为什么要申请见习方向？",
+      "score": 10,
+      "tags": [
+        "见习",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；能说明想先熟悉环境、遵守规矩跟着学习即可。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你觉得以见习身份进服后应该怎么做？",
+      "score": 10,
+      "tags": [
+        "见习",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；要点：多看多问、不擅自动机器、不干扰他人项目、保持群里互动。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "作为实习生，你觉得应该怎样和服内其他玩家相处？",
+      "score": 10,
+      "tags": [
+        "见习",
+        "简答"
+      ],
+      "referenceAnswer": "开放题；要点：尊重他人成果、遇事先问、主动帮小忙。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "你对开挂（矿透、飞行等）是什么态度？为什么？",
+      "score": 10,
+      "tags": [
+        "见习",
+        "简答"
+      ],
+      "referenceAnswer": "明确反对；生电服的公平与机器价值建立在无外挂的前提上。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "REDSTONE",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "在我的世界里，脚手架的特性不包括下列哪一项？",
+      "score": 10,
+      "tags": [
+        "红石知识"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "无实体挤压"
+        },
+        {
+          "optionId": "B",
+          "text": "存在状态变化"
+        },
+        {
+          "optionId": "C",
+          "text": "可被红石充能"
+        },
+        {
+          "optionId": "D",
+          "text": "物品单通道"
+        }
+      ],
+      "correctOptionIds": [
+        "C"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "REDSTONE",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "以下红石元件在工作中不存在上升沿延迟的是？",
+      "score": 10,
+      "tags": [
+        "红石知识"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "侦测器"
+        },
+        {
+          "optionId": "B",
+          "text": "测重压力板"
+        },
+        {
+          "optionId": "C",
+          "text": "红石火把"
+        },
+        {
+          "optionId": "D",
+          "text": "红石比较器"
+        }
+      ],
+      "correctOptionIds": [
+        "B"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "REDSTONE",
+      "difficulty": "NORMAL",
+      "type": "SINGLE_CHOICE",
+      "stem": "以下关于红石的说法，错误的是？",
+      "score": 10,
+      "tags": [
+        "红石知识"
+      ],
+      "options": [
+        {
+          "optionId": "A",
+          "text": "烟花加速中的玩家撞击标靶会使其激活"
+        },
+        {
+          "optionId": "B",
+          "text": "石质按钮被按下后会保持 10 game tick"
+        },
+        {
+          "optionId": "C",
+          "text": "漏斗矿车经过被充能的激活铁轨时会被锁车"
+        },
+        {
+          "optionId": "D",
+          "text": "游戏里可以输出大于 15 级的红石信号"
+        }
+      ],
+      "correctOptionIds": [
+        "D"
+      ]
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "REDSTONE",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "设计一个 9 game tick 的循环时钟，并说明你的做法。",
+      "score": 10,
+      "tags": [
+        "红石知识",
+        "简答"
+      ],
+      "referenceAnswer": "常见做法：用中继器链凑 9gt（如 4+4+1），或用比较器自反馈配红石粉；思路正确即可。"
+    },
+    {
+      "serverType": "SURVIVAL",
+      "reviewDirection": "REDSTONE",
+      "difficulty": "NORMAL",
+      "type": "SHORT_TEXT",
+      "stem": "在探测铁轨上丢一个物品，会出现什么现象？",
+      "score": 5,
+      "tags": [
+        "红石知识",
+        "简答"
+      ],
+      "referenceAnswer": "探测铁轨被激活并输出 15 级红石信号，直到物品被拾取或消失。"
     }
   ],
   "templates": [
@@ -1122,13 +1708,13 @@
       "reviewDirection": "GENERAL",
       "difficulty": "NORMAL",
       "timeLimitMinutes": 30,
-      "passScore": 60,
-      "objectivePassScore": 50,
+      "passScore": 18,
+      "objectivePassScore": 12,
       "questionRules": [
         {
           "type": "TRUE_FALSE",
-          "count": 3,
-          "scoreEach": 5,
+          "count": 2,
+          "scoreEach": 10,
           "tags": [
             "成员公约"
           ]
@@ -1136,13 +1722,14 @@
         {
           "type": "SINGLE_CHOICE",
           "count": 1,
-          "scoreEach": 5,
+          "scoreEach": 10,
           "tags": [
             "成员守则"
           ]
         }
       ],
-      "_待办": "生电专属题（更新抑制/立项/假人/打印机等）需另配模板：reviewDirection 按 REDSTONE、LATE_GAME 各出一套，questionRules 里用 tags 限定到 ['生电服规']"
+      "_待办": "生电专属题（更新抑制/立项/假人/打印机等）需另配模板：reviewDirection 按 REDSTONE、LATE_GAME 各出一套，questionRules 里用 tags 限定到 ['生电服规']",
+      "retakeCooldownHours": 0
     },
     {
       "name": "整合包服准入考核·通用",
@@ -1150,13 +1737,13 @@
       "reviewDirection": "GENERAL",
       "difficulty": "NORMAL",
       "timeLimitMinutes": 20,
-      "passScore": 50,
-      "objectivePassScore": 40,
+      "passScore": 15,
+      "objectivePassScore": 10,
       "questionRules": [
         {
           "type": "TRUE_FALSE",
           "count": 2,
-          "scoreEach": 5,
+          "scoreEach": 10,
           "tags": [
             "成员公约"
           ]
@@ -1164,12 +1751,13 @@
         {
           "type": "SINGLE_CHOICE",
           "count": 1,
-          "scoreEach": 5,
+          "scoreEach": 10,
           "tags": [
             "成员守则"
           ]
         }
-      ]
+      ],
+      "retakeCooldownHours": 0
     },
     {
       "name": "生电服准入考核·红石向",
@@ -1177,8 +1765,8 @@
       "reviewDirection": "REDSTONE",
       "difficulty": "NORMAL",
       "timeLimitMinutes": 20,
-      "passScore": 60,
-      "objectivePassScore": 60,
+      "passScore": 35,
+      "objectivePassScore": 30,
       "questionRules": [
         {
           "type": "TRUE_FALSE",
@@ -1196,7 +1784,100 @@
             "红石知识"
           ]
         }
-      ]
+      ],
+      "retakeCooldownHours": 24
+    },
+    {
+      "name": "生电服准入考核·后勤向",
+      "serverType": "SURVIVAL",
+      "reviewDirection": "LATE_GAME",
+      "difficulty": "NORMAL",
+      "timeLimitMinutes": 25,
+      "passScore": 45,
+      "objectivePassScore": 30,
+      "questionRules": [
+        {
+          "type": "SINGLE_CHOICE",
+          "count": 3,
+          "scoreEach": 10,
+          "tags": [
+            "后勤向"
+          ]
+        },
+        {
+          "type": "MULTIPLE_CHOICE",
+          "count": 1,
+          "scoreEach": 10,
+          "tags": [
+            "后勤向"
+          ]
+        },
+        {
+          "type": "SHORT_TEXT",
+          "count": 3,
+          "scoreEach": 10,
+          "tags": [
+            "后勤向"
+          ]
+        }
+      ],
+      "retakeCooldownHours": 24
+    },
+    {
+      "name": "生电服准入考核·建筑向",
+      "serverType": "SURVIVAL",
+      "reviewDirection": "BUILDING",
+      "difficulty": "NORMAL",
+      "timeLimitMinutes": 25,
+      "passScore": 25,
+      "objectivePassScore": 10,
+      "questionRules": [
+        {
+          "type": "SINGLE_CHOICE",
+          "count": 1,
+          "scoreEach": 10,
+          "tags": [
+            "建筑向"
+          ]
+        },
+        {
+          "type": "SHORT_TEXT",
+          "count": 3,
+          "scoreEach": 10,
+          "tags": [
+            "建筑向"
+          ]
+        }
+      ],
+      "retakeCooldownHours": 24
+    },
+    {
+      "name": "生电服准入考核·见习",
+      "serverType": "SURVIVAL",
+      "reviewDirection": "GENERAL",
+      "difficulty": "NORMAL",
+      "timeLimitMinutes": 20,
+      "passScore": 25,
+      "objectivePassScore": 10,
+      "questionRules": [
+        {
+          "type": "SINGLE_CHOICE",
+          "count": 1,
+          "scoreEach": 10,
+          "tags": [
+            "见习"
+          ]
+        },
+        {
+          "type": "SHORT_TEXT",
+          "count": 3,
+          "scoreEach": 10,
+          "tags": [
+            "见习"
+          ]
+        }
+      ],
+      "retakeCooldownHours": 48
     }
   ]
 }

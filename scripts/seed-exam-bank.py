@@ -22,7 +22,7 @@ import sys
 import urllib.error
 import urllib.request
 
-API_PREFIX = "/api/v1/exam"
+API_PREFIX = "/api/v1/exams"
 
 
 def call(base, path, token, body=None, method="POST"):
