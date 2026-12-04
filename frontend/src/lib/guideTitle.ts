@@ -10,7 +10,8 @@
  */
 
 export type GuideMark =
-  | 'waves'
+  | 'waves' | 'gamepad' | 'rocket' | 'sparkles' | 'info' | 'server' | 'package' | 'book' | 'file'
+  | 'download' | 'ban' | 'coffee' | 'users' | 'pin' | 'zap' | 'archive'
   | 'gamepad'
   | 'rocket'
   | 'sparkles'

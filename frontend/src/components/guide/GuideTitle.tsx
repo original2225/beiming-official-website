@@ -8,7 +8,9 @@
  * 认不出的 emoji 原样保留 —— 宁可留着，也不要把作者写进去的信息悄悄删掉。
  */
 import type { CSSProperties } from 'react'
-import { BookOpen, FileText, Gamepad2, Info, Package, Rocket, Server, Sparkles, Waves } from 'lucide-react'
+import {
+  Archive, Ban, BookOpen, Coffee, Download, FileText, Gamepad2, Info, MapPin, Package, Rocket, Server, Sparkles, Users, Waves, Zap,
+} from 'lucide-react'
 import { splitGuideTitle, type GuideMark } from '../../lib/guideTitle'
 
 const MARK_ICON = {
@@ -21,6 +23,13 @@ const MARK_ICON = {
   package: Package,
   book: BookOpen,
   file: FileText,
+  download: Download,
+  ban: Ban,
+  coffee: Coffee,
+  users: Users,
+  pin: MapPin,
+  zap: Zap,
+  archive: Archive,
 } as const
 
 interface Props {

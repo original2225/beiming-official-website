@@ -20,6 +20,7 @@ import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
 import { GuideTitle } from '../../components/guide/GuideTitle'
 import { type GuideMark } from '../../lib/guideTitle'
 import { leadSentence } from '../../lib/leadText'
+import { stripGuideMarks } from '../../lib/guideTitle'
 import { useRequest } from '../../hooks/useRequest'
 import { getGuides } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
@@ -72,11 +73,26 @@ function splitCategory(name: string): { no: string; label: string } {
 }
 
 /** 每章一个图标：条目标题自带的 emoji 优先，没有的按所属章补，保证一列下来图标齐整。 */
-const CHAPTER_MARK: Record<string, GuideMark> = {
-  '1': 'info',
-  '2': 'server',
-  '3': 'package',
-  '4': 'book',
+
+/**
+ * 按文章内容给图标（2026-12-04 花蝉定：A 为主、C 为辅）。
+ * 章节图标是一整章一个样，七条并排就是七个同样的图；这里改成按标题里的
+ * 动作词挑，下载、规则、备份、找人各认各的。
+ */
+function markForTitle(title: string): GuideMark {
+  const t = stripGuideMarks(title)
+  if (/备份|回滚|存档/.test(t)) return 'archive'
+  if (/下载/.test(t) && /加速|多线程|速度/.test(t)) return 'zap'
+  if (/下载|客户端/.test(t)) return 'download'
+  if (/规则|准则|服规|守则|禁止/.test(t)) return 'ban'
+  if (/Java|JVM|版本|兼容/.test(t)) return 'coffee'
+  if (/地址|连接|群组|入群/.test(t)) return 'pin'
+  if (/人员|成员|管理|谁/.test(t)) return 'users'
+  if (/整合包|模组/.test(t)) return 'package'
+  if (/服务器|群组服/.test(t)) return 'server'
+  if (/申请|审核|白名单/.test(t)) return 'info'
+  if (/教程|指南|说明/.test(t)) return 'book'
+  return 'file'
 }
 
 interface Group {
@@ -336,6 +352,8 @@ export function GuideListPage() {
                       // 眼睛才有地方落，不至于顺着一列同构的标题往下滑。
                       const rank = articleRank(g.slug)
                       const num = rank[0] === 999 ? '' : rank.join('.')
+                      // C 只作用在每章第一条：整章都做成大卡反而没了主线
+                      const isLead = index === 0
                       return (
                       <TransitionLink
                         key={g.guideId}
@@ -358,9 +376,9 @@ export function GuideListPage() {
                             {/* 共享元素：这个标题会原地放大成详情页标题。名字带 guideId，一次只匹配被点的那条。 */}
                             <GuideTitle
                               raw={g.title}
-                              fallbackMark={CHAPTER_MARK[no] ?? 'file'}
+                              fallbackMark={markForTitle(g.title)}
                               style={{ viewTransitionName: `guide-title-${g.guideId}` }}
-                              className="text-[15px] leading-snug text-text-primary transition-colors group-hover:text-indigo"
+                              className={`${isLead ? 'text-[19px] font-semibold leading-snug' : 'text-[15px] leading-snug'} text-text-primary transition-colors group-hover:text-indigo`}
                             />
                           </div>
                           <div className="flex shrink-0 items-baseline gap-2">
@@ -377,7 +395,7 @@ export function GuideListPage() {
                           </div>
                         </div>
                         {g.summary && (
-                          <p className={`mt-1.5 text-xs leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
+                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
                             {leadSentence(g.summary)}
                           </p>
                         )}
