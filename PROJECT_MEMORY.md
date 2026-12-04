@@ -1565,3 +1565,29 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **基线**：后端 `mvn test` **766 用例 0 失败**；`Material*Test` 9/9；前端 238 用例绿、`npm run build` 通过；18080 `/materials` 共 4 份公开素材、三个分类正常。
 
 **还剩**：`online-map` 仍未持久化（不在本批模块范围），照同一模式补一张快照表即可；P6 的「公开成员组列表」「资源 downloads」要后端加接口，按 plan 必须先问花蝉。
+
+## 2026-12-05 02:2x–03:5x：考核系统收口四块（判卷/状态链/通知/清遗留）
+
+| 提交 | 内容 |
+|---|---|
+| `b2cebd8` | 管理员考核后台 `/admin/exams`（队列按 `origin` 分即时/统一，右侧判分 + 放行重考 + 剔除资格，HELPER 只读） |
+| `05be954` | 个人考核卡补六态进度链，没过且未放行时禁用「开始考试」并写明原因 |
+| `40d57c4` | 交卷与入服申请推给 HELPER 及以上，通知带 `actionUrl` 直达那一份 |
+| `9313974` | 归档模板 500 修好、online-map 元数据落库、后台账号 ID 改显对外号 |
+
+**1. 剔除资格只作废这一场成绩**：新端点 `PATCH /exams/admin/sessions/{id}/revoke-qualification`（ADMIN/OWNER，幂等域 `exam.revoke-qualification`，审计 `EXAM_QUALIFICATION_REVOKED`/HIGH）。语义是「本场 PASSED→FAILED + `retakeAuthorized=true`」，**不碰 profile 的 `REMOVED`**（那是剔除成员、整套重审）。已生成白名单交接的场次拒撤（`409/43925`），非 PASSED 拒撤（`409/43926`）。新字段 `origin=IMMEDIATE|UNIFIED` 与 `qualificationRevocation`（只在 `admin=true` 下发，理由不能漏给考生）。
+
+**2. 路由计数别跟着加**：`AdmissionCoreApiContractTest` 88→89（exam 在该 context 里）；`BusinessCoreApiContractTest` 那个 context 扫的包不含 exam，实测仍是 190，加了就红。
+
+**3. 通知走 core 契约，不直接依赖 notification/auth**：exam 与 whitelist 的契约测试禁止源码出现 `cn.beiming.notification.` / `cn.beiming.auth.`，所以新增 `core/NotificationPublisher` + `core/StaffDirectory` 两个接口，实现放在 `notification/`、`auth/`，两个 Store 用 setter 接线（拿不到实现时字段为 null，业务照旧），通知全程 try/catch —— 发不出去不能阻断交卷/申请。
+
+**4. archive 500 的真因（本轮查清并修好）**：`exam_paper_templates` 的时间列被 psql/早期 seed 直接插过，JDBC 回读拿到 `java.sql.Timestamp`，`toString()` 是 `2026-12-04 16:58:48.869496`（空格、无时区），而 `upsertTemplate` 用 `OffsetDateTime.parse` 解析 → 必抛 → 所有「读回整行再写回」的动作 500。修法：`loadTemplates`/`loadQuestions` 的时间字段统一过 `isoTime()`，`ts()` 再兜一层空格格式按 UTC 补偏移。**另外给 `ExamExceptionHandler.handleUnexpected` 补了 `log.error`**：51900 以前是哑巴 500，`docker logs` 里连堆栈都没有，这种问题下次直接看日志。
+
+**5. online-map 落库（照 guide/material 的整包快照）**：`V35__create_onlinemap_snapshot.sql` 单行 jsonb；写请求 2xx 后 `OnlineMapSnapshotFlushFilter` 覆盖写；启动先 `hydrate()`，有快照就不 seed。踩了两个坑：① 实体的字段是包私有的、没有 getter，全局 ObjectMapper 默认看不见 → 用一份「只看字段」的副本；② 实体没有无参构造、Jackson 报 `no Creators` → 标识字段去 `final` + 补无参构造。**验收**：改快照 → `docker restart` → 读回改后值，日志 `[online-map] hydrated 2 providers / 1 worlds / 1 layers / 1 markers / 1 regions`。
+
+**6. 后台账号 ID**：`AdminUsersPage` 的 ID 列改显示 `publicId`（丙午-0007），内部 `usr_` uuid 不上界面；测试里锁了「显示 丙午-0007、不显示 u-2」。
+
+**验证**：后端 `mvn test` 768 用例 0 失败；前端 vitest 51 文件 262 用例全绿、`tsc -p tsconfig.app.json` 0 错、`npm run build` 通过；容器内实测 archive 200、online-map 重启保活。18080 上游客态（首页真数据、`/admin/exams` 与 `/exam` 均跳登录）与管理员态（OWNER 会话下 `/admin/exams` 正常渲染）点通。
+
+**还没做的**：① 「统一考试」`origin=UNIFIED` 目前**没有生产路径**（只有玩家自开的即时卷），管理台里如实写空态，没造假数据；② 18080 上「玩家登录态」没点到 —— 库里 seed 的 admin/helper/user 三个账号密码与 `Password12345` 对不上，没去猜；玩家侧逻辑由 `ExamPage.test.tsx` 4 条用例 + `ExamApiContractTest` 覆盖。
+
