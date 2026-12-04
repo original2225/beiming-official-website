@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
+import { Bookmark, ChevronLeft, Edit3, Eye, MessageSquare, Pin, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -20,6 +20,7 @@ import { TagChip } from '../../components/community/TagChip'
 import { PendingReviewStrip } from '../../components/community/PendingReviewStrip'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
+import { usePostContextActions } from '../../hooks/usePostContextActions'
 import { getBoard, getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import type { PageResult } from '../../types/api'
@@ -38,7 +39,15 @@ const SORT_LABELS: Record<SortMode, string> = {
   hot: '最热',
 }
 
-function PostRow({ post }: { post: CommunityPost }) {
+function PostRow({
+  post,
+  likeCount,
+  favorited,
+}: {
+  post: CommunityPost
+  likeCount: number
+  favorited: boolean
+}) {
   const navigate = useNavigate()
   const href = ROUTES.POST.replace(':postId', post.postId)
   // 整块白框都是入口。原来只有标题那几个字能点，鼠标移到行上都变不成手型，
@@ -84,8 +93,14 @@ function PostRow({ post }: { post: CommunityPost }) {
           </span>
           <span className="flex items-center gap-1">
             <ThumbsUp size={12} />
-            {post.likeCount}
+            {likeCount}
           </span>
+          {favorited && (
+            <span className="flex items-center gap-1 text-ochre">
+              <Bookmark size={12} className="fill-current" />
+              已收藏
+            </span>
+          )}
           <span className="flex items-center gap-1">
             <Eye size={12} />
             {post.viewCount}
@@ -100,7 +115,17 @@ function PostRow({ post }: { post: CommunityPost }) {
   )
 }
 
-function PostGroup({ title, posts }: { title?: string; posts: CommunityPost[] }) {
+function PostGroup({
+  title,
+  posts,
+  likeCountOf,
+  isFavorited,
+}: {
+  title?: string
+  posts: CommunityPost[]
+  likeCountOf: (post: CommunityPost) => number
+  isFavorited: (post: CommunityPost) => boolean
+}) {
   if (posts.length === 0) return null
   return (
     <section className="flex flex-col gap-3">
@@ -108,7 +133,12 @@ function PostGroup({ title, posts }: { title?: string; posts: CommunityPost[] })
         <h2 className="font-display text-sm text-text-secondary tracking-wider">{title}</h2>
       )}
       {posts.map((post) => (
-        <PostRow key={post.postId} post={post} />
+        <PostRow
+          key={post.postId}
+          post={post}
+          likeCount={likeCountOf(post)}
+          favorited={isFavorited(post)}
+        />
       ))}
     </section>
   )
@@ -120,6 +150,8 @@ export function PostListPage() {
   const { data, loading, error, run } = useRequest<PageResult<unknown>>()
   const [board, setBoard] = useState<CommunityBoardDetail | null>(null)
   const [sort, setSort] = useState<SortMode>('latest')
+  const navigate = useNavigate()
+  const [actionNotice, setActionNotice] = useState('')
   // 话题筛选写进 URL：别人分享的链接、刷新、从帖子详情点标签跳过来都能落地
   const [searchParams, setSearchParams] = useSearchParams()
   const tag = searchParams.get('tag') ?? ''
@@ -193,6 +225,13 @@ export function PostListPage() {
     goTo(1)
   }
 
+  // 右键动作统一交给 hook：帖子列表和话题页共用一份实现
+  const { likeCountOf, isFavorited } = usePostContextActions({
+    posts,
+    navigate,
+    onNotice: setActionNotice,
+  })
+
   return (
     <PageLayout variant="public">
       <Link
@@ -221,6 +260,19 @@ export function PostListPage() {
       {notice && (
         <div className="mb-4 border border-indigo/50 bg-indigo/10 px-4 py-2 text-sm text-text-secondary">
           {notice}
+        </div>
+      )}
+
+      {actionNotice && (
+        <div className="mb-4 flex items-center justify-between border border-ochre/40 bg-ochre/10 px-4 py-2 text-sm text-text-secondary">
+          {actionNotice}
+          <button
+            type="button"
+            onClick={() => setActionNotice('')}
+            className="text-xs text-text-muted transition-colors hover:text-text-primary"
+          >
+            关闭
+          </button>
         </div>
       )}
 
@@ -301,8 +353,18 @@ export function PostListPage() {
 
       {!loading && !error && posts.length > 0 && (
         <div className="flex flex-col gap-6">
-          <PostGroup title="置顶" posts={pinnedPosts} />
-          <PostGroup title={pinnedPosts.length ? '全部帖子' : ''} posts={normalPosts} />
+          <PostGroup
+            title="置顶"
+            posts={pinnedPosts}
+            likeCountOf={likeCountOf}
+            isFavorited={isFavorited}
+          />
+          <PostGroup
+            title={pinnedPosts.length ? '全部帖子' : ''}
+            posts={normalPosts}
+            likeCountOf={likeCountOf}
+            isFavorited={isFavorited}
+          />
         </div>
       )}
 

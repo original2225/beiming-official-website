@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ChevronLeft,
   Flag,
@@ -309,6 +309,19 @@ export function PostDetailPage() {
   const [reportDone, setReportDone] = useState(false)
   const replyBoxRef = useRef<HTMLDivElement>(null)
   const replyRef = useRef<HTMLTextAreaElement>(null)
+
+  // 从列表页右键「举报」跳过来时带 ?report=1：直接把面板展开，省一次点击；随后把参数清掉，
+  // 免得刷新或后退又弹一遍。
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (searchParams.get('report') !== '1') return
+    setReportError('')
+    setReportDone(false)
+    setReportOpen(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('report')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const post = rawPost ? toPost(rawPost) : null
   const postStatus = post?.status ?? ''

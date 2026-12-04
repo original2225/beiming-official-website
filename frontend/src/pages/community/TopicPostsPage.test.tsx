@@ -8,15 +8,21 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 const h = vi.hoisted(() => ({ getPosts: vi.fn() }))
 vi.mock('../../api/modules/community', () => ({ getPosts: h.getPosts }))
 
+import { StationMenuProvider } from '../../components/context-menu/StationMenu'
 import { TopicPostsPage } from './TopicPostsPage'
 
 function renderPage(tag = '红石') {
   return render(
-    <MemoryRouter initialEntries={[`/community/topics/${tag}`]}>
-      <Routes>
-        <Route path="/community/topics/:tag" element={<TopicPostsPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <StationMenuProvider>
+      {/* 真实路由里社区页面都包了 data-ctx-scope，站内右键菜单才接管 */}
+      <div data-ctx-scope>
+        <MemoryRouter initialEntries={[`/community/topics/${tag}`]}>
+          <Routes>
+            <Route path="/community/topics/:tag" element={<TopicPostsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </div>
+    </StationMenuProvider>,
   )
 }
 

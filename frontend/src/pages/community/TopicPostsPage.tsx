@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Hash, MessageSquare, ThumbsUp } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -15,6 +15,7 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
+import { usePostContextActions } from '../../hooks/usePostContextActions'
 import { getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { toPost, type CommunityPost } from './communityAdapters'
@@ -25,6 +26,8 @@ export function TopicPostsPage() {
   const { tag = '' } = useParams<{ tag: string }>()
   const [page, setPage] = useState(1)
   const { data, loading, error, run } = useRequest<unknown>()
+  const navigate = useNavigate()
+  const [actionNotice, setActionNotice] = useState('')
 
   useEffect(() => {
     if (!tag) return
@@ -37,6 +40,13 @@ export function TopicPostsPage() {
   }, [data])
 
   const total = (data as { total?: number } | null)?.total ?? 0
+
+  // 右键点赞 / 收藏 / 举报，与板块帖子列表共用同一份实现
+  const { likeCountOf, isFavorited } = usePostContextActions({
+    posts,
+    navigate,
+    onNotice: setActionNotice,
+  })
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -55,6 +65,19 @@ export function TopicPostsPage() {
           </Link>
         }
       />
+
+      {actionNotice && (
+        <div className="mb-3 flex items-center justify-between border border-ochre/40 bg-ochre/10 px-4 py-2 text-sm text-text-secondary">
+          {actionNotice}
+          <button
+            type="button"
+            onClick={() => setActionNotice('')}
+            className="text-xs text-text-muted transition-colors hover:text-text-primary"
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
       {!loading && !error && total > 0 && (
         <p className="mb-3 text-xs text-text-muted">
@@ -86,6 +109,7 @@ export function TopicPostsPage() {
             <Link
               key={post.postId}
               to={ROUTES.POST.replace(':postId', post.postId)}
+              data-post-id={post.postId}
               className="panel-glass p-4 flex flex-col gap-2 hover:border-ochre transition-colors"
             >
               <span className="font-display text-base text-ink-100">{post.title}</span>
@@ -99,8 +123,9 @@ export function TopicPostsPage() {
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <ThumbsUp size={12} />
-                  {post.likeCount}
+                  {likeCountOf(post)}
                 </span>
+                {isFavorited(post) && <span className="text-ochre">已收藏</span>}
                 {post.tags.length > 0 && (
                   <span className="inline-flex items-center gap-1 text-ochre">
                     <Hash size={12} />

@@ -77,3 +77,27 @@ describe('PostDetailPage 未登录', () => {
     expect(screen.getByText('站务')).toBeTruthy()
   })
 })
+
+describe('PostDetailPage 举报入口', () => {
+  beforeEach(() => {
+    getPost.mockClear()
+    getComments.mockClear()
+    useAuthStore.setState({
+      token: 'tok-test',
+      user: { id: 'user-9', username: 'tester', displayName: '测试' } as never,
+      isAuthenticated: true,
+    })
+  })
+
+  it('从列表页右键举报带 ?report=1 进来，举报面板直接展开', async () => {
+    render(
+      <MemoryRouter initialEntries={['/community/posts/post-1?report=1']}>
+        <Routes>
+          <Route path="/community/posts/:postId" element={<PostDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('举报本帖')).toBeTruthy()
+  })
+})
