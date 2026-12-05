@@ -127,6 +127,7 @@ export function ResourceDetailPage() {
           <div className="flex items-center gap-3 text-xs text-text-muted flex-wrap mb-4">
             {data.category && <span>{data.category}</span>}
             {data.version ? <span>v{data.version}</span> : null}
+            {data.downloads ? <span>累计下载 {data.downloads.toLocaleString()} 次</span> : null}
             {data.visibility && data.visibility !== 'PUBLIC' && (
               <span className="px-1.5 py-0.5 border border-rim text-ochre">
                 {VISIBILITY_LABEL[data.visibility] ?? data.visibility}

@@ -502,6 +502,8 @@ export interface ResourceVersionView {
 
 export interface ResourceDetailView {
   resourceId: string
+  /** 被下载过多少次（后端从 resource_download_records 聚合）。0 或缺省都按没有数据展示。 */
+  downloads?: number
   title: string
   slug?: string
   type?: string

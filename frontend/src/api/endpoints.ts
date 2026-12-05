@@ -152,6 +152,7 @@ export const onlineMap = {
 // ── profile ──
 export const profile = {
   members: () => `${V1}/profile/members`,
+  memberGroups: () => `${V1}/profile/groups`,
   member: (memberId: string) => `${V1}/profile/members/${memberId}`,
   me: () => `${V1}/profile/me`,
   meAvatar: () => `${V1}/profile/me/avatar`,

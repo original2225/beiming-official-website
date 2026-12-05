@@ -72,6 +72,14 @@ abstract class BusinessCoreResourceContractCases {
                 .andExpect(jsonPath("$.message").value("success"))
                 .andExpect(jsonPath("$.data.items").isArray());
 
+        // 下载量：列表和详情都必须带 downloads（没有下载记录时为 0），前端靠它决定显不显示「↓ N」。
+        JsonNode listed = performJson(get("/api/v1/resources"), 200);
+        assertThat(listed.at("/data/items").isArray()).isTrue();
+        for (JsonNode item : listed.at("/data/items")) {
+            assertThat(item.has("downloads")).as("each public item carries downloads").isTrue();
+            assertThat(item.get("downloads").asLong()).isGreaterThanOrEqualTo(0L);
+        }
+
         JsonNode generatedRequestId = performJson(get("/api/v1/resources/categories"), 200);
         assertThat(generatedRequestId.at("/requestId").asText()).isNotBlank();
 

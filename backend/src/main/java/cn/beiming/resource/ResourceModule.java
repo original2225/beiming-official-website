@@ -116,6 +116,14 @@ interface ResourcePersistence {
                       Iterable<Map<String, Object>> categories,
                       Iterable<List<Map<String, Object>>> versions,
                       Iterable<Map<String, Object>> downloadRecords);
+    /**
+     * 每个资源被下载过多少次（resourceId → 次数）。
+     *
+     * <p>下载记录只落在 {@code resource_download_records}，内存 store 不留副本，所以公开列表
+     * 要显示下载量只能从持久化层聚合。**一次 GROUP BY 查完，不要在循环里逐条 count。**
+     * 没有持久化后端时返回空 Map，调用方把缺失当 0。
+     */
+    Map<String, Long> downloadCounts();
 }
 
 class NoopResourcePersistence implements ResourcePersistence {
@@ -135,6 +143,11 @@ class NoopResourcePersistence implements ResourcePersistence {
 
     @Override
     public void persistWrite(HttpServletRequest request, AuthUser actor, String targetId, String action, Object reason, String idempotencyScope, String idempotencyKey, String fingerprint, Map<String, Object> payload, int responseCode, Iterable<Map<String, Object>> resources, Iterable<Map<String, Object>> categories, Iterable<List<Map<String, Object>>> versions, Iterable<Map<String, Object>> downloadRecords) {
+    }
+
+    @Override
+    public Map<String, Long> downloadCounts() {
+        return Map.of();
     }
 }
 
@@ -187,6 +200,16 @@ class ResourcePostgresPersistence implements ResourcePersistence {
             insertIdempotency(actorId(actor), idempotencyScope, idempotencyKey, fingerprint, responseCode, payload);
         }
         insertRequestLog(request, actorId(actor), responseCode);
+    }
+
+    /** 一次 GROUP BY 拿全部资源的下载次数；列表页几十条也只打一次库。 */
+    @Override
+    public Map<String, Long> downloadCounts() {
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT resource_id, count(*) AS total FROM resource_download_records GROUP BY resource_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) result ->
+                        counts.put(result.getString("resource_id"), result.getLong("total")));
+        return counts;
     }
 
     @Override
@@ -902,10 +925,12 @@ class ResourceStore {
         requireSort(query, Set.of("publishedAt_desc", "updatedAt_desc", "title_asc", "downloadUpdatedAt_desc"));
         requireEnum(query, "type", Set.of("CLIENT_PACK", "RESOURCE_PACK", "SHADER_PACK", "MAP_FILE", "RULE_DOCUMENT", "ACTIVITY_RESOURCE", "GUIDE_ATTACHMENT", "OTHER"));
         requireEnum(query, "visibility", Set.of("PUBLIC", "AUTHENTICATED", "MEMBER_ONLY"));
+        // 下载次数一次查完再套进列表：几十条资源也只打一次库，而且内存模式下是空 Map、显示 0。
+        Map<String, Long> downloads = persistence.downloadCounts();
         List<Map<String, Object>> items = resources.values().stream()
                 .filter(this::isPublicVisible)
                 .filter(item -> matches(query, item))
-                .map(this::publicSummary)
+                .map(item -> publicSummary(item, downloads))
                 .sorted(resourceComparator(query.getOrDefault("sort", "publishedAt_desc")))
                 .toList();
         return pageResult(query, items);
@@ -916,7 +941,7 @@ class ResourceStore {
         if (!isPublicVisible(item) || "ADMIN_ONLY".equals(item.get("visibility"))) {
             throw new ApiException(404, 43600, "resource not found");
         }
-        return publicDetail(item);
+        return publicDetail(item, persistence.downloadCounts());
     }
 
     Map<String, Object> publicResourceBySlug(String slug) {
@@ -927,7 +952,7 @@ class ResourceStore {
                     if (!isPublicVisible(item) || "ADMIN_ONLY".equals(item.get("visibility"))) {
                         throw new ApiException(404, 43600, "resource not found");
                     }
-                    return publicDetail(item);
+                    return publicDetail(item, persistence.downloadCounts());
                 })
                 .orElseThrow(() -> new ApiException(404, 43600, "resource not found"));
     }
@@ -1383,8 +1408,14 @@ class ResourceStore {
     }
 
     private Map<String, Object> publicSummary(Map<String, Object> item) {
+        return publicSummary(item, Map.of());
+    }
+
+    /** downloads 由调用方一次性查好传进来；缺失按 0 显示，不要在这里补一次查询（会变成 N+1）。 */
+    private Map<String, Object> publicSummary(Map<String, Object> item, Map<String, Long> downloads) {
         Map<String, Object> result = new LinkedHashMap<>();
         copy(result, item, "resourceId", "slug", "type", "title", "summary", "coverUrl", "visibility", "publishedAt", "updatedAt");
+        result.put("downloads", downloads == null ? 0L : downloads.getOrDefault(String.valueOf(item.get("resourceId")), 0L));
         result.put("category", publicCategoryFor(item));
         result.put("tags", item.get("tags"));
         Map<String, Object> latestVersion = publicVersions(item.get("resourceId").toString()).stream().findFirst().orElse(null);
@@ -1396,8 +1427,8 @@ class ResourceStore {
         return result;
     }
 
-    private Map<String, Object> publicDetail(Map<String, Object> item) {
-        Map<String, Object> result = publicSummary(item);
+    private Map<String, Object> publicDetail(Map<String, Object> item, Map<String, Long> downloads) {
+        Map<String, Object> result = publicSummary(item, downloads);
         copy(result, item, "description", "visibleFrom", "visibleUntil", "createdAt");
         result.put("maintainerSnapshot", item.get("maintainerSnapshot"));
         result.put("versions", publicVersions(item.get("resourceId").toString()));

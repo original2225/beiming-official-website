@@ -477,6 +477,34 @@ export const getOnlineMapEmbed = () => get<unknown>(ep.onlineMap.embed())
 // ── 成员 ──
 export const getMembers = async (params?: Record<string, string | number | boolean | undefined>) =>
   mapPage(await get<PageResult<BackendMember>>(ep.profile.members(), { params }), mapMember)
+
+/** 成员组筛选标签。后端只给公开需要的字段，这里仍然逐字段归一——公开响应直读字段在打包产物里会变 undefined。 */
+export interface MemberGroupOption {
+  groupId: string
+  name: string
+  description?: string
+  color?: string
+  sortOrder?: number
+  memberCount: number
+}
+
+export const getMemberGroups = async (): Promise<MemberGroupOption[]> => {
+  const raw = await get<{ items?: unknown[] }>(ep.profile.memberGroups())
+  const items = Array.isArray(raw?.items) ? raw.items : []
+  return items
+    .map((entry) => {
+      const item = entry as Record<string, unknown>
+      return {
+        groupId: typeof item.groupId === 'string' ? item.groupId : '',
+        name: typeof item.name === 'string' ? item.name : '',
+        description: typeof item.description === 'string' ? item.description : undefined,
+        color: typeof item.color === 'string' ? item.color : undefined,
+        sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : undefined,
+        memberCount: typeof item.memberCount === 'number' ? item.memberCount : 0,
+      }
+    })
+    .filter((group) => group.groupId !== '' && group.name !== '')
+}
 export const getMemberDetail = (memberId: string) => get<unknown>(ep.profile.member(memberId))
 
 // ── 指南反馈 ──

@@ -19,7 +19,7 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
-import { getMembers } from '../../api/modules/public'
+import { getMembers, getMemberGroups, type MemberGroupOption } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
 import type { MemberSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
@@ -63,8 +63,25 @@ export function MemberListPage() {
   const [draft, setDraft] = useState('')
   const [keyword, setKeyword] = useState('')
   const [sort, setSort] = useState<string>('joinedAt_desc')
+  const [groupId, setGroupId] = useState('')
+  const [groups, setGroups] = useState<MemberGroupOption[]>([])
   const { page, pageSize, goTo, reset } = usePagination()
   const { data, loading, error, run } = useRequest<PageResult<MemberSummary>>()
+
+  // 组清单只拉一次；拿不到就整排标签不显示，成员列表照旧能用（降级不报错）。
+  useEffect(() => {
+    let cancelled = false
+    getMemberGroups()
+      .then((options) => {
+        if (!cancelled) setGroups(options)
+      })
+      .catch(() => {
+        if (!cancelled) setGroups([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     run(() =>
@@ -73,9 +90,10 @@ export function MemberListPage() {
         pageSize,
         sort,
         keyword: keyword || undefined,
+        groupId: groupId || undefined,
       }),
     )
-  }, [run, page, pageSize, sort, keyword])
+  }, [run, page, pageSize, sort, keyword, groupId])
 
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault()
@@ -105,6 +123,44 @@ export function MemberListPage() {
         )}
       </div>
       <InkStroke className="mb-6" />
+
+      {groups.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-4" role="group" aria-label="按成员组筛选">
+          <button
+            type="button"
+            onClick={() => {
+              setGroupId('')
+              reset()
+            }}
+            className={`text-xs px-2.5 py-1 border transition-colors ${
+              groupId === ''
+                ? 'border-indigo text-indigo'
+                : 'border-rim text-text-muted hover:text-text-primary'
+            }`}
+          >
+            全部
+          </button>
+          {groups.map((group) => (
+            <button
+              key={group.groupId}
+              type="button"
+              onClick={() => {
+                setGroupId(group.groupId)
+                reset()
+              }}
+              title={group.description || undefined}
+              className={`text-xs px-2.5 py-1 border transition-colors ${
+                groupId === group.groupId
+                  ? 'border-indigo text-indigo'
+                  : 'border-rim text-text-muted hover:text-text-primary'
+              }`}
+            >
+              {group.name}
+              <span className="ml-1 opacity-60">{group.memberCount}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <form onSubmit={submitSearch} role="search" className="flex gap-2">

@@ -88,6 +88,16 @@ class ProfileController {
         return ok(store.publicMembers(page, pageSize, keyword, groupId, status, sort));
     }
 
+    /**
+     * 公开的成员分组清单（只读）。成员名录页要按组筛选，`GET /members?groupId=` 早就支持，
+     * 缺的一直是这份组清单本身。只暴露筛选标签需要的字段：id/name/description/color/sortOrder/人数；
+     * 管理端那套 archived、createdAt/updatedAt 不进公开契约。
+     */
+    @GetMapping("/groups")
+    ResponseEntity<Map<String, Object>> publicGroups() {
+        return ok(store.publicGroups());
+    }
+
     @GetMapping("/members/{memberId}")
     ResponseEntity<Map<String, Object>> publicMember(@PathVariable String memberId) {
         return ok(store.publicMember(memberId));
@@ -1502,6 +1512,29 @@ class ProfileStore {
         memberIdByUserId.put(userId, profile.memberId);
         persistence.seedMember(profile);
         return profile;
+    }
+
+    /**
+     * 公开组清单。成员数只数 PUBLIC 档案——和 {@link #publicMembers} 的可见性口径保持一致，
+     * 否则标签上的「12 人」点进去只有 3 个人，玩家会以为漏了。
+     */
+    synchronized Map<String, Object> publicGroups() {
+        List<Map<String, Object>> items = groups(false).stream().map(group -> {
+            String groupId = String.valueOf(group.get("id"));
+            long memberCount = profilesById.values().stream()
+                    .filter(profile -> "PUBLIC".equals(profile.visibility))
+                    .filter(profile -> groupId.equals(profile.groupId))
+                    .count();
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("groupId", groupId);
+            item.put("name", group.get("name"));
+            item.put("description", group.get("description"));
+            item.put("color", group.get("color"));
+            item.put("sortOrder", group.get("sortOrder"));
+            item.put("memberCount", memberCount);
+            return item;
+        }).toList();
+        return Map.of("items", items, "total", items.size());
     }
 
     synchronized Map<String, Object> publicMembers(int page, int pageSize, String keyword, String groupId, String status, String sort) {

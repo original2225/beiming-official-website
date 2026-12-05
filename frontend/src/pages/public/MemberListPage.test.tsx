@@ -25,8 +25,11 @@ const getMembers = vi.fn(async (_params?: Record<string, unknown>) => ({
   total: members.length,
 }))
 
+const getMemberGroups = vi.fn(async () => [] as Array<{ groupId: string; name: string; memberCount: number }>)
+
 vi.mock('../../api/modules/public', () => ({
   getMembers: (params?: Record<string, unknown>) => getMembers(params),
+  getMemberGroups: () => getMemberGroups(),
 }))
 
 import { MemberListPage } from './MemberListPage'
@@ -42,6 +45,8 @@ function renderPage() {
 describe('成员名录页', () => {
   beforeEach(() => {
     getMembers.mockClear()
+    getMemberGroups.mockClear()
+    getMemberGroups.mockResolvedValue([])
     getMembers.mockResolvedValue({ items: members, page: 1, pageSize: 20, total: members.length })
   })
 
@@ -90,5 +95,21 @@ describe('成员名录页', () => {
     getMembers.mockResolvedValue({ items: members, page: 1, pageSize: 20, total: 45 })
     renderPage()
     expect(await screen.findByText('1 / 3')).toBeTruthy()
+  })
+
+  it('点成员组标签把 groupId 带进请求，再点「全部」清掉', async () => {
+    getMemberGroups.mockResolvedValue([{ groupId: 'g-arch', name: '建筑师', memberCount: 3 }])
+    renderPage()
+
+    const chip = await screen.findByRole('button', { name: /^建筑师/ })
+    fireEvent.click(chip)
+    await waitFor(() =>
+      expect(getMembers).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: 'g-arch' })),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    await waitFor(() =>
+      expect(getMembers).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: undefined })),
+    )
   })
 })

@@ -98,6 +98,14 @@ abstract class BusinessCoreProfileContractCases {
                 .andExpect(jsonPath("$.message").value("success"))
                 .andExpect(jsonPath("$.data.items").isArray());
 
+        // 公开组清单（成员名录的筛选标签）：只读、不要登录，也不得带管理端字段（archived/时间戳）。
+        mvc.perform(get("/api/v1/profile/groups")
+                        .header("X-Request-Id", "req-profile-groups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.total").isNumber());
+
         mvc.perform(get("/api/v1/profile/members")
                         .param("page", "0"))
                 .andExpect(status().isBadRequest())

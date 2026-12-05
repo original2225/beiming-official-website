@@ -3,7 +3,7 @@
  *
  * 后端 `GET /resources` 只返回 PUBLISHED 且可见的资源；`category` 是对象、
  * 版本在 `latestVersion.versionName`、是否可下载看 `downloadAvailable`。
- * 公开契约里没有 downloads 字段，所以卡片不显示下载数（不编）。
+ * 下载次数在 `downloads`（后端 2026-12-05 起从 resource_download_records 聚合），0 次时不显示。
  */
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
@@ -249,6 +249,7 @@ export function ResourceListPage() {
                 <div className="flex items-center gap-2 text-[10px] text-text-muted mt-2 flex-wrap">
                   {resource.category && <span>{resource.category}</span>}
                   {resource.latestVersionName && <span>· v{resource.latestVersionName}</span>}
+                  {resource.downloads > 0 && <span>· ↓ {resource.downloads.toLocaleString()}</span>}
                   <span
                     className={resource.downloadAvailable ? 'text-jade' : 'text-text-muted'}
                   >
