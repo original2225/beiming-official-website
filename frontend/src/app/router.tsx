@@ -210,7 +210,9 @@ export function AppRouter() {
       {shellAccount(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
       {shell(ROUTES.ONBOARDING, <ProtectedRoute><OnboardingPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_EXAMS, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
-      {shellAccount(ROUTES.EXAM, <ProtectedRoute><ExamPage /></ProtectedRoute>, direction)}
+      {/* 2026-12-06 花蝉：「考核台应该有独立的页面，不能复用个人信息页」—— /exam 走站内普通壳，
+          不再套 AccountLayout；/me/exams 仍是个人中心里的记录页。 */}
+      {shell(ROUTES.EXAM, <ProtectedRoute><ExamPage standalone /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_WHITELIST, <ProtectedRoute><WhitelistPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_INVITATIONS, <ProtectedRoute><InvitationsPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.MY_ATTENDANCE, <ProtectedRoute><AttendancePage /></ProtectedRoute>, direction)}

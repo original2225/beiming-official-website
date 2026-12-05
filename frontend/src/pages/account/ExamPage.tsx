@@ -166,7 +166,18 @@ function objectiveCorrect(question: ExamQuestionView, answer?: ExamAnswerView): 
   return true
 }
 
-export function ExamPage() {
+interface ExamPageProps {
+  /**
+   * 独立页模式（`/exam`，顶栏「考核台」进来的那一页）。
+   *
+   * 2026-12-06 花蝉提的：「考核台应该有独立的页面，不能复用个人信息页」。
+   * 独立页不再渲染「注册记录」卡（账号 ID / 注册时间 / 当前身份属于个人档案），
+   * 也不套 `AccountLayout`；`/me/exams` 仍走个人中心壳、保留那张卡。
+   */
+  standalone?: boolean
+}
+
+export function ExamPage({ standalone = false }: ExamPageProps = {}) {
   const user = useCurrentUser()
   const isReviewer = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'HELPER'
   // 后端 manual-review 放行 HELPER / ADMIN / OWNER（ExamApiContractTest 实测 helper-token 可通过），
@@ -541,15 +552,21 @@ export function ExamPage() {
 
   return (
     <PageLayout variant="account">
+      <div className={standalone ? 'mx-auto w-full max-w-4xl' : undefined}>
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-2">
           <Seal text="考" />
-          <h1 className="font-display text-2xl text-indigo">考核</h1>
+          <h1 className="font-display text-2xl text-indigo">{standalone ? '考核台' : '考核'}</h1>
         </div>
         <InkStroke />
-        <p className="mt-3 text-xs text-text-secondary">这里记录你的入服考核进度与批阅结果。</p>
+        <p className="mt-3 text-xs text-text-secondary">
+          {standalone
+            ? '入服考核的进度、答卷与批阅结果都在这里。'
+            : '这里记录你的入服考核进度与批阅结果。'}
+        </p>
       </div>
 
+      {!standalone && (
       <section className="panel-ink p-4 mb-4">
         <h2 className="font-display text-sm text-ochre">注册记录</h2>
         <dl className="mt-2 divide-y divide-ink/10 text-sm">
@@ -569,6 +586,7 @@ export function ExamPage() {
           </div>
         </dl>
       </section>
+      )}
 
       <section className="panel-ink mb-4 p-4">
         <h2 className="mb-2 font-display text-sm text-ochre">考核进度</h2>
@@ -1040,6 +1058,7 @@ export function ExamPage() {
           </section>
         </>
       )}
+      </div>
     </PageLayout>
   )
 }

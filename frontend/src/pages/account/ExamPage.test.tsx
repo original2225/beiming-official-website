@@ -127,6 +127,19 @@ describe('ExamPage 双视图', () => {
     expect(await screen.findByText('丙午-0001')).toBeTruthy()
   })
 
+  it('独立页模式（/exam）：标题是考核台，不出现个人信息页的注册记录', async () => {
+    currentRole = 'USER'
+    getCurrentWhitelistApplication.mockResolvedValue(null)
+    render(<MemoryRouter><ExamPage standalone /></MemoryRouter>)
+
+    expect(await screen.findByRole('heading', { name: '考核台' })).toBeTruthy()
+    expect(screen.queryByText('注册记录')).toBeNull()
+    expect(screen.queryByText('丙午-0001')).toBeNull()
+    // 考核本体还在：进度链与开始入口不能因为独立页被砍掉
+    expect(await screen.findByText('考核进度')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
+  })
+
   it('没有进行中的考试时给出开始入口，缺申请就明说而不是报 400', async () => {
     currentRole = 'USER'
     // 进度链和「开始考试」都会各查一次申请，所以不能只 once —— 后续会被默认值填回来。
