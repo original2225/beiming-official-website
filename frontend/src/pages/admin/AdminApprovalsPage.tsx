@@ -33,6 +33,7 @@ import {
   requestWhitelistSupplement,
 } from '../../api/modules/account'
 import { describeApiError } from '../../api/errorMessages'
+import { notify } from '../../notify/notifyStore'
 import {
   APPROVE_COMMENT_DEFAULT,
   REJECT_REASON_TEMPLATES,
@@ -310,6 +311,13 @@ export function AdminApprovalsPage() {
       parts.push(`其中 ${blocked} 条已记录通过决定，但成员档案激活失败，已转入「待人工处理」。`)
     }
     setFeedback({ tone: failures.length || blocked ? 'warn' : 'ok', text: parts.join('') })
+    // 回执只讲结果，细节留在上面那条反馈里：失败项要能读到具体是哪一位、
+    // 什么原因，浮窗三秒就散，承载不了。
+    notify.toast(
+      failures.length
+        ? `${label}：成功 ${succeeded.length} 条，失败 ${failures.length} 条，失败项已留在队列里`
+        : `${label}：${succeeded.length} 条已完成`,
+    )
     setBulkRunning(false)
     setBulkMode(null)
   }
