@@ -1589,5 +1589,9 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 **验证**：后端 `mvn test` 768 用例 0 失败；前端 vitest 51 文件 262 用例全绿、`tsc -p tsconfig.app.json` 0 错、`npm run build` 通过；容器内实测 archive 200、online-map 重启保活。18080 上游客态（首页真数据、`/admin/exams` 与 `/exam` 均跳登录）与管理员态（OWNER 会话下 `/admin/exams` 正常渲染）点通。
 
-**还没做的**：① 「统一考试」`origin=UNIFIED` 目前**没有生产路径**（只有玩家自开的即时卷），管理台里如实写空态，没造假数据；② 18080 上「玩家登录态」没点到 —— 库里 seed 的 admin/helper/user 三个账号密码与 `Password12345` 对不上，没去猜；玩家侧逻辑由 `ExamPage.test.tsx` 4 条用例 + `ExamApiContractTest` 覆盖。
+**还没做的**：① 「统一考试」`origin=UNIFIED` 目前**没有生产路径**（只有玩家自开的即时卷），管理台里如实写空态，没造假数据。
+
+**玩家登录态（11:2x 补点，已通过）**：用花蝉本人账号在 18080 登录后 `/exam` 正常渲染 —— 账号 ID 显示 `丙午-0001`、当前身份 OWNER、六态进度链「还没申请 → 已提交待初筛 → 卷子在手上 → 待阅卷 → 没过等放行 → 已通过」全部就位，当前停在「还没申请」并给出「先在入服申请页提交申请」的指路；「开始考试」按钮在，说明未申请时不是禁用而是引导；「我的考核记录：还没有考核记录」「待批阅的新人试卷：没有待批阅的试卷」。同态下 `/admin/exams` 也正常（即时考核/统一考试两页签、只看待批阅/全部场次两个筛、共 0 场空态）。
+
+**登录页踩的一个坑（前端问题，未修）**：`/login` 里有两个「登录」按钮（tab 切换 + 表单 submit），用 JS `click()` 或坐标点击都不触发提交，**只有 `form.requestSubmit()` 能登录**。要么是点击落到了 tab 按钮，要么 submit 的 onClick 依赖原生提交事件。后续做自动化登录/验收时直接用 requestSubmit，别再点按钮。
 
