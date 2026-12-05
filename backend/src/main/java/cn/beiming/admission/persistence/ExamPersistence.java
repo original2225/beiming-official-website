@@ -39,5 +39,16 @@ public interface ExamPersistence {
      */
     List<Map<String, Object>> loadTemplates();
 
+    /**
+     * 启动时从正式库读回考试场次。
+     *
+     * <p>2026-12-05 补：此前场次只有写没有读，重启后内存里一场都不剩，而 idSeq 又从 3000
+     * 重新计数 —— 新建的场次直接拿 {@code exam-3001} 去 upsert，把历史考卷原地覆盖掉
+     * （考生和管理员都看不到旧记录，也没有任何报错）。这是同一类「假持久化」的第四次复发。
+     *
+     * <p>返回空表示没有持久化后端（内存模式），行为与从前一致。
+     */
+    List<Map<String, Object>> loadSessions();
+
     Map<String, Object> counts();
 }

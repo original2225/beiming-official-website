@@ -51,6 +51,11 @@ public class NoopExamPersistence implements ExamPersistence {
     }
 
     @Override
+    public List<Map<String, Object>> loadSessions() {
+        return List.of();
+    }
+
+    @Override
     public Map<String, Object> counts() {
         return Map.of("storageMode", "IN_MEMORY");
     }

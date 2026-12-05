@@ -393,6 +393,8 @@ class ExamController {
 }
 
 class ExamStore implements cn.beiming.core.ExamHandoffResolver {
+    /** 交卷通知这类副作用失败必须留痕，否则「通知从没发出去」永远没人发现。 */
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ExamStore.class);
     /** 仅保留给演示/种子数据；运行时字段一律走 nowIso()。
      *  以前 41 处全引用它，考试的开始、保存、提交、批阅时间全停在 2026-05-23T12:00:00Z。 */
     private static final String NOW = "2026-05-23T12:00:00Z";
@@ -454,6 +456,14 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     void seed() {
+        // 先读回正式库：库里已经有真实数据时绝不能再 seed —— ExamPostgresPersistence.seed()
+        // 开头是一串 DELETE，无条件执行会让每次重启都清空考卷（2026-12-05 实测：重启后
+        // exam_sessions 只剩刚刚新开的一场，历史记录和编号一起被顶掉）。
+        loadPersistedBank();
+        loadPersistedSessions();
+        if (!questions.isEmpty() || !sessions.isEmpty()) {
+            return;
+        }
         addQuestion(question("q-redstone-single", "SINGLE_CHOICE", "REDSTONE", "NORMAL", "Run a test before enabling a shared machine.", options("A", "B"), List.of("A"), null, 10, List.of("redstone"), "ACTIVE"));
         addQuestion(question("q-redstone-multiple", "MULTIPLE_CHOICE", "REDSTONE", "NORMAL", "Pick safe redstone rollout steps.", options("A", "B", "C"), List.of("A", "C"), null, 10, List.of("redstone"), "ACTIVE"));
         addQuestion(question("q-redstone-short", "SHORT_TEXT", "REDSTONE", "NORMAL", "Explain how to keep a redstone build reproducible.", List.of(), List.of(), "Mention timing and rollback.", 30, List.of("redstone"), "ACTIVE"));
@@ -475,6 +485,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         audits.add(auditRow("audit-seed-1", "admin", "EXAM", "seed", "EXAM_SEEDED", "SUCCESS", "LOW", null, null, null));
         persistence.seed(questions.values().stream().map(question -> questionView(question, true)).toList(), templates.values().stream().map(this::templateView).toList(), audits);
         loadPersistedBank();
+        loadPersistedSessions();
     }
 
     /**
@@ -511,6 +522,106 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
             templates.clear();
             templates.putAll(loadedTemplates);
         }
+    }
+
+    /**
+     * 从正式库读回考试场次。
+     *
+     * <p>2026-12-05 实测：重启后内存一场不剩，而 {@code idSeq} 从 3000 重新计数，新开的卷
+     * 直接拿 {@code exam-3001} 去 upsert，把历史考卷原地覆盖 —— 考生看不到旧记录，管理台
+     * 也看不到，没有报错。所以读回之后必须把 {@code idSeq} 推到已有最大编号。
+     */
+    private void loadPersistedSessions() {
+        List<Map<String, Object>> rows = persistence.loadSessions();
+        if (rows == null || rows.isEmpty()) return;
+        Map<String, ExamSessionRecord> loaded = new LinkedHashMap<>();
+        int maxSeq = idSeq;
+        for (Map<String, Object> row : rows) {
+            ExamSessionRecord session = sessionFromRow(row);
+            if (session == null) continue;
+            loaded.put(session.sessionId, session);
+            maxSeq = Math.max(maxSeq, seqOfSessionId(session.sessionId));
+        }
+        if (loaded.isEmpty()) return;
+        sessions.clear();
+        sessions.putAll(loaded);
+        idSeq = maxSeq;
+    }
+
+    private static int seqOfSessionId(String sessionId) {
+        if (sessionId == null) return 0;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+)$").matcher(sessionId);
+        try {
+            return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private ExamSessionRecord sessionFromRow(Map<String, Object> row) {
+        Object idRaw = row.get("sessionId");
+        if (idRaw == null) return null;
+        ExamSessionRecord session = new ExamSessionRecord();
+        session.sessionId = String.valueOf(idRaw);
+        session.applicationId = nullableText(row.get("applicationId"));
+        session.onboardingHandoffVersion = intOr(row.get("handoffVersion"), 1);
+        session.userId = nullableText(row.get("userId"));
+        session.displayName = nullableText(row.get("displayNameSnapshot"));
+        session.minecraftBinding = mapOfObject(row.get("minecraftBindingSnapshot"));
+        session.reviewDirection = stringOr(row.get("reviewDirection"), "GENERAL");
+        session.attemptType = stringOr(row.get("attemptType"), "FIRST_TIME");
+        session.difficulty = stringOr(row.get("difficulty"), "NORMAL");
+        session.status = stringOr(row.get("status"), "IN_PROGRESS");
+        session.result = stringOr(row.get("result"), "PENDING");
+        session.templateId = nullableText(row.get("templateId"));
+        session.templateVersion = intOr(row.get("templateVersion"), 1);
+        session.paperId = nullableText(row.get("paperId"));
+        Map<String, Object> paper = mapOfObject(row.get("paperSnapshot"));
+        session.questions = listOfMaps(paper.get("questions")).stream()
+                .map(this::questionFromRow)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        Map<String, Object> score = mapOfObject(row.get("scoreSummary"));
+        session.objectiveScore = intOr(score.get("objectiveScore"), 0);
+        session.passScore = intOr(score.get("passScore"), 0);
+        session.objectivePassScore = intOr(score.get("objectivePassScore"), 0);
+        session.manualRequired = Boolean.TRUE.equals(score.get("manualRequired"));
+        session.manualReview = mapOfObject(row.get("manualReview"));
+        session.supplementRequest = mapOfObject(row.get("supplementRequest"));
+        session.notificationStatus = nullableText(row.get("notificationStatus"));
+        session.startedAt = nullableText(row.get("startedAt"));
+        session.lastSavedAt = nullableText(row.get("lastSavedAt"));
+        session.submittedAt = nullableText(row.get("submittedAt"));
+        session.reviewedAt = nullableText(row.get("reviewedAt"));
+        session.expiresAt = nullableText(row.get("expiresAt"));
+        session.passedAt = nullableText(row.get("passedAt"));
+        session.cancelledAt = nullableText(row.get("cancelledAt"));
+        session.createdAt = nullableText(row.get("createdAt"));
+        session.updatedAt = nullableText(row.get("updatedAt"));
+        return session;
+    }
+
+    private static String nullableText(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static int intOr(Object value, int fallback) {
+        return value instanceof Number number ? number.intValue() : fallback;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapOfObject(Object value) {
+        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> listOfMaps(Object value) {
+        if (!(value instanceof List<?> list)) return List.of();
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map) out.add((Map<String, Object>) map);
+        }
+        return out;
     }
 
     private ExamQuestionRecord questionFromRow(Map<String, Object> row) {
@@ -768,8 +879,10 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                     session.sessionId,
                     "/admin/exams?session=" + session.sessionId,
                     targets);
-        } catch (RuntimeException ignored) {
-            // 通知是副作用：投递失败不能让交卷报错
+        } catch (RuntimeException exception) {
+            // 通知是副作用：投递失败不能让交卷报错。但必须留痕 —— 静默吞掉会让
+            // 「通知从来没发出去」这类事故一直没人发现（本轮就是靠它查出来的）。
+            LOG.warn("exam submission notification failed: session={}", session.sessionId, exception);
         }
     }
 

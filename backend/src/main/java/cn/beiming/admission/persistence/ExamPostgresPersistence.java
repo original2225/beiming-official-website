@@ -23,10 +23,8 @@ public class ExamPostgresPersistence implements ExamPersistence {
     @Override
     @Transactional
     public void seed(List<Map<String, Object>> questions, List<Map<String, Object>> templates, List<Map<String, Object>> audits) {
-        jdbc.update("DELETE FROM exam_handoff_snapshots");
-        jdbc.update("DELETE FROM exam_reviews");
-        jdbc.update("DELETE FROM exam_answer_sheets");
-        jdbc.update("DELETE FROM exam_sessions");
+        // 只重置种子内容（题库/模板/审计）。考场次、答卷、批阅、交接快照是业务数据，
+        // 种子没有资格删它们 —— 以前这里 DELETE 一遍，重启就等于抹掉所有历史考卷。
         jdbc.update("DELETE FROM exam_question_versions");
         jdbc.update("DELETE FROM exam_questions");
         jdbc.update("DELETE FROM exam_paper_templates");
@@ -195,6 +193,59 @@ public class ExamPostgresPersistence implements ExamPersistence {
             templates.add(template);
         }
         return templates;
+    }
+
+    /**
+     * 读回考试场次。表里没有 origin / server_type 两列（一直只活在内存对象里），
+     * 读回时由 {@code ExamStore.sessionFromRow} 给默认值，不要在这里编。
+     */
+    @Override
+    public List<Map<String, Object>> loadSessions() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot,
+                       minecraft_binding_snapshot::text AS minecraft_binding_snapshot, review_direction, attempt_type,
+                       difficulty, status, result, template_id, template_version, paper_id,
+                       paper_snapshot::text AS paper_snapshot, score_summary::text AS score_summary,
+                       manual_review::text AS manual_review, supplement_request::text AS supplement_request,
+                       notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at,
+                       passed_at, cancelled_at, created_at, updated_at
+                  FROM exam_sessions
+                 ORDER BY created_at
+                """);
+        List<Map<String, Object>> sessions = new java.util.ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> session = new java.util.LinkedHashMap<>();
+            session.put("sessionId", row.get("session_id"));
+            session.put("applicationId", row.get("application_id"));
+            session.put("handoffVersion", row.get("onboarding_handoff_version"));
+            session.put("userId", row.get("user_id"));
+            session.put("displayNameSnapshot", row.get("display_name_snapshot"));
+            session.put("minecraftBindingSnapshot", readJson(row.get("minecraft_binding_snapshot")));
+            session.put("reviewDirection", row.get("review_direction"));
+            session.put("attemptType", row.get("attempt_type"));
+            session.put("difficulty", row.get("difficulty"));
+            session.put("status", row.get("status"));
+            session.put("result", row.get("result"));
+            session.put("templateId", row.get("template_id"));
+            session.put("templateVersion", row.get("template_version"));
+            session.put("paperId", row.get("paper_id"));
+            session.put("paperSnapshot", readJson(row.get("paper_snapshot")));
+            session.put("scoreSummary", readJson(row.get("score_summary")));
+            session.put("manualReview", readJson(row.get("manual_review")));
+            session.put("supplementRequest", readJson(row.get("supplement_request")));
+            session.put("notificationStatus", row.get("notification_status"));
+            session.put("startedAt", isoTime(row.get("started_at")));
+            session.put("lastSavedAt", isoTime(row.get("last_saved_at")));
+            session.put("submittedAt", isoTime(row.get("submitted_at")));
+            session.put("reviewedAt", isoTime(row.get("reviewed_at")));
+            session.put("expiresAt", isoTime(row.get("expires_at")));
+            session.put("passedAt", isoTime(row.get("passed_at")));
+            session.put("cancelledAt", isoTime(row.get("cancelled_at")));
+            session.put("createdAt", isoTime(row.get("created_at")));
+            session.put("updatedAt", isoTime(row.get("updated_at")));
+            sessions.add(session);
+        }
+        return sessions;
     }
 
     /** jsonb 列读回来是字符串，解回 List/Map；空值给空集合，别让下游 NPE。 */
