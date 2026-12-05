@@ -196,11 +196,11 @@ describe('考核后台', () => {
     expect(h.retake.mock.calls[0][1]).toMatchObject({ reason: '给一次机会' })
   })
 
-  it('「统一考试」页签如实说没有发卷入口，不伪装成加载失败', async () => {
+  it('「统一考试」页签只列统一发的卷子，并指路统一发卷', async () => {
     h.list.mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 })
     renderPage()
     fireEvent.click(await screen.findByText('统一考试'))
-    expect(await screen.findByText(/统一发卷的入口还没做/)).toBeTruthy()
+    expect(await screen.findByText(/还没有统一发的卷子/)).toBeTruthy()
     expect(h.list).toHaveBeenLastCalledWith(expect.objectContaining({ origin: 'UNIFIED' }))
   })
 
