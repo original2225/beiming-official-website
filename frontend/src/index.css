@@ -1079,6 +1079,26 @@
     pointer-events: auto;
   }
 
+  /* ── 右缘悬停带（2026-12-06 花蝉：不只正中心，靠近右边线就弹）──
+     原来只有中点那块 22×96 的把手能触发，鼠标从边线上方或下方过来都不响应。
+     这条 14px 宽的贴边带纵向拉满，整条右缘都算入口；面板滑出后 z-index 40
+     比它高、又压在右缘上，会把它整块盖住，两边不会抢事件。
+     不设背景、不设 cursor —— 它是一块热区，不是一个控件。 */
+  .bm-drop-edge {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 14px;
+    z-index: 38;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 面板在场时（peek / open）收起热区，免得边缘反复互相触发 */
+  .bm-drop-edge.is-away {
+    pointer-events: none;
+  }
+
   /* ── 小三角把手 ──
      面板藏起来时它是唯一入口：贴右缘、垂直居中、很淡。
      热区 22×96 比可见三角大一圈，否则鼠标点不中那几个像素。

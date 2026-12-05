@@ -322,6 +322,16 @@ export function WaterDropSidebar() {
   const activeTo = MENU.find((item) => item.to === location.pathname)?.to
   return (
     <>
+      {/* 右缘热区：整条右边线都能把面板叫出来，不再只认正中心那颗三角。 */}
+      <div
+        className={cn('bm-drop-edge', mode !== 'hidden' && 'is-away')}
+        aria-hidden="true"
+        onPointerEnter={reveal}
+        onPointerLeave={leaveToIdle}
+        onMouseEnter={reveal}
+        onMouseLeave={leaveToIdle}
+      />
+
       {/* 小三角把手：常驻右缘中点。面板藏起来时它是唯一的入口，
           平时很淡（白 22%），指针靠近才亮起来 —— 不该抢页面内容。 */}
       <button
