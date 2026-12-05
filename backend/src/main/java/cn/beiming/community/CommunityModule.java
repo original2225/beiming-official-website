@@ -152,10 +152,10 @@ class CommunityController {
         return ok(store.publicBoards(query));
     }
 
-    /** 话题由帖子标签自然聚合而来，没有独立的建板流程，所以这里只读。 */
+    /** 话题由帖子标签自然聚合而来，没有独立的建板流程，所以这里只读；支持分页、关键词与排序。 */
     @GetMapping("/topics")
-    Map<String, Object> publicTopics() {
-        return ok(store.publicTopics());
+    Map<String, Object> publicTopics(@RequestParam Map<String, String> query) {
+        return ok(store.publicTopics(query));
     }
 
     @GetMapping("/boards/{boardId}")
@@ -858,7 +858,15 @@ class CommunityStore {
         boards.put(board.boardId, board);
     }
 
-    Map<String, Object> publicTopics() {
+    /**
+     * 话题榜。之前是 `.limit(50)` 写死、不认任何参数，前端只能拿 50 条自己筛。
+     * 现在真分页：`total` 是全站去重后的标签总数，不再等于 items.size()。
+     */
+    Map<String, Object> publicTopics(Map<String, String> query) {
+        int page = page(query);
+        int pageSize = pageSize(query);
+        String sortKey = sort(query, Set.of("postCount_desc", "postCount_asc", "tag_asc", "tag_desc"), "postCount_desc");
+        String keyword = lower(query.get("keyword"));
         Map<String, Integer> counts = new java.util.HashMap<>();
         for (PostRecord p : posts.values()) {
             // 草稿和待审不进话题榜：还没公开的内容不该给话题带流量
@@ -868,20 +876,25 @@ class CommunityStore {
                 if (!norm.isEmpty()) counts.merge(norm, 1, Integer::sum);
             }
         }
-        List<Map<String, Object>> items = new ArrayList<>();
-        counts.entrySet().stream()
-                .sorted((a, b) -> b.getValue().compareTo(a.getValue()))
-                .limit(50)
-                .forEach(e -> {
+        java.util.Comparator<Map.Entry<String, Integer>> order = switch (sortKey) {
+            case "postCount_asc" -> java.util.Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue)
+                    .thenComparing(Map.Entry::getKey);
+            case "tag_asc" -> java.util.Comparator.comparing(Map.Entry::getKey);
+            case "tag_desc" -> java.util.Comparator.<Map.Entry<String, Integer>, String>comparing(Map.Entry::getKey).reversed();
+            default -> java.util.Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed()
+                    .thenComparing(Map.Entry::getKey);
+        };
+        List<Map<String, Object>> rows = counts.entrySet().stream()
+                .filter(e -> keyword == null || e.getKey().contains(keyword))
+                .sorted(order)
+                .map(e -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("tag", e.getKey());
                     m.put("postCount", e.getValue());
-                    items.add(m);
-                });
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("items", items);
-        out.put("total", items.size());
-        return out;
+                    return m;
+                })
+                .toList();
+        return pageRows(rows, page, pageSize);
     }
 
     Map<String, Object> publicBoards(Map<String, String> query) {

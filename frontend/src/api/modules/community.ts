@@ -15,9 +15,17 @@ export interface TopicView {
   postCount: number
 }
 
-/** 话题由帖子标签聚合，没有独立建板流程，所以只读。 */
-export const getTopics = async () =>
-  (await get<{ items: TopicView[]; total: number }>(ep.community.topics())).items
+/**
+ * 话题广场（真分页）。后端 2026-12-06 起支持 page / pageSize / keyword / sort，
+ * `sort` 白名单 `postCount_desc` / `postCount_asc` / `tag_asc` / `tag_desc`；
+ * `total` 是全站去重后的标签总数，不是本页条数。
+ */
+export const getTopicPage = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<TopicView>>(ep.community.topics(), { params })
+
+/** 只要标签列表（发帖页做候选标签用）：取第一页 100 条，足够覆盖常用标签。 */
+export const getTopics = async (params?: Record<string, string | number | undefined>) =>
+  (await getTopicPage({ page: 1, pageSize: 100, ...params })).items
 
 export const getBoards = async () => (await get<PageResult<BoardView>>(ep.community.boards())).items
 export const getBoard = (boardId: string) => get<BoardDetailView>(ep.community.board(boardId))
