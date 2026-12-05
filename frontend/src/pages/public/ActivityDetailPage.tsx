@@ -15,7 +15,6 @@ import { useRequest } from '../../hooks/useRequest'
 import { useAuthStore } from '../../store/authStore'
 import {
   createActivityRegistration,
-  getActivities,
   getActivityDetail,
   getMyActivityRegistrations,
 } from '../../api/modules/public'
@@ -27,7 +26,6 @@ import {
   isActivityRegistrationOpen,
   textOf,
 } from '../../components/content/format'
-import type { PageResult } from '../../types/api'
 
 /** 后端活动视图：时间字段是 startAt / endAt，没有前端声明里的 startTime / endTime */
 interface ActivityDetail {
@@ -35,6 +33,7 @@ interface ActivityDetail {
   title: string
   summary?: string
   description?: string
+  type?: string
   status?: string
   startAt?: string
   endAt?: string
@@ -43,11 +42,16 @@ interface ActivityDetail {
   locationText?: string
   capacity?: number | null
   confirmedCount?: number
+  /** 相邻活动由详情接口按时间线算好下发，到头为 null */
+  prevEvent?: ActivityBrief | null
+  nextEvent?: ActivityBrief | null
 }
 
 interface ActivityBrief {
   activityId: string
+  slug?: string
   title: string
+  startAt?: string
 }
 
 /**
@@ -63,7 +67,6 @@ export function ActivityDetailPage() {
   const { id } = useParams<{ id: string }>()
   const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<ActivityDetail>()
-  const { data: list, run: runList } = useRequest<PageResult<ActivityBrief>>()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
   // 报名面板：只有「登录 + 报名窗口开着 + 还没报过」才给按钮
@@ -101,14 +104,9 @@ export function ActivityDetailPage() {
     }
   }, [isAuthenticated, id])
 
-  // 相邻活动：取同一列表（后端按创建时间排序）再定位当前条，没有独立接口
-  useEffect(() => {
-    runList(() => getActivities({ page: 1, pageSize: 100 }) as unknown as Promise<PageResult<ActivityBrief>>)
-  }, [runList])
-
-  const index = list?.items.findIndex((item) => item.activityId === id) ?? -1
-  const previous = index > 0 ? list?.items[index - 1] : undefined
-  const next = index >= 0 && list ? list.items[index + 1] : undefined
+  // 相邻活动直接取详情接口下发的 prevEvent / nextEvent：不再多拉一页 100 条自己定位（第 101 条之后根本翻不动）
+  const previous = data?.prevEvent ?? undefined
+  const next = data?.nextEvent ?? undefined
   // 状态 + 时间双条件，对齐后端 isRegistrationOpen(Instant)：只看时间会把 RUNNING 的活动也标成"报名中"
   const open = isActivityRegistrationOpen(data?.status, data?.registrationOpenAt, data?.registrationCloseAt)
   const body = data?.description ?? data?.summary ?? ''

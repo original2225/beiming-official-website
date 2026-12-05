@@ -33,19 +33,16 @@ const activity = {
   locationText: '创造服',
   capacity: 32,
   confirmedCount: 12,
+  prevEvent: { activityId: 'a-0', title: '秋季跑酷', startAt: at(1) },
+  nextEvent: { activityId: 'a-2', title: '春季园艺', startAt: at(20) },
 }
 
 const getActivityDetail = vi.fn(async (_id: string): Promise<unknown> => activity)
-const getActivities = vi.fn(async (_params?: Record<string, unknown>): Promise<unknown> => ({
-  items: [{ activityId: 'a-1', title: '冬季建筑比赛' }],
-  page: 1,
-  pageSize: 100,
-  total: 1,
-}))
 
 vi.mock('../../api/modules/public', () => ({
   getActivityDetail: (id: string) => getActivityDetail(id),
-  getActivities: (params?: Record<string, unknown>) => getActivities(params),
+  getMyActivityRegistrations: async () => ({ items: [], page: 1, pageSize: 100, total: 0 }),
+  createActivityRegistration: async () => ({}),
 }))
 
 import { ActivityDetailPage } from './ActivityDetailPage'
@@ -102,6 +99,25 @@ describe('活动详情页', () => {
     expect(screen.getByRole('link', { name: '去登录' }).getAttribute('href')).toBe('/login')
     expect(screen.queryByText('活动不存在或已下线')).toBeNull()
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  })
+
+  it('相邻活动取详情响应里的 prevEvent / nextEvent，不再另拉列表', async () => {
+    renderPage()
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: '相邻内容' })
+    expect(nav.textContent).toContain('秋季跑酷')
+    expect(nav.textContent).toContain('春季园艺')
+    expect(screen.getByRole('link', { name: /秋季跑酷/ }).getAttribute('href')).toBe('/activities/a-0')
+    expect(screen.getByRole('link', { name: /春季园艺/ }).getAttribute('href')).toBe('/activities/a-2')
+  })
+
+  it('时间线到头时两端都不渲染，不猜一条给用户点', async () => {
+    getActivityDetail.mockResolvedValue({ ...activity, prevEvent: null, nextEvent: null })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: '相邻内容' })).toBeNull()
   })
 
   it('其他错误仍是「活动加载失败」并可重试', async () => {

@@ -101,7 +101,28 @@ class ActivityController {
     ResponseEntity<Map<String, Object>> publicEvent(HttpServletRequest request, @PathVariable String activityIdOrSlug) {
         ActivityRecord activity = store.findActivity(activityIdOrSlug).filter(ActivityRecord::isPublicVisible)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, 49600, "activity not found"));
-        return ok(request, activity.publicView());
+        Map<String, Object> view = activity.publicView();
+        // 相邻活动由后端按时间线算好：前端以前要再拉一页 100 条自己 findIndex，第 101 条之后就没法翻。
+        List<ActivityRecord> timeline = publicEventRecords().sorted(startAtOrder()).toList();
+        int index = -1;
+        for (int i = 0; i < timeline.size(); i++) {
+            if (timeline.get(i).activityId.equals(activity.activityId)) {
+                index = i;
+                break;
+            }
+        }
+        view.put("prevEvent", index > 0 ? adjacentEventView(timeline.get(index - 1)) : null);
+        view.put("nextEvent", index >= 0 && index + 1 < timeline.size() ? adjacentEventView(timeline.get(index + 1)) : null);
+        return ok(request, view);
+    }
+
+    private Map<String, Object> adjacentEventView(ActivityRecord activity) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("activityId", activity.activityId);
+        view.put("slug", activity.slug);
+        view.put("title", activity.title);
+        view.put("startAt", activity.startAt);
+        return view;
     }
 
     @GetMapping("/events/{activityId}/result")
