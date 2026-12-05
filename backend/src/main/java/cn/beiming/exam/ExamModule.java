@@ -599,6 +599,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         // stage 必须回填：库里写对了但这里不读，hydrate 出来的每一场都是 DIRECTION，
         // 后台的「通用卷 / 方向卷」分段就会把通用卷全算进方向卷（2026-12-05 实测踩到）。
         session.stage = stringOr(row.get("stage"), "DIRECTION");
+        // origin 三处缺一不可（迁移列 / SELECT / 这里）。少了这一句，库里存了 UNIFIED，
+        // 重启后管理台按 origin 过滤出来的「统一考试」永远是空列表。
+        session.origin = stringOr(row.get("origin"), "IMMEDIATE");
         session.attemptType = stringOr(row.get("attemptType"), "FIRST_TIME");
         session.difficulty = stringOr(row.get("difficulty"), "NORMAL");
         session.status = stringOr(row.get("status"), "IN_PROGRESS");
