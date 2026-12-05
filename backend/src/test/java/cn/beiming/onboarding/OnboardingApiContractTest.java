@@ -121,7 +121,7 @@ class OnboardingApiContractTest {
         JsonNode notStarted = performJson(get("/api/v1/onboarding/me/progress").header("Authorization", bearer("minecraft-bound-token")), 200);
         assertThat(notStarted.at("/data/applicationId").isNull()).isTrue();
         assertThat(notStarted.at("/data/status").asText()).isEqualTo("NOT_STARTED");
-        assertThat(valuesAt(notStarted, "/data/steps", "key")).containsExactly("ACCOUNT_READY", "MINECRAFT_BOUND", "PROFILE_CONFIRMED", "RULES_CONFIRMED", "DIRECTION_SELECTED", "EXAM_READY", "WHITELIST_READY");
+        assertThat(valuesAt(notStarted, "/data/steps", "key")).containsExactly("ACCOUNT_READY", "MINECRAFT_BOUND", "PROFILE_CONFIRMED", "RULES_CONFIRMED", "GENERAL_EXAM_PASSED", "DIRECTION_SELECTED", "EXAM_READY", "WHITELIST_READY");
         assertThat(notStarted.at("/data/steps/1/status").asText()).isEqualTo("COMPLETED");
 
         JsonNode unbound = performJson(get("/api/v1/onboarding/me/progress").header("Authorization", bearer("minecraft-unbound-token")), 200);

@@ -15,6 +15,20 @@ import { useRequest } from '../../hooks/useRequest'
 import { getOnboardingProgress, getNextAction, chooseDirection } from '../../api/modules/account'
 import type { NextActionView, OnboardingProgressView } from '../../types/view-models'
 
+/** 后端步骤 key 直接甩给玩家看不懂，这里只翻会停在上面的几步。 */
+const STEP_LABELS: Record<string, string> = {
+  ACCOUNT_READY: '账号就绪',
+  MINECRAFT_BOUND: '绑定 Minecraft',
+  PROFILE_CONFIRMED: '确认个人资料',
+  RULES_CONFIRMED: '确认服务器规则',
+  GENERAL_EXAM_PASSED: '通用考核（守则卷）',
+  DIRECTION_SELECTED: '选择服型与方向',
+  EXAM_READY: '方向考核',
+  WHITELIST_READY: '提交入服申请',
+}
+
+const stepLabel = (step?: string | null) => (step ? STEP_LABELS[step] ?? step : '未开始')
+
 type ServerType = 'SURVIVAL' | 'MODPACK'
 
 const DIRECTIONS = [
@@ -70,7 +84,7 @@ export function OnboardingPage() {
       {loading && <LoadingState />}
       {data && (
         <div className="panel-ink p-4">
-          <p className="text-sm text-text-primary mb-1">当前进度: {data.currentStep ?? '未开始'}</p>
+          <p className="text-sm text-text-primary mb-1">当前进度: {stepLabel(data.currentStep)}</p>
           <p className="text-xs text-text-muted">状态: {data.status ?? '—'}</p>
         </div>
       )}

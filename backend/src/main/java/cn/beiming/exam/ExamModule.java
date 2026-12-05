@@ -60,6 +60,25 @@ class ExamModule {
     }
 
     /**
+     * 把「通用卷过了没」暴露给 onboarding：两轮制下必须通用卷先过才解锁「选方向」，
+     * 而 onboarding 不许直接依赖 exam 包，所以走 core 契约。
+     */
+    @Bean
+    cn.beiming.core.ExamGateResolver examGateResolver(ExamStore examStore) {
+        return new cn.beiming.core.ExamGateResolver() {
+            @Override
+            public boolean generalExamPassed(String userId) {
+                return examStore.generalExamPassed(userId);
+            }
+
+            @Override
+            public boolean directionExamPassed(String userId, String reviewDirection) {
+                return examStore.directionExamPassed(userId, reviewDirection);
+            }
+        };
+    }
+
+    /**
      * 鉴权提供者。
      *
      * <p>硬编码 token 只在 {@code exam.auth.stub-tokens-enabled=true} 时可用，生产默认 false；
@@ -723,15 +742,32 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 return new MutationResult(false, view);
             }
         }
-        // 没过的人不能自己重考，必须管理员放行（PATCH .../allow-retake）。
-        // 放行标记挂在「那一场」记录上：放行后再挂，新记录又是未放行，照样拦。
-        ExamSessionRecord blocked = latestFinished(user.userId());
-        if (blocked != null && "FAILED".equals(blocked.result) && !Boolean.TRUE.equals(blocked.retakeAuthorized)) {
-            throw new ExamException(409, 43916, "retake requires approval");
+        // 两轮制：GENERAL = 注册后所有人先考的通用守则卷（不看方向，两服共用同一套题）；
+        // DIRECTION = 选完方向后的方向卷，只有生电要考。缺省 DIRECTION，兼容老客户端与老用例。
+        // 闸门只对「显式声明了 stage」的请求生效：老客户端不带这个字段，行为保持原样。
+        String rawStage = string(body.get("stage"));
+        String stage = "GENERAL".equalsIgnoreCase(rawStage) ? "GENERAL" : "DIRECTION";
+        boolean gated = rawStage != null && !rawStage.isBlank();
+        // 没过的人不能自己重考，必须管理员放行（PATCH .../allow-retake）——
+        // 只针对方向卷：通用卷全客观、系统自动判分，没过可以直接再来一次。
+        if ("DIRECTION".equals(stage)) {
+            ExamSessionRecord blocked = latestFinishedOfStage(user.userId(), "DIRECTION");
+            if (blocked != null && "FAILED".equals(blocked.result) && !Boolean.TRUE.equals(blocked.retakeAuthorized)) {
+                throw new ExamException(409, 43916, "retake requires approval");
+            }
         }
         String difficulty = "REMOVED".equals(user.profileStatus()) ? "RECHECK" : "NORMAL";
         String attemptType = "REMOVED".equals(user.profileStatus()) ? "RECHECK" : "FIRST_TIME";
-        PaperTemplateRecord template = latestTemplate(handoff.reviewDirection(), difficulty, handoff.serverType());
+        if (gated && "GENERAL".equals(stage) && generalExamPassed(user.userId())) {
+            throw new ExamException(409, 43918, "general exam already passed");
+        }
+        if (gated && "DIRECTION".equals(stage) && !generalExamPassed(user.userId())) {
+            // 通用卷没过就出方向卷 = 让人跳过守则直接考生电，正是这一轮要堵的口子。
+            throw new ExamException(409, 43917, "general exam not passed");
+        }
+        PaperTemplateRecord template = "GENERAL".equals(stage)
+                ? latestTemplate("GENERAL", difficulty, null)
+                : latestTemplate(handoff.reviewDirection(), difficulty, handoff.serverType());
         if (template == null) throw new ExamException(409, 43914, "no published template");
         if (requiresContent(user, template, request)) throw new ExamException(502, 46930, "content unavailable");
         List<ExamQuestionRecord> selected = selectQuestions(template);
@@ -747,6 +783,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.reviewDirection = handoff.reviewDirection();
         session.serverType = template.serverType != null ? template.serverType : handoff.serverType();
         session.origin = "IMMEDIATE";
+        session.stage = stage;
         session.attemptType = attemptType;
         session.difficulty = difficulty;
         session.status = "IN_PROGRESS";
@@ -969,6 +1006,43 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         ExamSessionRecord latest = null;
         for (ExamSessionRecord session : sessions.values()) {
             if (!userId.equals(session.userId) || !ended(session.status)) continue;
+            if (latest == null || session.createdAt.compareTo(latest.createdAt) > 0) latest = session;
+        }
+        return latest;
+    }
+
+    /** 通用守则卷是否已经考过（result=PASSED）。只有这一轮过了，才允许开方向卷。 */
+    boolean generalExamPassed(String userId) {
+        for (ExamSessionRecord session : sessions.values()) {
+            if (!userId.equals(session.userId)) continue;
+            if (!"GENERAL".equals(session.stage)) continue;
+            if ("PASSED".equals(session.result)) return true;
+        }
+        return false;
+    }
+
+    /** 指定方向的方向卷是否已经通过。整合包不考这一轮，调用方自己按 serverType 判断。 */
+    boolean directionExamPassed(String userId, String reviewDirection) {
+        if (reviewDirection == null || reviewDirection.isBlank()) return false;
+        for (ExamSessionRecord session : sessions.values()) {
+            if (!userId.equals(session.userId)) continue;
+            if (!"DIRECTION".equals(session.stage)) continue;
+            if (!reviewDirection.equals(session.reviewDirection)) continue;
+            if ("PASSED".equals(session.result)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 按轮次取最近一场已结束的卷。通用卷全是客观题、系统自动判分，没过可以自己再考；
+     * 只有方向卷（含主观题、要人工阅卷）没过才必须等管理员放行 —— 所以拦截要分轮次看，
+     * 否则一次通用卷失手就把人锁死，还得管理员手动解。
+     */
+    private ExamSessionRecord latestFinishedOfStage(String userId, String stage) {
+        ExamSessionRecord latest = null;
+        for (ExamSessionRecord session : sessions.values()) {
+            if (!userId.equals(session.userId) || !ended(session.status)) continue;
+            if (stage != null && !stage.equals(session.stage)) continue;
             if (latest == null || session.createdAt.compareTo(latest.createdAt) > 0) latest = session;
         }
         return latest;
@@ -1655,7 +1729,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> sessionView(ExamSessionRecord session, boolean admin) {
-        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
+        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "stage", session.stage == null ? "DIRECTION" : session.stage, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
         return view;
     }
 
@@ -2266,6 +2340,11 @@ class ExamSessionRecord {
      * 目前只有 IMMEDIATE 一条产生路径，字段先落地，队列按它分组，统一发卷入口做出来直接接上。
      */
     String origin = "IMMEDIATE";
+    /**
+     * 这一场属于哪一轮考核：GENERAL = 所有人注册后先考的通用守则卷；DIRECTION = 选完方向后的方向卷（只有生电要考）。
+     * 老记录没有这个字段，读回时按 DIRECTION 兜底 —— 当时唯一的形态就是「按方向出的一张卷」。
+     */
+    String stage = "DIRECTION";
     /** 本场考试按哪套服型出的卷；出卷时快照下来，事后考生换服型也不影响已考记录 */
     String serverType;
     String attemptType;

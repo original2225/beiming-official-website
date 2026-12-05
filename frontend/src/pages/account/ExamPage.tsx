@@ -35,7 +35,7 @@ import {
   getMyExamSessions,
   manualReviewExam,
   saveExamAnswers,
-  submitExam, allowExamRetake } from '../../api/modules/account'
+  submitExam, allowExamRetake, getOnboardingProgress } from '../../api/modules/account'
 import { newIdempotencyKey } from '../../utils/idempotency'
 import { ROUTES } from '../../constants/routes'
 import { describeApiError } from '../../api/errorMessages'
@@ -448,8 +448,14 @@ export function ExamPage() {
         setExamError('还没有入服申请记录。先在「入服申请」页提交申请，再回来开始考核。')
         return
       }
+      // 两轮制：通用守则卷先考（所有人），过了才轮到方向卷。后端对显式传 stage 的请求强校验顺序，
+      // 所以这里必须按 onboarding 的真实进度选轮次，不能一律按方向出卷。
+      const onboarding = (await getOnboardingProgress()) as { steps?: Array<{ key?: string; status?: string }> } | null
+      const generalDone = (onboarding?.steps ?? [])
+        .some((step) => step.key === 'GENERAL_EXAM_PASSED' && step.status === 'COMPLETED')
       const created = (await createExamSession({
         applicationId: application.applicationId,
+        stage: generalDone ? 'DIRECTION' : 'GENERAL',
         idempotencyKey: newIdempotencyKey(),
       })) as ExamSessionView
       setCurrentSession(created)

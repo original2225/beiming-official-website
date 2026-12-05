@@ -300,9 +300,23 @@ class OnboardingStore {
     private int idSeq = 2000;
     private int handoffSnapshotsTotal;
 
+    /** 通用卷闸门；只跑 onboarding 切片测试时为 null —— 那种环境按「已通过」处理，别把测试全锁死。 */
+    private final cn.beiming.core.ExamGateResolver examGate;
+
     OnboardingStore(OnboardingTestControls testControls, OnboardingPersistence persistence) {
+        this(testControls, persistence, null);
+    }
+
+    OnboardingStore(OnboardingTestControls testControls, OnboardingPersistence persistence,
+                    cn.beiming.core.ExamGateResolver examGate) {
         this.testControls = testControls;
         this.persistence = persistence;
+        this.examGate = examGate;
+    }
+
+    /** 通用考核是否已通过。resolver 没装上（切片测试）视为已通过，避免整条链被锁死。 */
+    private boolean generalExamPassed(AuthContext user) {
+        return examGate == null || user == null || examGate.generalExamPassed(user.userId());
     }
 
     /**
@@ -488,9 +502,12 @@ class OnboardingStore {
         }
         failBeforeWrite(request);
         String before = app.status;
-        app.status = "READY_FOR_EXAM";
+        // 两轮制分流（花蝉 2026-12-05）：整合包只考通用那一轮，选完方向直接进白名单；
+        // 生电要继续考方向卷，所以停在 READY_FOR_EXAM。examGate 为 null 的切片测试走老逻辑。
+        boolean modpack = examGate != null && "MODPACK".equals(app.serverType);
+        app.status = modpack ? "READY_FOR_WHITELIST" : "READY_FOR_EXAM";
         app.updatedAt = nowIso();
-        audit(user, app, "ONBOARDING_READY_FOR_EXAM", "LOW", before, app.status, null);
+        audit(user, app, modpack ? "ONBOARDING_READY_FOR_WHITELIST" : "ONBOARDING_READY_FOR_EXAM", "LOW", before, app.status, null);
         applyAuxNotification(app, request);
         Map<String, Object> view = applicationView(app, user, rule, false, List.of());
         remember(user.userId(), "ADVANCE", body, view);
@@ -776,15 +793,24 @@ class OnboardingStore {
         rows.add(step("MINECRAFT_BOUND", bound ? "COMPLETED" : "BLOCKED", "Minecraft bound", true, bound ? nowIso() : null, bound ? null : "Minecraft identity required", "/profile/minecraft", null));
         rows.add(step("PROFILE_CONFIRMED", profile ? "COMPLETED" : (bound ? "AVAILABLE" : "LOCKED"), "Confirm profile", true, completed(app == null ? null : app.profileConfirmation), null, "/onboarding/profile", "/api/v1/onboarding/me/profile-confirmation"));
         rows.add(step("RULES_CONFIRMED", rules ? "COMPLETED" : (rule == null ? "BLOCKED" : "AVAILABLE"), "Confirm rules", true, completed(app == null ? null : app.ruleConfirmation), rule == null ? "Rules unavailable" : null, "/rules", "/api/v1/onboarding/me/rules-confirmation"));
-        rows.add(step("DIRECTION_SELECTED", direction ? "COMPLETED" : (profile && rules ? "AVAILABLE" : "LOCKED"), "Select direction", true, direction ? nowIso() : null, null, "/onboarding/direction", "/api/v1/onboarding/me/direction"));
+        // 通用守则卷：所有人注册后先过这一轮，过了才解锁「选方向」（花蝉 2026-12-05 定的顺序：
+        // 先通用考核 → 再选方向 → 整合包直接放行 / 生电再考方向卷 + 评审）。
+        boolean general = generalExamPassed(user);
+        rows.add(step("GENERAL_EXAM_PASSED", general ? "COMPLETED" : (rules ? "AVAILABLE" : "LOCKED"),
+                "General exam", true, general ? nowIso() : null,
+                rules ? null : "Confirm rules first", "/exam", "/api/v1/exams/me/sessions"));
+        rows.add(step("DIRECTION_SELECTED", direction ? "COMPLETED" : (profile && rules && general ? "AVAILABLE" : "LOCKED"), "Select direction", true, direction ? nowIso() : null, null, "/onboarding/direction", "/api/v1/onboarding/me/direction"));
         // exam 模块是真实可用的（能建会话、能交卷、能判卷）。
         // 此前这里把「已到 READY_FOR_EXAM」显示成 WAITING_MODULE + "not implemented"，
         // 用户看到的就是「下一步不可用」，整条入服流程卡死在这一步。
-        rows.add(step("EXAM_READY", ready ? "AVAILABLE" : (direction ? "AVAILABLE" : "LOCKED"), "Exam ready",
+        // 整合包选完方向就进白名单（只考通用那一轮）；生电要考方向卷，考过才进白名单。
+        boolean modpack = app != null && "MODPACK".equals(app.serverType);
+        boolean whitelistReady = app != null && "READY_FOR_WHITELIST".equals(app.status);
+        rows.add(step("EXAM_READY", ready ? "AVAILABLE" : (direction && !modpack ? "AVAILABLE" : "LOCKED"), "Exam ready",
                 true, ready ? nowIso() : null, null, "/exam/start", "/api/v1/exams/me/sessions"));
         // whitelist 同样真实可用（能建申请、能审批）。此前无条件写 LOCKED + "not implemented"。
-        rows.add(step("WHITELIST_READY", ready ? "AVAILABLE" : "LOCKED", "Whitelist ready",
-                true, null, ready ? null : "Exam not passed yet", "/whitelist", "/api/v1/whitelist/me/applications"));
+        rows.add(step("WHITELIST_READY", (ready && !modpack) || whitelistReady ? "AVAILABLE" : "LOCKED", "Whitelist ready",
+                true, null, ((ready && !modpack) || whitelistReady) ? null : "Exam not passed yet", "/whitelist", "/api/v1/whitelist/me/applications"));
         if (blocked) {
             rows.replaceAll(row -> {
                 if ("COMPLETED".equals(row.get("status"))) return row;
@@ -804,6 +830,7 @@ class OnboardingStore {
         if (!completeBinding(user == null ? app.minecraftBinding : user.minecraftBinding())) return next("MINECRAFT_BOUND", "Bind Minecraft", "/profile/minecraft", null, "ONBOARDING", "UNAVAILABLE", false, "Minecraft identity required");
         if (app.profileConfirmation == null) return next("PROFILE_CONFIRMED", "Confirm profile", "/onboarding/profile", "/api/v1/onboarding/me/profile-confirmation", "ONBOARDING", "AVAILABLE", true, null);
         if (app.ruleConfirmation == null) return next("RULES_CONFIRMED", "Confirm rules", "/rules", "/api/v1/onboarding/me/rules-confirmation", "ONBOARDING", "AVAILABLE", true, null);
+        if (!generalExamPassed(user)) return next("GENERAL_EXAM_PASSED", "Take the general exam", "/exam", "/api/v1/exams/me/sessions", "EXAM", "AVAILABLE", true, null);
         if (app.reviewDirection == null) return next("DIRECTION_SELECTED", "Select direction", "/onboarding/direction", "/api/v1/onboarding/me/direction", "ONBOARDING", "AVAILABLE", true, null);
         // 到了这一步就是「现在可以去考试」，而不是「模块没实现」。
         return next("EXAM_READY", "Start exam", "/exam/start", "/api/v1/exams/me/sessions", "EXAM", "AVAILABLE", true, null);

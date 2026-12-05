@@ -264,7 +264,7 @@ export const getCurrentExamSession = () => get<unknown>(ep.exam.meCurrentSession
  * 创建考试会话。文档要求 `applicationId` + `idempotencyKey`（8-80 字符）：
  * 之前这里不带 body，真发起必然 400/40001，所以「开始考试」一直没接上。
  */
-export const createExamSession = (body: { applicationId: string; idempotencyKey: string }) =>
+export const createExamSession = (body: { applicationId: string; stage?: 'GENERAL' | 'DIRECTION'; idempotencyKey: string }) =>
   post<unknown>(ep.exam.meSessions(), body)
 export const getExamPaper = (sessionId: string) => get<unknown>(ep.exam.meSessionPaper(sessionId))
 export const saveExamAnswers = (sessionId: string, body: unknown) => put<unknown>(ep.exam.meSessionAnswers(sessionId), body)
