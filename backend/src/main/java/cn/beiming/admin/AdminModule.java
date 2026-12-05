@@ -467,9 +467,15 @@ class AdminStore {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("service", "admin");
         data.put("port", 8107);
-        data.put("storageMode", persistence.storageMode());
-        data.put("authMode", actor.authMode());
-        data.put("moduleAdapterMode", "TEST_STUB");
+        String storageMode = persistence.storageMode();
+        String authMode = actor.authMode();
+        // 模块适配器还没接真实上游、外面也没有执行器进程连进来 —— 这两条是真的，
+        // 提成变量只为让 productionGaps 用同一个判据，别又写成两份说法。
+        String moduleAdapterMode = "TEST_STUB";
+        String externalExecutorStatus = "EXTERNAL_EXECUTOR_NOT_CONNECTED";
+        data.put("storageMode", storageMode);
+        data.put("authMode", authMode);
+        data.put("moduleAdapterMode", moduleAdapterMode);
         data.put("testMode", testMode);
         data.put("modulesTotal", MODULE_KEYS.size());
         data.put("availableModulesTotal", IMPLEMENTED.size());
@@ -480,8 +486,29 @@ class AdminStore {
         data.put("settingsTotal", settings.size());
         data.put("idempotencyRecordsTotal", idempotency.size());
         data.put("lastAggregatedAt", nowIso());
-        data.put("externalExecutorStatus", "EXTERNAL_EXECUTOR_NOT_CONNECTED");
-        data.put("productionGaps", List.of("persistent storage not enabled", "real auth adapter not enabled", "real module HTTP adapters not enabled", "real audit index sync not enabled", "scheduled aggregation not enabled", "EXTERNAL_EXECUTOR_NOT_CONNECTED"));
+        data.put("externalExecutorStatus", externalExecutorStatus);
+        // productionGaps 以前是六条写死的字符串，不看实际状态：跑在 PG 上、鉴权已是
+        // REAL_SESSION 的环境里它照样报「persistent storage not enabled」和
+        // 「real auth adapter not enabled」。管理员拿这份清单判断生产就绪度会直接判错，
+        // 而这种假警报比不报更危险——没人会为了两条已经做完的事去排查。
+        // 现在只报真缺的，判据与上面几个 data.put 同源，不出现同一份数据两种说法。
+        List<String> productionGaps = new ArrayList<>();
+        if (!"POSTGRESQL_PRIMARY".equals(storageMode)) {
+            productionGaps.add("persistent storage not enabled");
+        }
+        if (!"REAL_SESSION".equals(authMode)) {
+            productionGaps.add("real auth adapter not enabled");
+        }
+        if ("TEST_STUB".equals(moduleAdapterMode)) {
+            productionGaps.add("real module HTTP adapters not enabled");
+        }
+        if (!"CONNECTED".equals(externalExecutorStatus)) {
+            productionGaps.add("EXTERNAL_EXECUTOR_NOT_CONNECTED");
+        }
+        // 这两条是真的还没做，保留。
+        productionGaps.add("real audit index sync not enabled");
+        productionGaps.add("scheduled aggregation not enabled");
+        data.put("productionGaps", productionGaps);
         data.put("moduleHealth", health);
         data.put("platformDependencies", platformDependencies(request));
         data.put("postgresTablesReady", persistence.postgresTablesReady());
