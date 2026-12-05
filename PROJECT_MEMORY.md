@@ -1656,3 +1656,28 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 `mvn package ... 2>&1 | grep -aE "BUILD|ERROR" | tail -4 && docker compose build` —— 管道退出码取的是 `tail`，编译失败也返回 0，于是**旧 jar 被打进新镜像**，容器 `Up` 时间重置，看起来像部署成功了（实际跑的是老代码）。必须 `> log 2>&1; grep -q "BUILD SUCCESS" log && docker compose build`。
 
+---
+
+## 2026-12-06 通知提示中枢（`c201fe0`）
+
+**做了什么**：`frontend/src/notify/` 下五个文件——`notifyStore.ts`（两类队列）、`notifDiff.ts`（差集/分类）、`useNotificationPolling.ts`（30s 轮询）、`NotificationHub.tsx`（信笺卡 + 右下轻提示）、`NotificationLayer.tsx`（挂在 App 上）。
+
+**三个设计判断**
+
+1. **不能只挂在 AppShell 上**：首页 `/` 不走壳（HomePage 是独立整页），挂壳＝首页永远收不到通知。改挂 `App.tsx` 的路由出口旁边，与布局无关。
+2. **必须做差集**：`/me?status=UNREAD` 每次返回同一批历史未读，直接弹＝刷新一次弹一遍。本地存 `beiming-notif-seen`（最近 200 个 id），只放行新出现的；**首轮只登记不弹**，否则新登录被十几张卡砸脸。
+3. **通知与回执分通道**：别人对我做的走右上信笺卡（6s 进度线、悬停暂停、点击跳转并标已读）；我刚做的走右下三秒轻提示；缺附件这类必须停留阅读的**不进浮层**，留在页内。
+
+**验收口径**：`vitest run src/notify` 11 条 + 全量 54 文件 284 用例；`tsc -b` 干净；线上 hash `BbOHtK1z`；真通知用可信网关头发（`X-Beiming-Actor-Roles: OWNER`），实测轮询后卡片自弹、`innerText` 含标题与正文、几何 `y=92/宽272/opacity 1`；测试数据已从 `notification_messages/recipients` 按 id 删净（27 行回到基线）。
+
+**踩到的坑（都值得记）**
+
+- **直插 DB 不生效**：`NotificationStore` 是内存态，`deliver()` 先写内存再落库，所以 `psql insert` 进去的行在 `GET /notifications/me` 里看不见。要造数据只能走 `POST /notifications/admin/messages`。
+- **MSYS 下 curl 传中文 body 会变 GBK**，接口回 `51300 notification internal error` 且无堆栈。改用 python `urllib` 发 UTF-8，一次通过。
+- **`risk_level` 只认 `LOW/MEDIUM/HIGH`**（直插时的 CHECK）；`type` 只认那十个粗粒度值。
+- **后台标签页会冻结 CSS 动画和 rAF**：卡片 `opacity` 卡在 0.86、进度条不走，截图里看着像「没渲染」。`Page.bringToFront` 之后才正常；抢拍要在前台、出现后等 350ms 再过。
+- **卡片 6 秒自散**，验证脚本要「出现即截」，间隔 10 秒的轮询检查会一直错过。
+
+**没做的（下一轮）**：铃铛徽标与侧栏通知入口未读数联动；考核/白名单/活动三处真实场景只验证了通知链路，没有在业务代码里主动调 `notify.toast()`；通用卷 `tpl-3213` 满分 15 < 及格线 18 的阻断仍在（修法：4 道通用题 `score` 5→10）。
+
+
