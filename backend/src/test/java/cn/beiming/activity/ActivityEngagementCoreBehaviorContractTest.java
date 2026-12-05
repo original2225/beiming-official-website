@@ -188,6 +188,42 @@ class ActivityEngagementCoreBehaviorContractTest {
     }
 
     @Test
+    @DisplayName("ACT-RESULT participantTotal / winnerTotal 按真实报名与奖励统计，不写死 1")
+    void resultTotalsComeFromRegistrationsAndRewards() throws Exception {
+        String activityId = createApprovedPublishedEvent("stat-event-1", 3, 1);
+        JsonNode reg1 = performJson(registerRequest(activityId, "member-user-1-token"), registerBody("stat-reg-1"), 201);
+        performJson(registerRequest(activityId, "member-user-2-token"), registerBody("stat-reg-2"), 201);
+        String registrationId = reg1.at("/data/registrationId").asText();
+        startEvent(activityId);
+        performJson(patch("/api/v1/activity/admin/registrations/" + registrationId + "/check-in")
+                        .header("Authorization", bearer("helper-token"))
+                        .header("X-Test-Now", "2026-06-01T12:30:00Z"),
+                Map.of("method", "MANUAL", "reason", "活动签到", "idempotencyKey", "stat-checkin-1"), 200);
+        completeEvent(activityId);
+
+        JsonNode beforeReward = performJson(put("/api/v1/activity/admin/events/" + activityId + "/result").header("Authorization", bearer("helper-token")),
+                Map.of("title", "活动结果", "summary", "统计", "details", "两个人参与", "reason", "录入结果", "idempotencyKey", "stat-result-1"), 200);
+        assertThat(beforeReward.at("/data/participantTotal").asInt()).isEqualTo(2);
+        assertThat(beforeReward.at("/data/winnerTotal").asInt()).isEqualTo(0);
+
+        performJson(post("/api/v1/activity/admin/events/" + activityId + "/rewards").header("Authorization", bearer("helper-token")),
+                rewardBody(registrationId, "stat-reward-1"), 201);
+
+        JsonNode afterReward = performJson(put("/api/v1/activity/admin/events/" + activityId + "/result").header("Authorization", bearer("helper-token")),
+                Map.of("title", "活动结果", "summary", "统计", "details", "两个人参与", "reason", "更新结果", "idempotencyKey", "stat-result-2"), 200);
+        assertThat(afterReward.at("/data/participantTotal").asInt()).isEqualTo(2);
+        assertThat(afterReward.at("/data/winnerTotal").asInt()).isEqualTo(1);
+
+        JsonNode published = performJson(patch("/api/v1/activity/admin/events/" + activityId + "/result/publish").header("Authorization", bearer("admin-token")),
+                Map.of("reason", "发布结果", "idempotencyKey", "stat-result-publish"), 200);
+        assertThat(published.at("/data/participantTotal").asInt()).isEqualTo(2);
+
+        JsonNode publicResult = performJson(get("/api/v1/activity/events/" + activityId + "/result"), 200);
+        assertThat(publicResult.at("/data/result/participantTotal").asInt()).isEqualTo(2);
+        assertThat(publicResult.at("/data/result/winnerTotal").asInt()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("ACT-HARDEN replays identical idempotent writes and rejects idempotency fingerprint conflicts")
     void idempotencyReplaysCreateAndRegistrationResults() throws Exception {
         Map<String, Object> eventBody = eventBody("idem-create-1");

@@ -108,7 +108,7 @@ class ActivityController {
             throw new ApiException(HttpStatus.NOT_FOUND, 49602, "activity result not found");
         }
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("result", result.view());
+        data.put("result", result.view(store.participantTotal(activity.activityId), store.winnerTotal(activity.activityId)));
         data.put("rewards", store.rewards.values().stream()
                 .filter(reward -> reward.activityId.equals(activity.activityId))
                 .map(ActivityRewardRecord::publicView)
@@ -252,7 +252,9 @@ class ActivityController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("activity", activity.adminView());
         data.put("registrationsTotal", store.countRegistrations(activity.activityId));
-        data.put("result", Optional.ofNullable(store.results.get(activity.activityId)).map(ActivityResultRecord::view).orElse(null));
+        data.put("result", Optional.ofNullable(store.results.get(activity.activityId))
+                .map(result -> result.view(store.participantTotal(activity.activityId), store.winnerTotal(activity.activityId)))
+                .orElse(null));
         data.put("rewardsTotal", store.countRewards(activity.activityId));
         data.put("contributionCandidatesTotal", store.countCandidates(activity.activityId));
         data.put("dependencySummary", Map.of("profile", "TEST_STUB", "notification", "TEST_STUB"));
@@ -630,7 +632,7 @@ class ActivityController {
             result.details = text(body, "details", "");
             result.updatedAt = now();
             store.audit("ACTIVITY_RESULT_UPSERTED", activity.activityId, result.resultId, actor.userId, "SUCCESS");
-            Map<String, Object> payload = result.view();
+            Map<String, Object> payload = result.view(store.participantTotal(activity.activityId), store.winnerTotal(activity.activityId));
             evidenceRecorder.recordResultWrite(request, "ACTIVITY_RESULT_UPSERTED", payload, HttpStatus.OK.value());
             return ok(request, payload);
         });
@@ -653,7 +655,7 @@ class ActivityController {
             activity.status = "RESULT_PUBLISHED";
             activity.updatedAt = now();
             store.audit("ACTIVITY_RESULT_PUBLISHED", activity.activityId, result.resultId, actor.userId, "SUCCESS");
-            Map<String, Object> payload = result.view();
+            Map<String, Object> payload = result.view(store.participantTotal(activity.activityId), store.winnerTotal(activity.activityId));
             evidenceRecorder.recordResultWrite(request, "ACTIVITY_RESULT_PUBLISHED", payload, HttpStatus.OK.value());
             // 这一步同时改了活动状态（RESULT_PUBLISHED），只落结果行的话重启后活动会退回 COMPLETED。
             Map<String, Object> activityPayload = activity.adminView();
@@ -1066,6 +1068,27 @@ class ActivityStore {
 
     ActivityRecord requireActivity(String activityId) {
         return findActivity(activityId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, 49600, "activity not found"));
+    }
+
+    /**
+     * 有效参与人数：确认报名、已签到、未到都算真正占过名额的人；候补和已取消/被拒不算。
+     * 之前结果里的 participantTotal 是写死的 1，跟报名表完全没关系。
+     */
+    int participantTotal(String activityId) {
+        return (int) registrations.values().stream()
+                .filter(registration -> registration.activityId.equals(activityId))
+                .filter(registration -> List.of("CONFIRMED", "CHECKED_IN", "NO_SHOW").contains(registration.status))
+                .count();
+    }
+
+    /** 获奖人数：未被撤销的奖励按用户去重。奖励还停在 PENDING_ISSUE 也算获奖，只是还没发。 */
+    int winnerTotal(String activityId) {
+        return (int) rewards.values().stream()
+                .filter(reward -> reward.activityId.equals(activityId))
+                .filter(reward -> !"REVOKED".equals(reward.status))
+                .map(reward -> reward.userId)
+                .distinct()
+                .count();
     }
 
     ActivityRegistrationRecord requireRegistration(String registrationId) {
@@ -1866,7 +1889,12 @@ class ActivityResultRecord {
         this.activityId = activityId;
     }
 
-    Map<String, Object> view() {
+    /**
+     * 结果视图。参与/获奖人数不再写死 1 —— 按活动真实报名与奖励算：
+     * participantTotal = 该活动的有效报名数（CONFIRMED / CHECKED_IN / NO_SHOW，不含候补与已取消）；
+     * winnerTotal = 该活动未被撤销的奖励按用户去重后的人数（PENDING_ISSUE 也算，奖励还没发不影响「谁获奖」）。
+     */
+    Map<String, Object> view(int participantTotal, int winnerTotal) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("resultId", resultId);
         view.put("activityId", activityId);
@@ -1874,8 +1902,8 @@ class ActivityResultRecord {
         view.put("title", title);
         view.put("summary", summary);
         view.put("details", details);
-        view.put("participantTotal", 1);
-        view.put("winnerTotal", 1);
+        view.put("participantTotal", participantTotal);
+        view.put("winnerTotal", winnerTotal);
         view.put("publishedAt", publishedAt);
         view.put("createdAt", createdAt);
         view.put("updatedAt", updatedAt);
