@@ -12,13 +12,19 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
 import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
-import { getActivities, getActivityDetail } from '../../api/modules/public'
+import { useAuthStore } from '../../store/authStore'
+import {
+  createActivityRegistration,
+  getActivities,
+  getActivityDetail,
+  getMyActivityRegistrations,
+} from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
 import {
   activityStatusLabel,
   formatMoment,
   formatRange,
-  isRegistrationOpen,
+  isActivityRegistrationOpen,
   textOf,
 } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
@@ -58,10 +64,42 @@ export function ActivityDetailPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<ActivityDetail>()
   const { data: list, run: runList } = useRequest<PageResult<ActivityBrief>>()
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+
+  // 报名面板：只有「登录 + 报名窗口开着 + 还没报过」才给按钮
+  const [myRegistration, setMyRegistration] = useState<{ registrationId: string; status?: string } | null>(null)
+  const [registering, setRegistering] = useState(false)
+  const [registerError, setRegisterError] = useState<string | null>(null)
+  const [registered, setRegistered] = useState(false)
 
   useEffect(() => {
     if (id) run(() => getActivityDetail(id) as unknown as Promise<ActivityDetail>)
   }, [run, id, reloadKey])
+
+  // 先查「我报过这个活动没有」，别让用户点了才撞 49614 重复报名
+  useEffect(() => {
+    if (!isAuthenticated || !id) {
+      setMyRegistration(null)
+      return
+    }
+    let alive = true
+    getMyActivityRegistrations({ page: 1, pageSize: 100 })
+      .then((page) => {
+        if (!alive) return
+        const rows = (page?.items ?? []) as Array<Record<string, unknown>>
+        const mine = rows.find(
+          (row) => String(row.activityId ?? '') === id && !['CANCELED', 'REJECTED'].includes(String(row.status ?? '')),
+        )
+        setMyRegistration(mine ? { registrationId: String(mine.registrationId ?? ''), status: String(mine.status ?? '') } : null)
+      })
+      .catch(() => {
+        // 查不到就当作没报过：真重复了后端会回 49614，比前端自己拿不准更准
+        if (alive) setMyRegistration(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [isAuthenticated, id])
 
   // 相邻活动：取同一列表（后端按创建时间排序）再定位当前条，没有独立接口
   useEffect(() => {
@@ -71,8 +109,38 @@ export function ActivityDetailPage() {
   const index = list?.items.findIndex((item) => item.activityId === id) ?? -1
   const previous = index > 0 ? list?.items[index - 1] : undefined
   const next = index >= 0 && list ? list.items[index + 1] : undefined
-  const open = isRegistrationOpen(data?.registrationOpenAt, data?.registrationCloseAt)
+  // 状态 + 时间双条件，对齐后端 isRegistrationOpen(Instant)：只看时间会把 RUNNING 的活动也标成"报名中"
+  const open = isActivityRegistrationOpen(data?.status, data?.registrationOpenAt, data?.registrationCloseAt)
   const body = data?.description ?? data?.summary ?? ''
+
+  const alreadyRegistered = Boolean(myRegistration) || registered
+
+  const submitRegistration = async () => {
+    if (!id) return
+    setRegistering(true)
+    setRegisterError(null)
+    try {
+      await createActivityRegistration(id, `act-reg-${id}-${Date.now()}`)
+      setRegistered(true)
+    } catch (err) {
+      // 按错误码分流：这三条都是用户能理解、也各有出路的，别一律"报名失败"
+      const code = (err as { code?: number })?.code
+      if (code === 49614) {
+        setRegistered(true)
+        setRegisterError(null)
+      } else if (code === 49612) {
+        setRegisterError('报名已经截止了，这个活动不能再报名。')
+      } else if (code === 49620) {
+        setRegisterError('这个活动只对服务器成员开放，通过考核成为成员后才能报名。')
+      } else if (code === 41000 || code === 41001 || code === 41003) {
+        setRegisterError('登录状态已失效，请重新登录后再报名。')
+      } else {
+        setRegisterError('报名没有成功，请稍后重试。')
+      }
+    } finally {
+      setRegistering(false)
+    }
+  }
 
   return (
     <PageLayout variant="public">
@@ -138,6 +206,43 @@ export function ActivityDetailPage() {
                 },
               ]} />
             </div>
+
+            {/* 报名区：只有登录且窗口开着才给按钮，没登录给去登录的出口，已报名给确认态 */}
+            {open && (
+              <div className="mt-8 border border-rim p-4">
+                {!isAuthenticated && (
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <span className="text-text-muted">报名需要先登录。</span>
+                    <Link to={ROUTES.LOGIN} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                      去登录
+                    </Link>
+                  </div>
+                )}
+
+                {isAuthenticated && alreadyRegistered && (
+                  <p className="text-xs text-jade">你已报名这个活动。开始前记得留意时间和地点。</p>
+                )}
+
+                {isAuthenticated && !alreadyRegistered && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      className="btn-ink px-5 py-2 text-xs disabled:opacity-50"
+                      disabled={registering}
+                      onClick={() => void submitRegistration()}
+                    >
+                      {registering ? '提交中…' : '立即报名'}
+                    </button>
+                    <span className="text-xs text-text-muted">
+                      {data.capacity == null
+                        ? '名额不限'
+                        : `已报 ${data.confirmedCount ?? 0} / ${data.capacity}`}
+                    </span>
+                  </div>
+                )}
+
+                {registerError && <p className="mt-2 text-xs text-oxblood">{registerError}</p>}
+              </div>
+            )}
 
             <div className="mt-8">
               {body ? (

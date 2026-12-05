@@ -13,7 +13,7 @@ import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { getActivities } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
-import { activityStatusLabel, formatRange, isRegistrationOpen, textOf } from '../../components/content/format'
+import { activityStatusLabel, formatRange, isActivityRegistrationOpen, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
 
@@ -115,7 +115,7 @@ export function ActivityListPage() {
         {!loading && !error && !!data?.items.length && (
           <ol className="space-y-3">
             {data.items.map((activity) => {
-              const open = isRegistrationOpen(activity.registrationOpenAt, activity.registrationCloseAt)
+              const open = isActivityRegistrationOpen(activity.status, activity.registrationOpenAt, activity.registrationCloseAt)
               const range = formatRange(activity.startAt, activity.endAt)
               return (
                 <li key={activity.activityId}>

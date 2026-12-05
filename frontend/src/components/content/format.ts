@@ -154,6 +154,23 @@ export function isRegistrationOpen(openAt: unknown, closeAt: unknown, now = Date
   return true
 }
 
+/**
+ * 活动是否正在报名 —— 状态和时间**双条件**。
+ *
+ * 后端 `ActivityRecord#isRegistrationOpen(Instant)` 是先卡 `status == REGISTRATION_OPEN`
+ * 再看时间窗口；前端只比时间的话，已进入 RUNNING / PUBLISHED 的活动会被错标成「报名中」，
+ * 用户点进去必然撞 49612。两处（列表、详情）都走这个函数，别再各写一份。
+ */
+export function isActivityRegistrationOpen(
+  status: unknown,
+  openAt: unknown,
+  closeAt: unknown,
+  now = Date.now(),
+): boolean {
+  if (String(status ?? '').trim() !== 'REGISTRATION_OPEN') return false
+  return isRegistrationOpen(openAt, closeAt, now)
+}
+
 /** 日历月份键：后端 /calendar/month 只认 `YYYY-MM`，传 year+month 会 400/40001 */
 export function monthKey(year: number, month: number): string {
   return `${year}-${pad(month)}`

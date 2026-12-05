@@ -509,3 +509,25 @@ export const getMemberDetail = (memberId: string) => get<unknown>(ep.profile.mem
 
 // ── 指南反馈 ──
 export const submitGuideFeedback = (guideId: string, body: unknown) => post<unknown>(ep.guide.feedback(guideId), body)
+
+// ── 活动报名 ──
+/**
+ * 活动报名。
+ *
+ * 后端 `ActivityModule#register` 的硬校验（前端别绕，也别展示成"可以带人"）：
+ * - `guestCount` 只接受 0，传别的直接 `400 40001 guestCount is not supported`；
+ * - 报名未开 `49612`、重复报名 `49614`、需要成员身份 `49620`；
+ * - 必须带 `idempotencyKey`，否则 400。
+ *
+ * 所以这里把 guestCount 固定成 0 —— 这个后端版本不支持带客。
+ */
+export const createActivityRegistration = (activityId: string, idempotencyKey: string) =>
+  post<unknown>(ep.activity.register(activityId), { guestCount: 0, idempotencyKey })
+
+/** 我报名过哪些活动。详情页用它判断「已报名」，避免让用户点了才撞 49614。 */
+export const getMyActivityRegistrations = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<unknown>>(ep.activity.meRegistrations(), { params })
+
+/** 取消报名（按报名单号，不是活动号）。 */
+export const cancelActivityRegistration = (registrationId: string, idempotencyKey: string) =>
+  post<unknown>(ep.activity.cancelRegistration(registrationId), { idempotencyKey })

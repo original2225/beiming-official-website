@@ -2057,6 +2057,12 @@ class ActivityAuditRecord {
 
 @Service
 class ActivityAuth {
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    ActivityAuth(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     Actor current(HttpServletRequest request) {
         try {
             var trusted = TrustedGatewayAuth.from(request);
@@ -2083,8 +2089,36 @@ class ActivityAuth {
             case "member-user-1-token" -> local("member-user-1", "USER", "MemberOne", "mem-001");
             case "member-user-2-token" -> local("member-user-2", "USER", "MemberTwo", "mem-002");
             case "pending-profile-token" -> local("pending-user", "USER", "PendingUser", null);
-            default -> throw new ApiException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
+            // 桩 token 都不认识时，才去问真实会话。
+            default -> realSession(header);
         };
+    }
+
+    /**
+     * 真实会话兜底。
+     *
+     * <p>2026-12-05：此前 default 一支直接抛 {@code 41003 bad token}，而活动模块是最后一个
+     * 只认硬编码 token 的模块 —— 真实用户（包括刚登录的管理员）调活动接口、点公开页「立即报名」
+     * 一律 41003，页面看起来像"按钮坏了"。content / community / guide / attendance / admin
+     * 早在 12-03 就接过 {@code AuthSessionResolver}，这里补上同一套。
+     *
+     * <p>桩 token 仍优先命中，既有测试造角色的能力不受影响。
+     *
+     * <p>已知限制：{@code ResolvedSession} 里没有 memberId，所以真实会话下 {@code memberId} 恒为
+     * {@code null}，{@code requiresMember} 的活动会对真实用户回 49620。要修得给 core 契约加字段，
+     * 会波及另外四个模块，不在本批范围。
+     */
+    private Actor realSession(String authorization) {
+        if (sessionResolver != null) {
+            cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+            if (resolver != null) {
+                var resolved = resolver.resolve(authorization);
+                if (resolved != null) {
+                    return new Actor(resolved.userId(), resolved.role(), resolved.username(), null, "REAL_SESSION");
+                }
+            }
+        }
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
     }
 
     Actor requireStaff(HttpServletRequest request) {
