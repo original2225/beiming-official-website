@@ -1595,3 +1595,35 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 **登录页踩的一个坑（前端问题，未修）**：`/login` 里有两个「登录」按钮（tab 切换 + 表单 submit），用 JS `click()` 或坐标点击都不触发提交，**只有 `form.requestSubmit()` 能登录**。要么是点击落到了 tab 按钮，要么 submit 的 onClick 依赖原生提交事件。后续做自动化登录/验收时直接用 requestSubmit，别再点按钮。
 
+## 补记 2026-12-05 12:xx：端到端跑交卷闭环，挖出「考场次根本存不住」
+
+四块交付后按「完成标准」真跑了一遍（不是只看空态）：onboarding 走完 → 开卷 → 答错 → 交卷判挂 → 后台队列看到 → 点开看到每题对错 → UI 点「放行重考」→ 放行成功。**顺手挖出三个真问题，前两个已修，第三个没修。**
+
+**1. `exam_sessions` 只写不读 + seed 每次启动清库（已修）**
+`ExamPersistence` 只有 `persistSessionWrite`，没有任何读回；更糟的是 `ExamStore.seed()` 在 `@Bean` 里**无条件执行**，而 `ExamPostgresPersistence.seed()` 开头就是 `DELETE FROM exam_sessions / exam_answer_sheets / exam_reviews / exam_handoff_snapshots`。结果：**每次重启考卷全清、`idSeq` 归零、新开的卷拿 `exam-3001` 把历史记录原地覆盖**（实测把一场 REDSTONE 待阅卷顶掉了，没有任何报错）。修法三处：① `ExamPersistence.loadSessions()` + PG 实现（jsonb 用 `::text` 取回再 `readJson`）+ Noop 返回空；② `ExamStore.loadPersistedSessions()` 读回后**把 `idSeq` 推到已有最大编号**（只填 map 不够，编号还是会撞）；③ `seed()` 先 `loadPersistedBank()` + `loadPersistedSessions()`，**有数据就整体跳过 seed**；④ `ExamPostgresPersistence.seed()` 不再 DELETE 场次/答卷/批阅/交接这些业务表。
+**验收**：重启两次后 `exam_sessions` 2 条都在、管理台 `total=2` 返回 exam-3002/exam-3001（新场次编号推进，不再覆盖）。`Exam*Test` 17/17 绿。
+
+**2. 通知只在「要人工阅卷」时才发（设计如此，别当成 bug）**
+`submit()` 里 `if ("PENDING_MANUAL_REVIEW".equals(session.status)) notifyStaffOfSubmission(...)`。全客观题的 GENERAL 卷自动判分 → `AUTO_FAILED` → **不发通知**，这是刻意的（自动出结果的没人工可看）。要验通知必须走 **REDSTONE**（`tpl-redstone` 有 30 分 `SHORT_TEXT`）。实测交一场 REDSTONE 后 `admin`（seed 账号，密码 `Password12345`）的 `/api/v1/notifications/me` 收到「有新的考核卷待阅 → `/admin/exams?session=exam-3009`」。
+
+**3. 通知「内存有、库里没有」（未修，交接）**
+同一次交卷后 `notification_messages` / `notification_recipients` **仍是 0 行**。对照组：后台 `POST /notifications/admin/messages`（`createMessage`）能立刻落库 1 行 —— 说明 `NotificationPersistence` 的 PG 实现本身没问题，问题在 `deliver()` 这条路径（挂 `@Transactional`、外层 exam 事务里被吞？）。`exam_sessions.notification_status` 的 `DELIVERED` 也**不是真实投递结果**：`notificationStatus()` 只认测试头 `X-Test-Notification-Mode`，其余一律返回 DELIVERED。**重启即丢，等于这条通知从来没真发出去过。**
+
+**还没验到的**：人工判分（`manual-review` 给简答打分）与「剔除资格」（前置要 PASSED 卷）都还没在真容器里点过。
+
+**测试账号 OK 了**：`owner` / `admin` / `helper` / `user` 的 seed 密码是 **`Password12345`**（`AuthModule.seedLocalDevDataIfEmpty` 里写死的），不用猜。`huachan` 是他本人号。自动化登录用 `form.requestSubmit()`。
+
+## 补记 2026-12-05 19:xx：P6 公开侧两项（下载量 / 成员组）—— 底子都在，比 plan 估的小
+
+花蝉问完 P6 那两条「要新端点」的功能是做什么的，让按最优方案推进。查代码后发现只有一条真需要新端点：
+
+**1. 资源下载量（`downloads`，不是新端点）**
+`resource_download_records` 表早就有，下载成功后 `persistWrite` 会 INSERT（`ResourceModule` 399 行），**但从来没人聚合**，公开 view 也没有这个字段。做法：`ResourcePersistence` 加 `downloadCounts()`（PG 一次 `GROUP BY resource_id`，Noop 返回空 Map）；`publicResources` 先取一次 counts 再套进每条 `publicSummary(item, counts)`，`publicResource` / `publicResourceBySlug` 同理。**不能在 view 里逐条查**，那是 N+1。前端 `mapResource` 其实早就在读 `resource.downloads`、`ResourceSummary.downloads` 也早有类型，只是没人渲染——这次只加卡片 `↓ N`（0 不显示）与详情「累计下载 N 次」。
+
+**2. 公开成员组列表（`GET /api/v1/profile/groups`，唯一真新增端点）**
+`GET /profile/members` **本来就支持 `groupId` 参数**，缺的只是组清单本身；管理端 `GET /admin/groups` 要 HELPER 以上，公开页拿不到。做法：`ProfileController` 加公开只读 `GET /groups` → `store.publicGroups()`，字段只留 `groupId/name/description/color/sortOrder/memberCount`，不带 `archived` 和时间戳。`memberCount` **只数 `visibility=PUBLIC`**，与 `publicMembers` 同口径——否则标签写「12 人」点进去只有 3 个。前端 `MemberListPage` 渲染标签栏（全部 + 各组 + 人数），点击把 `groupId` 带进请求并回第一页；**清单拿不到就整排不显示**，成员列表照旧可用。
+
+**验收**：资源契约加「公开列表每条都带 `downloads` 且 ≥ 0」；档案契约加「`/profile/groups` 200 + items 数组 + total 数字」。前端两页 11/11 绿、`tsc -p tsconfig.app.json` 0 错。文档写进 `docs/api-reference.md` 两处（resource 公开字段 / profile 公开成员接口）。
+
+**踩的坑**：改 `BusinessCoreProfileContractCases` 时 `old_string` 把 `mvc.perform(get("/members").param("page","0"))` 两行一起吃掉了，留下悬空的 `.andExpect(...)` 编译不过。patch 的 `old_string` 里**每一行都会消失**，不想删的必须显式写回 `new_string`。
+

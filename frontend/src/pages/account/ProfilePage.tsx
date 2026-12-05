@@ -675,9 +675,9 @@ export function ProfilePage() {
           </section>
 
           <section className="panel-ink p-5">
-            <CardTitle>我的身份</CardTitle>
+            <CardTitle>我的方向</CardTitle>
             <dl className="mt-2 divide-y divide-ink/10">
-              <InfoRow label="准入方向">
+              <InfoRow label="生电服方向">
                 {data?.reviewDirection
                   ? <span className="text-indigo-ink">{DIRECTION_LABEL[data.reviewDirection] ?? data.reviewDirection}</span>
                   : <span className="text-text-muted">未填写</span>}
@@ -690,6 +690,9 @@ export function ProfilePage() {
                   : <span className="text-text-muted">未填写</span>}
               </InfoRow>
             </dl>
+            <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
+              两项都可以不填：只玩生电就选方向，只玩整合包就写标签，两个都玩就都填，都不玩留空即可。
+            </p>
             {data?.memberId && !editingIdentity && (
               <button
                 type="button"
@@ -706,13 +709,13 @@ export function ProfilePage() {
             {data?.memberId && editingIdentity && (
               <div className="mt-3 grid gap-3">
                 <label className="grid gap-1 text-[11px] text-text-secondary">
-                  生电准入方向
+                  生电服方向
                   <select
                     value={draftDirection}
                     onChange={(e) => setDraftDirection(e.target.value)}
                     className="rounded-md border border-ink/15 bg-transparent px-2.5 py-1.5 text-sm text-text-primary focus:border-indigo/50 focus:outline-none"
                   >
-                    <option value="">不填（只玩整合包）</option>
+                    <option value="">暂不填</option>
                     {Object.entries(DIRECTION_LABEL).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
                     ))}
