@@ -874,7 +874,11 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
             notificationPublisher.deliver(
                     "有新的考核卷待阅",
                     who + " 交了" + directionLabel(session.reviewDirection) + "方向的考核卷，等人工阅卷。",
-                    "EXAM_SUBMISSION",
+                    // type 必须落在 notification_messages_type_check 白名单里
+                    // （SYSTEM/AUDIT/WHITELIST/EXAM/CONTENT/RESOURCE/ATTENDANCE/COMMUNITY/ACTIVITY/OPS）。
+                    // 写 EXAM_SUBMISSION 这种细分值会被 CHECK 直接拒掉，异常又被下面的 catch 吞掉，
+                    // 表现成「交卷很快、通知从来没到」。细分语义交给 sourceModule + sourceId 承载。
+                    "EXAM",
                     "EXAM",
                     session.sessionId,
                     "/admin/exams?session=" + session.sessionId,

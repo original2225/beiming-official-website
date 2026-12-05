@@ -211,9 +211,10 @@ class BusinessCoreApiContractTest {
         // 187 → 188：游戏服插件上报游玩事件（POST /profile/internal/play-sessions/events）。
         // 188 → 190：邀请码用户侧两条（GET /auth/me/invitations、
         // GET /auth/me/invitations/{invitationId}/usage-records）。
+        // 190 → 191：成员名录支持按组筛选，新增公开只读 GET /api/v1/profile/groups（2026-12-05，P6）。
         // 注意：本 context 只扫 core/auth/profile/notification/content/serverstatus/resource/admin，
         // 不含 exam —— 剔除考核资格端点不在这里计数，别跟着加。
-        assertThat(apiRouteMappings).isEqualTo(190);
+        assertThat(apiRouteMappings).isEqualTo(191);
         assertThat(apiRoutes).contains(
                 "/api/v1/auth/me",
                 "/api/v1/auth/me/profile",

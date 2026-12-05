@@ -2,6 +2,8 @@ package cn.beiming.notification;
 
 import cn.beiming.auth.AuthRecipientDirectory;
 import cn.beiming.guide.GuideContentEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,8 @@ import java.util.Set;
  */
 @Component
 class GuideNotificationListener {
+
+    private static final Logger LOG = LoggerFactory.getLogger(GuideNotificationListener.class);
 
     private final NotificationDelivery delivery;
     private final AuthRecipientDirectory recipientDirectory;
@@ -39,10 +43,14 @@ class GuideNotificationListener {
             if (recipients.isEmpty()) {
                 return;
             }
-            delivery.deliver(titleFor(event), event.detail(), event.kind(), "GUIDE",
+            // type 必须是 notification_messages_type_check 白名单内的值；event.kind() 是
+            // GUIDE_UPDATED 这类细分值，会被 CHECK 拒掉。细分语义进 sourceModule/sourceId，
+            // 文案由 titleFor(event) 承担。
+            delivery.deliver(titleFor(event), event.detail(), "CONTENT", "GUIDE",
                     event.targetId(), event.actionUrl(), recipients);
-        } catch (RuntimeException ignored) {
-            // 通知失败不参与主流程成败。
+        } catch (RuntimeException exception) {
+            // 通知失败不参与主流程成败，但必须留痕：静默吞掉会让「通知从来没到」无人察觉。
+            LOG.warn("guide notification failed: kind={} target={}", event.kind(), event.targetId(), exception);
         }
     }
 

@@ -46,6 +46,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
 class WhitelistModule {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WhitelistModule.class);
+
     @Bean
     WhitelistStore whitelistStore(WhitelistTestControls testControls, WhitelistPersistence whitelistPersistence,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ExamHandoffResolver> examHandoffResolver,
@@ -324,6 +326,7 @@ class WhitelistController {
 }
 
 class WhitelistStore {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WhitelistStore.class);
     private static final String NOW = "2026-05-23T12:00:00Z";
     private static final Set<String> APPLICATION_STATUSES = Set.of("DRAFT", "PENDING_REVIEW", "UNDER_REVIEW", "NEEDS_SUPPLEMENT", "SUPPLEMENT_SUBMITTED", "APPROVAL_BLOCKED", "APPROVED", "REJECTED", "WITHDRAWN", "REMOVED", "REAPPLYING", "ARCHIVED");
     private static final Set<String> RESULTS = Set.of("PENDING", "NEEDS_SUPPLEMENT", "APPROVED", "REJECTED", "WITHDRAWN", "REMOVED");
@@ -808,13 +811,17 @@ class WhitelistStore {
             notificationPublisher.deliver(
                     "有新的入服申请待审",
                     who + " 提交了" + kind + "（" + direction + " · " + server + "），等初筛。",
-                    "WHITELIST_APPLICATION_SUBMITTED",
+                    // type 必须是 notification_messages_type_check 白名单内的值；
+                    // 细分值 WHITELIST_APPLICATION_SUBMITTED 会被 CHECK 拒掉。
+                    "WHITELIST",
                     "WHITELIST",
                     app.applicationId,
                     "/admin/approvals?application=" + app.applicationId,
                     targets);
-        } catch (RuntimeException ignored) {
-            // 通知是副作用：投递失败不能让申请报错
+        } catch (RuntimeException exception) {
+            // 通知是副作用：投递失败不能让申请报错；但必须留痕，
+            // 静默吞掉会让「通知从来没到」这类事故一直没人发现。
+            LOG.warn("whitelist application notification failed: application={}", app.applicationId, exception);
         }
     }
 

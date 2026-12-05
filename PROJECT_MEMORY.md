@@ -1606,8 +1606,8 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **2. 通知只在「要人工阅卷」时才发（设计如此，别当成 bug）**
 `submit()` 里 `if ("PENDING_MANUAL_REVIEW".equals(session.status)) notifyStaffOfSubmission(...)`。全客观题的 GENERAL 卷自动判分 → `AUTO_FAILED` → **不发通知**，这是刻意的（自动出结果的没人工可看）。要验通知必须走 **REDSTONE**（`tpl-redstone` 有 30 分 `SHORT_TEXT`）。实测交一场 REDSTONE 后 `admin`（seed 账号，密码 `Password12345`）的 `/api/v1/notifications/me` 收到「有新的考核卷待阅 → `/admin/exams?session=exam-3009`」。
 
-**3. 通知「内存有、库里没有」（未修，交接）**
-同一次交卷后 `notification_messages` / `notification_recipients` **仍是 0 行**。对照组：后台 `POST /notifications/admin/messages`（`createMessage`）能立刻落库 1 行 —— 说明 `NotificationPersistence` 的 PG 实现本身没问题，问题在 `deliver()` 这条路径（挂 `@Transactional`、外层 exam 事务里被吞？）。`exam_sessions.notification_status` 的 `DELIVERED` 也**不是真实投递结果**：`notificationStatus()` 只认测试头 `X-Test-Notification-Mode`，其余一律返回 DELIVERED。**重启即丢，等于这条通知从来没真发出去过。**
+**3. 通知「内存有、库里没有」（2026-12-05 已修，根因是 CHECK 不是事务）**
+同一次交卷后 `notification_messages` / `notification_recipients` **仍是 0 行**，但 `GET /notifications/me` 能看到 —— 因为内存 `messages.put` 在持久化之前。**真根因**：`notification_messages` 有 `notification_messages_type_check`，只允许 `SYSTEM/AUDIT/WHITELIST/EXAM/CONTENT/RESOURCE/ATTENDANCE/COMMUNITY/ACTIVITY/OPS`；四个调用方全传了自编细分值（`EXAM_SUBMISSION` / `COMMUNITY_REPORT` / `WHITELIST_APPLICATION_SUBMITTED` / `event.kind()`），INSERT 全被拒，而每处外面都套着 `catch (RuntimeException ignored)` 静默吞掉。次因：`notification_recipients.recipient_display_name_snapshot` NOT NULL，`deliver()` 传 null。修法：type 改白名单值、displayName 传空串+持久层兜底、三处 catch 补 LOG.warn（`CommunityStore`/`WhitelistStore` 的 Logger 必须加在这两个内部类上）。`exam_sessions.notification_status` 的 `DELIVERED` **仍是假值**（只认测试头），要准得用 `deliver()` 返回值赋值。
 
 **还没验到的**：人工判分（`manual-review` 给简答打分）与「剔除资格」（前置要 PASSED 卷）都还没在真容器里点过。
 
@@ -1626,4 +1626,28 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **验收**：资源契约加「公开列表每条都带 `downloads` 且 ≥ 0」；档案契约加「`/profile/groups` 200 + items 数组 + total 数字」。前端两页 11/11 绿、`tsc -p tsconfig.app.json` 0 错。文档写进 `docs/api-reference.md` 两处（resource 公开字段 / profile 公开成员接口）。
 
 **踩的坑**：改 `BusinessCoreProfileContractCases` 时 `old_string` 把 `mvc.perform(get("/members").param("page","0"))` 两行一起吃掉了，留下悬空的 `.andExpect(...)` 编译不过。patch 的 `old_string` 里**每一行都会消失**，不想删的必须显式写回 `new_string`。
+
+## 补记 2026-12-05 21:xx：通知落库修好了（一处 CHECK 牵出四个模块）+ 后台答卷消失
+
+**1. 通知从来不落库，根因是 `type` 踩了 CHECK 白名单**
+
+`notification_messages` 有 `notification_messages_type_check`，只允许 `SYSTEM/AUDIT/WHITELIST/EXAM/CONTENT/RESOURCE/ATTENDANCE/COMMUNITY/ACTIVITY/OPS`。而**四个调用方各自编了细分值**：`EXAM_SUBMISSION`（exam 交卷）、`COMMUNITY_REPORT`（社区举报）、`WHITELIST_APPLICATION_SUBMITTED`（入服申请）、`event.kind()` 如 `GUIDE_UPDATED`（指南事件）。这些 INSERT 全被约束拒掉，而每个调用点外面都套着 `catch (RuntimeException ignored)` —— 业务照常返回成功，通知一条都没到过。
+
+能查到、但库里没有的原因：`NotificationStore.deliver()` 先把消息 `messages.put` 进内存、再调 `persistence.seedMessage`，所以同进程内 `GET /notifications/me` 看得见，重启就没了。
+
+次因：`notification_recipients.recipient_display_name_snapshot` 是 **NOT NULL**，`deliver()` 构造收件人时传 `null`，就算 type 对了也会违约。
+
+修法四处：① 四个调用方 type 改白名单值（`EXAM` / `COMMUNITY` / `WHITELIST` / `CONTENT`），细分语义交给 `sourceModule + sourceId`；② `deliver()` 的 displayName 传空串，持久层 `upsertRecipient` 再兜一层 `null → ""`；③ 三处静默 catch 补 `LOG.warn`（exam 那边早就有）；④ `CommunityStore` / `WhitelistStore` 的 Logger **必须加在这两个内部类自己身上**，加到外层 `@Configuration` 主类编译报「找不到符号」。
+
+**验收（真容器）**：onboarding → REDSTONE 开卷 → 交卷 → `notification_messages` 1 行（type=EXAM）+ `notification_recipients` 4 行（OWNER/ADMIN/HELPER）；`admin`、`helper` 的 `GET /notifications/me?page=1` 都返回 `total=1`「有新的考核卷待阅」。通知测试 46/46 绿。
+
+**遗留**：`exam_sessions.notification_status` 仍由测试头 `X-Test-Notification-Mode` 驱动，不是真实投递结果；要准得在 `submit()` 里用 `deliver()` 的返回值赋值。
+
+**2. 后台点完动作，右侧答卷变「这份卷子没有题目记录」**
+
+`AdminExamsPage` 的 `allowRetake` / `revokeQualification` / `manualReview` 都用 `setDetail(动作响应)` 覆盖详情，而动作响应只有状态快照、没有 `paper` —— `questions` 取自 `detail.paper.questions`，于是立刻变空。改成动作后 `await open(detail.sessionId)` 重新拉一次完整详情（`manualReview` 仍用响应里的 `scoreSummary` 做文案）。`tsc` 0 错、`AdminExamsPage.test.tsx` 10/10 绿。
+
+**3. 踩坑：假部署**
+
+`mvn package ... 2>&1 | grep -aE "BUILD|ERROR" | tail -4 && docker compose build` —— 管道退出码取的是 `tail`，编译失败也返回 0，于是**旧 jar 被打进新镜像**，容器 `Up` 时间重置，看起来像部署成功了（实际跑的是老代码）。必须 `> log 2>&1; grep -q "BUILD SUCCESS" log && docker compose build`。
 

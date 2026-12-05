@@ -230,7 +230,9 @@ export function AdminExamsPage() {
         reason: reason.trim(),
         idempotencyKey: newKey('review'),
       })
-      setDetail(updated)
+      // 动作响应不含 paper/answerSheet，只拿它取判定结果做文案；详情必须重拉，
+      // 否则右侧答卷同样会被冲成「没有题目记录」。
+      await open(detail.sessionId)
       setPublicComment('')
       setInternalNote('')
       setReason('')
@@ -258,11 +260,13 @@ export function AdminExamsPage() {
     setActionError(null)
     setNotice(null)
     try {
-      const updated = await allowExamRetake(detail.sessionId, {
+      await allowExamRetake(detail.sessionId, {
         idempotencyKey: newKey('retake'),
         reason: reason.trim(),
       })
-      setDetail(updated)
+      // 动作响应只是状态快照，不含 paper / answerSheet；直接 setDetail 会把右侧答卷冲成
+      // 「这份卷子没有题目记录」。重新拉一次完整详情，题目和考生作答都还在。
+      await open(detail.sessionId)
       setReason('')
       setNotice('已放行，考生可以再开一次卷。')
       await load()
@@ -283,11 +287,12 @@ export function AdminExamsPage() {
     setActionError(null)
     setNotice(null)
     try {
-      const updated = await revokeExamQualification(detail.sessionId, {
+      await revokeExamQualification(detail.sessionId, {
         idempotencyKey: newKey('revoke'),
         reason: reason.trim(),
       })
-      setDetail(updated)
+      // 同放行重考：动作响应不含答卷，必须重拉，否则右侧立刻变成「没有题目记录」。
+      await open(detail.sessionId)
       setReason('')
       setNotice('本场成绩已作废，考生重新考核即可；成员身份没有变动。')
       await load()

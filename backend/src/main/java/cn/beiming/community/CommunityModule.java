@@ -47,6 +47,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
 class CommunityModule {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CommunityModule.class);
+
     /** 附件目录：默认落在 /app/data/community-media（volume 已覆盖 /app/data）。 */
     @Bean
     CommunityMediaStorage communityMediaStorage(
@@ -770,6 +772,7 @@ class CommunityController {
 }
 
 class CommunityStore {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CommunityStore.class);
 
     /** 处置人填的文案优先，没填才退回英文动作名 —— 审计里写「review post」等于没写。 */
     private static String orDefault(String value, String fallback) {
@@ -1663,13 +1666,17 @@ class CommunityStore {
             notificationDelivery.deliver(
                     "新的社区举报",
                     "有人举报了一条" + kind + "，原因：" + reasonLabel(report.reasonType) + "。请到举报处理台查看。",
-                    "COMMUNITY_REPORT",
+                    // type 必须是 notification_messages_type_check 白名单内的值；
+                    // 细分值 COMMUNITY_REPORT 会被 CHECK 拒掉，异常被下面 catch 静默吞掉。
+                    "COMMUNITY",
                     "COMMUNITY",
                     report.reportId,
                     "/admin/reports",
                     targets);
-        } catch (RuntimeException ignored) {
-            // 通知是副作用：投递失败不能让举报本身报错
+        } catch (RuntimeException exception) {
+            // 通知是副作用：投递失败不能让举报本身报错；但必须留痕，
+            // 静默吞掉会让「通知从来没到」这类事故一直没人发现。
+            LOG.warn("community report notification failed: report={}", report.reportId, exception);
         }
     }
 

@@ -720,7 +720,9 @@ class NotificationPostgresPersistence implements NotificationPersistence {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (notification_id, recipient_user_id) DO UPDATE SET recipient_display_name_snapshot = EXCLUDED.recipient_display_name_snapshot, status = EXCLUDED.status, delivery_status = EXCLUDED.delivery_status, failure_reason = EXCLUDED.failure_reason, read_at = EXCLUDED.read_at, archived_at = EXCLUDED.archived_at, delivered_at = EXCLUDED.delivered_at, updated_at = EXCLUDED.updated_at
                 """,
-                UUID.randomUUID(), message.notificationId, recipient.recipientUserId, recipient.recipientDisplayNameSnapshot, recipient.status, recipient.deliveryStatus, recipient.failureReason,
+                UUID.randomUUID(), message.notificationId, recipient.recipientUserId,
+                recipient.recipientDisplayNameSnapshot == null ? "" : recipient.recipientDisplayNameSnapshot,
+                recipient.status, recipient.deliveryStatus, recipient.failureReason,
                 timestamp(recipient.readAt), timestamp(recipient.archivedAt), timestamp(recipient.deliveredAt), timestamp(message.createdAt), timestamp(now()));
     }
 
@@ -1191,7 +1193,10 @@ class NotificationStore {
         String id = "msg_" + UUID.randomUUID();
         List<NotificationRecipient> recipients = new ArrayList<>();
         for (String userId : unique) {
-            recipients.add(new NotificationRecipient(userId, null, "UNREAD", "DELIVERED", null, now()));
+            // recipient_display_name_snapshot 是 NOT NULL（V*__notification 迁移写死）。这里没有
+            // 登录态、也没引 auth 依赖，取不到展示名就传空串 —— 传 null 会让 INSERT 直接违约，
+            // 异常还会被业务侧的 catch 吞掉，表现成「内存里有、库里没有」的假投递。
+            recipients.add(new NotificationRecipient(userId, "", "UNREAD", "DELIVERED", null, now()));
         }
         NotificationMessage message = new NotificationMessage(id, title, body, type, List.of("IN_APP"),
                 sourceModule, sourceId, "LOW", actionUrl, null, null, null, null, "system", now(), null);
