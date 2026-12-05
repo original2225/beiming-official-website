@@ -1080,6 +1080,14 @@ class GuideStore {
         category.put("description", optionalString(body, "description", null));
         category.put("icon", optionalString(body, "icon", null));
         category.put("sortOrder", intValue(body.getOrDefault("sortOrder", 20)));
+        // 父分类：只接受存在且未归档的分类。源文档里有「2.4 玩家指南」这种子级，
+        // 但指向一个不存在的 id 会让前端树凭空断枝，所以先挡住。
+        String parentId = optionalString(body, "parentId", null);
+        if (parentId != null) {
+            Map<String, Object> parent = requireCategory(parentId);
+            if (bool(parent.get("archived"))) throw new GuideException(400, 40001, "validation failed");
+        }
+        category.put("parentId", parentId);
         audit(actor, id, "GUIDE_CATEGORY_CREATED", "SUCCESS", null, category, requiredString(body, "reason"));
         idempotent(idemKey, body, category);
         return category;
@@ -1097,6 +1105,22 @@ class GuideStore {
         if (body.containsKey("description")) category.put("description", body.get("description"));
         if (body.containsKey("enabled")) category.put("enabled", bool(body.get("enabled")));
         if (body.containsKey("sortOrder")) category.put("sortOrder", intValue(body.get("sortOrder")));
+        if (body.containsKey("parentId")) {
+            String parentId = optionalString(body, "parentId", null);
+            if (parentId != null) {
+                if (parentId.equals(categoryId)) throw new GuideException(400, 40001, "validation failed");
+                Map<String, Object> parent = requireCategory(parentId);
+                if (bool(parent.get("archived"))) throw new GuideException(400, 40001, "validation failed");
+                // 防成环：A→B→A 会让前端的树递归到栈溢出，沿父链往上撞回自己就拒。
+                String cursor = parentId;
+                for (int guard = 0; cursor != null && guard < 64; guard++) {
+                    if (cursor.equals(categoryId)) throw new GuideException(400, 40001, "validation failed");
+                    Map<String, Object> up = categories.get(cursor);
+                    cursor = up == null ? null : (String) up.get("parentId");
+                }
+            }
+            category.put("parentId", parentId);
+        }
         category.put("updatedAt", now());
         audit(actor, categoryId, "GUIDE_CATEGORY_UPDATED", "SUCCESS", null, category, requiredString(body, "reason"));
         Map<String, Object> value = new LinkedHashMap<>(category);
@@ -1506,7 +1530,7 @@ class GuideStore {
 
     private Map<String, Object> publicCategory(Map<String, Object> category) {
         if (category == null) return null;
-        return mapOf("categoryId", category.get("categoryId"), "name", category.get("name"), "slug", category.get("slug"), "description", category.get("description"), "icon", category.get("icon"), "sortOrder", category.get("sortOrder"), "enabled", category.get("enabled"), "archived", category.get("archived"), "createdAt", category.get("createdAt"), "updatedAt", category.get("updatedAt"), "archivedAt", category.get("archivedAt"));
+        return mapOf("categoryId", category.get("categoryId"), "name", category.get("name"), "slug", category.get("slug"), "description", category.get("description"), "icon", category.get("icon"), "sortOrder", category.get("sortOrder"), "parentId", category.get("parentId"), "enabled", category.get("enabled"), "archived", category.get("archived"), "createdAt", category.get("createdAt"), "updatedAt", category.get("updatedAt"), "archivedAt", category.get("archivedAt"));
     }
 
     private Map<String, Object> publicChannel(Map<String, Object> channel) {
