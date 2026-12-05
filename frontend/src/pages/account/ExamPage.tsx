@@ -38,6 +38,7 @@ import {
   submitExam, allowExamRetake, getOnboardingProgress } from '../../api/modules/account'
 import { newIdempotencyKey } from '../../utils/idempotency'
 import { ROUTES } from '../../constants/routes'
+import { notify } from '../../notify/notifyStore'
 import { describeApiError } from '../../api/errorMessages'
 import { EXAM_STATUS_LABELS, EXAM_STATUS_TONE } from '../../constants/admission'
 import { ApiError } from '../../types/api'
@@ -581,6 +582,8 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
       setPaper(null)
       setCurrentSession(null)
       setExamNotice('试卷已提交。判分完成后，结果会出现在下面的考核记录里。')
+      // 页内提示留着（判分是后面的事），右下再给一条「刚刚做成了」的回执
+      notify.toast('试卷已提交，判分结果会出现在考核记录里')
       refreshCurrent()
       refreshProgress()
       void run(() => getMyExamSessions({ page, pageSize }))

@@ -14,11 +14,13 @@ import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuthStore } from '../../store/authStore'
 import {
+  cancelActivityRegistration,
   createActivityRegistration,
   getActivityDetail,
   getMyActivityRegistrations,
 } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
+import { notify } from '../../notify/notifyStore'
 import {
   activityStatusLabel,
   formatMoment,
@@ -120,8 +122,31 @@ export function ActivityDetailPage() {
     setRegistering(true)
     setRegisterError(null)
     try {
-      await createActivityRegistration(id, `act-reg-${id}-${Date.now()}`)
+      const created = (await createActivityRegistration(id, `act-reg-${id}-${Date.now()}`)) as
+        | { registrationId?: string }
+        | undefined
       setRegistered(true)
+      // 报名成功给一条可撤销的回执：报错了能当场退，不用再翻「我的报名」。
+      // 拿不到 registrationId 就不给撤销按钮 —— 点了没反应比没有按钮更糟。
+      const registrationId = created?.registrationId
+      notify.toast(
+        '报名成功',
+        registrationId
+          ? {
+              actionLabel: '撤销',
+              onAction: () => {
+                void cancelActivityRegistration(registrationId, `act-cancel-${registrationId}-${Date.now()}`)
+                  .then(() => {
+                    setRegistered(false)
+                    notify.toast('已取消报名')
+                  })
+                  .catch((err: { code?: number }) => {
+                    notify.toast(err?.code === 49613 ? '报名已锁定，不能再取消' : '取消失败，请到「我的报名」里处理')
+                  })
+              },
+            }
+          : undefined,
+      )
     } catch (err) {
       // 按错误码分流：这三条都是用户能理解、也各有出路的，别一律"报名失败"
       const code = (err as { code?: number })?.code

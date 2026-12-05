@@ -32,6 +32,7 @@ import {
 import { describeApiError } from '../../api/errorMessages'
 import { ApiError } from '../../types/api'
 import { ROUTES } from '../../constants/routes'
+import { notify } from '../../notify/notifyStore'
 import {
   WHITELIST_STATUS_LABELS,
   WHITELIST_STATUS_TONE,
@@ -332,6 +333,7 @@ export function WhitelistPage() {
       setFeedback(created?.status === 'APPROVED'
         ? { tone: 'ok', text: '申请已通过，白名单已发放，可以直接进服。' }
         : { tone: 'ok', text: '申请已提交，已进入待审核队列，审核结果会显示在下方进度中。' })
+      notify.toast(created?.status === 'APPROVED' ? '白名单已发放，可以进服了' : '申请已提交，等人工复核')
       await run(() => getMyWhitelistApplications())
     } catch (e) {
       setFeedback({
