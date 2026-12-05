@@ -27,6 +27,7 @@ import {
 } from '../../api/modules/account'
 import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
+import { useNotifyStore } from '../../notify/notifyStore'
 import type { NotificationSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 
@@ -70,6 +71,15 @@ export function NotificationPage() {
     runUnread(() => getUnreadCount())
   }, [runUnread])
 
+  /**
+   * 未读数同步到公共 store：侧栏「通知」徽标读的是那一份。
+   * 这里读、那里显示 —— 各存一份迟早对不上（读完一条侧栏还挂着旧数字）。
+   */
+  const setUnread = useNotifyStore((state) => state.setUnread)
+  useEffect(() => {
+    if (typeof unread?.unreadCount === 'number') setUnread(unread.unreadCount)
+  }, [unread, setUnread])
+
   useEffect(() => {
     run(() =>
       getMyNotifications({
@@ -88,6 +98,8 @@ export function NotificationPage() {
     setActionError(null)
     try {
       await markNotificationRead(notification.notificationId)
+      // 页面上读过了，右上角那张卡还挂着就是两份状态
+      useNotifyStore.getState().dismissNotice(notification.notificationId)
       run(() =>
         getMyNotifications({ page, pageSize, status: status || undefined, type: type || undefined }),
       )
@@ -132,6 +144,7 @@ export function NotificationPage() {
     setActionError(null)
     try {
       await markAllNotificationsRead()
+      useNotifyStore.getState().clearNotices()
       reset()
       run(() => getMyNotifications({ page: 1, pageSize, status: status || undefined, type: type || undefined }))
       refreshUnread()

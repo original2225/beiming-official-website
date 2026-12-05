@@ -46,9 +46,11 @@ function NoticeCard({ item }: { item: NotifyNotice }) {
 
   const open = () => {
     if (item.notificationId) {
-      void markNotificationRead(item.notificationId).catch(() => {
-        // 标已读失败不拦跳转
-      })
+      void markNotificationRead(item.notificationId)
+        .then(() => useNotifyStore.getState().dropOneUnread())
+        .catch(() => {
+          // 标已读失败不拦跳转，也不动未读数（否则侧栏和真实状态对不上）
+        })
     }
     dismiss(item.key)
     if (item.to) navigate(item.to)

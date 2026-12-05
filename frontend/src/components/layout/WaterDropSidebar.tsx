@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
+import { useNotifyStore } from '../../notify/notifyStore'
 import { cn } from '../../utils/cn'
 
 /**
@@ -88,6 +89,8 @@ export function WaterDropSidebar() {
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuthStore()
+  /** 未读数来自公共 store（轮询与通知页都会写），侧栏只负责显示 */
+  const unread = useNotifyStore((state) => state.unread)
 
   const open = mode === 'open'
 
@@ -436,6 +439,13 @@ export function WaterDropSidebar() {
             >
               <Icon className="bm-drop-icon" strokeWidth={1.6} aria-hidden />
               <span className="bm-drop-label">{label}</span>
+              {/* 未读徽标：只在「通知」这一项、且有未读时出现。数字来自公共 store，
+                  轮询拿到、通知页读完都会写进去，所以这里不会停在旧数字上。 */}
+              {to === ROUTES.NOTIFICATIONS && unread > 0 ? (
+                <span className="bm-drop-badge" aria-label={`${unread} 条未读通知`}>
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              ) : null}
             </Link>
           ))}
         </nav>

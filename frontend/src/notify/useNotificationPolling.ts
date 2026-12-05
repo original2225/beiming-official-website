@@ -32,6 +32,9 @@ export function useNotificationPolling(): void {
         const page = await getMyNotifications({ page: 1, pageSize: 10, status: 'UNREAD' })
         if (cancelled) return
 
+        // 未读列表的 total 就是未读条数，不用再单独打一次 unread-count
+        useNotifyStore.getState().setUnread(page.total)
+
         const seen = readSeen()
         const fresh = pickNew(page.items, seen)
         writeSeen(mergeSeen(seen, page.items))

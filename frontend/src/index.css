@@ -2258,3 +2258,24 @@
     max-width: none;
   }
 }
+
+/* 侧栏「通知」项的未读徽标（2026-12-06）。收起态只有图标，徽标压在图标右上角；
+   展开态标签在右，徽标仍贴项右上，不跟着文字跑。 */
+.bm-drop-badge {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--color-cinnabar);
+  color: var(--color-rice-50);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  line-height: 15px;
+  text-align: center;
+  letter-spacing: 0.02em;
+  box-shadow: 0 0 0 2px var(--color-rice-100);
+  pointer-events: none;
+}

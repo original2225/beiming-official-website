@@ -80,6 +80,30 @@ describe('notifyStore 队列', () => {
     expect(notices[0].title).toBe('新标题')
   })
 
+  it('未读数会被夹到合法范围，读完一条不会减成负数', () => {
+    useNotifyStore.getState().setUnread(5)
+    expect(useNotifyStore.getState().unread).toBe(5)
+
+    useNotifyStore.getState().dropOneUnread()
+    expect(useNotifyStore.getState().unread).toBe(4)
+
+    // 服务端给负数或脏值一律当 0，别让徽标显示 -1
+    useNotifyStore.getState().setUnread(-3)
+    expect(useNotifyStore.getState().unread).toBe(0)
+    useNotifyStore.getState().dropOneUnread()
+    expect(useNotifyStore.getState().unread).toBe(0)
+  })
+
+  it('全部已读时 clearNotices 只收卡，不动右下回执', () => {
+    useNotifyStore.getState().notice({ key: 'a', title: 'a', kind: 'result' })
+    useNotifyStore.getState().notice({ key: 'b', title: 'b', kind: 'todo' })
+    useNotifyStore.getState().toast({ key: 't1', text: '保存成功' })
+
+    useNotifyStore.getState().clearNotices()
+    expect(useNotifyStore.getState().notices).toHaveLength(0)
+    expect(useNotifyStore.getState().toasts).toHaveLength(1)
+  })
+
   it('右下回执最多留三条，关掉一条别的不受影响', () => {
     useNotifyStore.getState().toast({ key: 't1', text: '一' })
     useNotifyStore.getState().toast({ key: 't2', text: '二' })

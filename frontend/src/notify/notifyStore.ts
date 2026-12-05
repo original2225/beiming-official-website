@@ -41,8 +41,18 @@ export interface NotifyToast {
 interface NotifyState {
   notices: NotifyNotice[]
   toasts: NotifyToast[]
+  /**
+   * 未读数：轮询拉到、页面读完都要往这里写，侧栏「通知」徽标读它。
+   * 单独放一份是因为侧栏不在通知页的组件树里 —— 各算各的必然对不上。
+   */
+  unread: number
+  setUnread: (count: number) => void
+  /** 读完一条：减一（不低于 0），标已读失败时不该调用 */
+  dropOneUnread: () => void
   notice: (input: NotifyNotice) => void
   dismissNotice: (key: string) => void
+  /** 全部已读时把还挂着的卡一起收掉 —— 否则页面上刚清空、右上角还躺着三条 */
+  clearNotices: () => void
   toast: (input: NotifyToast) => void
   dismissToast: (key: string) => void
   reset: () => void
@@ -53,6 +63,10 @@ let toastSeq = 0
 export const useNotifyStore = create<NotifyState>((set) => ({
   notices: [],
   toasts: [],
+  unread: 0,
+
+  setUnread: (count) => set({ unread: Math.max(0, Math.trunc(count) || 0) }),
+  dropOneUnread: () => set((state) => ({ unread: Math.max(0, state.unread - 1) })),
 
   // 新的在最上面；同 key 先剔掉旧的，避免同一条通知堆成两层
   notice: (input) =>
@@ -61,6 +75,7 @@ export const useNotifyStore = create<NotifyState>((set) => ({
     })),
 
   dismissNotice: (key) => set((state) => ({ notices: state.notices.filter((item) => item.key !== key) })),
+  clearNotices: () => set({ notices: [] }),
 
   toast: (input) =>
     set((state) => ({

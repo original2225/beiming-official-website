@@ -12,6 +12,7 @@ import { render, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { WaterDropSidebar } from './WaterDropSidebar'
 import { useAuthStore } from '../../store/authStore'
+import { useNotifyStore } from '../../notify/notifyStore'
 
 const testUser = {
   userId: 'usr_edge_test',
@@ -61,6 +62,27 @@ describe('WaterDropSidebar 右缘热区', () => {
     expect(after).not.toContain('is-peek')
     // 不能退化成 open：那说明 leave 没接住、DWELL_DELAY 抢先把它拉开了
     expect(after).not.toContain('is-open')
+  })
+
+  it('有未读时「通知」项显示数字徽标，读完归零就消失', () => {
+    useNotifyStore.getState().setUnread(3)
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <WaterDropSidebar />
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('.bm-drop-badge')?.textContent).toBe('3')
+
+    // 页面上读完（未读数归零），徽标不该还挂着
+    act(() => {
+      useNotifyStore.getState().setUnread(0)
+    })
+    rerender(
+      <MemoryRouter>
+        <WaterDropSidebar />
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('.bm-drop-badge')).toBeNull()
   })
 
   it('面板在场时热区让位，避免边缘和面板互相触发', () => {
