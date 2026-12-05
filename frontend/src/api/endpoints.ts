@@ -192,6 +192,8 @@ export const exam = {
   meSessionResult: (sessionId: string) => `${V1}/exams/me/sessions/${sessionId}/result`,
   /** 阅卷人视图：全体会话，可按 status 过滤（待批阅 = PENDING_MANUAL_REVIEW / SUPPLEMENT_SUBMITTED）。 */
   adminSessions: () => `${V1}/exams/admin/sessions`,
+  /** 管理员统一发卷：按一批 onboarding 申请开卷，场次记 origin=UNIFIED。只给 ADMIN / OWNER。 */
+  adminUnifiedSessions: () => `${V1}/exams/admin/sessions/unified`,
   /** 阅卷详情：返回整张卷子、考生作答与评分标准，阅卷台靠它渲染。 */
   adminSession: (sessionId: string) => `${V1}/exams/admin/sessions/${sessionId}`,
   /** 人工阅卷：提交 result / manualScores / publicComment；后端只允许 ADMIN、OWNER。 */

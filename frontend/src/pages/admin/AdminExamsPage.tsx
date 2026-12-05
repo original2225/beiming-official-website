@@ -2,9 +2,11 @@
  * 管理员考核后台 —— 待批阅队列 + 答卷判分 + 放行重考 + 剔除考核资格。
  *
  * 队列按来源分两段：
- * - 即时考核（`origin=IMMEDIATE`）：玩家提交入服申请后后端自动发卷，这是目前唯一的产生路径；
- * - 统一考试（`origin=UNIFIED`）：管理员统一发卷的场次，后端还没有批量发卷入口，
- *   这一段只显示空态说明，不编造数据。
+ * - 即时考核（`origin=IMMEDIATE`）：玩家提交入服申请后后端自动发卷；
+ * - 统一考试（`origin=UNIFIED`）：管理员从本页「统一发卷」按一批申请主动开卷。
+ *
+ * 统一发卷只给 ADMIN / OWNER：它决定谁进入考核流程，比阅卷重。出卷逻辑与即时考核完全共用，
+ * 两轮制闸门同样生效 —— 没通过通用卷的人，管理员也发不出方向卷（会进 skipped 报 43917）。
  *
  * 权限：判分（manual-review）HELPER 起；放行重考、剔除考核资格只给 ADMIN / OWNER。
  * 剔除资格只重置这一场的成绩（本场改回 FAILED 并直接允许重考），
@@ -23,11 +25,13 @@ import { describeApiError } from '../../api/errorMessages'
 import { ApiError } from '../../types/api'
 import {
   allowExamRetake,
+  createUnifiedExamSessions,
   getAdminExamSession,
   getAdminExamSessions,
   manualReviewExam,
   revokeExamQualification,
 } from '../../api/modules/account'
+import type { UnifiedIssueResult } from '../../api/modules/account'
 import type { ExamSessionDetailView, ExamSessionView } from '../../types/view-models'
 
 const PAGE_SIZE = 20
@@ -81,6 +85,9 @@ export function AdminExamsPage() {
   const { hasRole } = usePermissions()
   const canReview = hasRole('HELPER')
   const canManage = hasRole('ADMIN')
+  // hasRole 是「>= 该角色」的语义，所以 hasRole('ADMIN') 同时覆盖 OWNER。
+  // 统一发卷只给这两档：它决定谁进入考核流程，比阅卷重。
+  const canIssue = hasRole('ADMIN')
 
   const [origin, setOrigin] = useState<'IMMEDIATE' | 'UNIFIED'>('IMMEDIATE')
   const [onlyPending, setOnlyPending] = useState(true)
@@ -103,6 +110,16 @@ export function AdminExamsPage() {
   const [internalNote, setInternalNote] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // 统一发卷面板。默认收起 —— 它是低频操作，平时不占版面。
+  const [issueOpen, setIssueOpen] = useState(false)
+  const [issueStage, setIssueStage] = useState<'GENERAL' | 'DIRECTION'>('GENERAL')
+  const [issueIds, setIssueIds] = useState('')
+  const [issueReason, setIssueReason] = useState('')
+  const [issueBusy, setIssueBusy] = useState(false)
+  const [issueError, setIssueError] = useState<string | null>(null)
+  const [issueResult, setIssueResult] = useState<UnifiedIssueResult | null>(null)
+  const [issueKey, setIssueKey] = useState(() => newKey('unified'))
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -133,6 +150,51 @@ export function AdminExamsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  /** 把粘贴进来的申请 ID 拆开：换行、逗号、顿号、分号、空格都当分隔符，顺便去重去空。 */
+  const parseIssueIds = (raw: string) =>
+    Array.from(
+      new Set(
+        raw
+          .split(/[\s,，、;；]+/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+      ),
+    )
+
+  const submitUnified = async () => {
+    const applications = parseIssueIds(issueIds)
+    if (applications.length === 0) {
+      setIssueError('先填要发卷的申请 ID，一行一个或逗号隔开都行。')
+      return
+    }
+    if (!issueReason.trim()) {
+      setIssueError('要写一句发卷原因，它会进审计记录。')
+      return
+    }
+    setIssueBusy(true)
+    setIssueError(null)
+    setIssueResult(null)
+    try {
+      const result = await createUnifiedExamSessions({
+        stage: issueStage,
+        applications,
+        reason: issueReason.trim(),
+        // 后端硬校验 8~80 位。带上本次的随机段，同一批重新提交不会因 idempotency 被当成重复、
+        // 也不会因为换了一批人却复用了旧 key 而拿到上一次的结果。
+        idempotencyKey: issueKey,
+      })
+      setIssueResult(result)
+      setNotice(`统一发卷完成：成功 ${result.issuedTotal} 场，跳过 ${result.skippedTotal} 条。`)
+      // 发完立刻刷新列表，新场次当场可见，不用手动刷页面。
+      void load()
+      setIssueKey(newKey('unified'))
+    } catch (err) {
+      setIssueError(describeError(err))
+    } finally {
+      setIssueBusy(false)
+    }
+  }
 
   const open = useCallback(async (sessionId: string) => {
     setSelectedId(sessionId)
@@ -388,6 +450,18 @@ export function AdminExamsPage() {
         >
           全部场次
         </button>
+        {canIssue && (
+          <button
+            className={`border px-3 py-1.5 text-xs ${
+              issueOpen
+                ? 'border-ochre bg-ochre/10 text-ochre'
+                : 'border-rim text-text-muted hover:border-ochre'
+            }`}
+            onClick={() => setIssueOpen((open) => !open)}
+          >
+            {issueOpen ? '收起发卷' : '统一发卷'}
+          </button>
+        )}
         <input
           className="ml-auto w-48 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
           placeholder="搜考生 / 场次号"
@@ -400,11 +474,94 @@ export function AdminExamsPage() {
         <span className="text-xs text-text-muted">共 {total} 场</span>
       </div>
 
-      {origin === 'UNIFIED' && (
-        <p className="mb-3 text-xs text-text-muted">
-          管理员统一发卷的入口还没有做，这里暂时不会有场次——下面显示的「共 0 场」
-          是如实结果，不是加载失败。
-        </p>
+      {issueOpen && canIssue && (
+        <div className="panel-ink mb-4 p-4">
+          <h3 className="text-sm text-text-primary">统一发卷</h3>
+          <p className="mt-1 text-xs leading-relaxed text-text-muted">
+            按 onboarding 申请号给一批人开卷。出卷规则和玩家自己申请时完全相同，
+            两轮制闸门照旧——没过通用卷的人发不出方向卷，会进下面的「跳过」清单。
+            单个申请不通过不会让整批失败。
+          </p>
+
+          <div className="mt-3 flex gap-1">
+            <button
+              className={`border px-3 py-1.5 text-xs ${
+                issueStage === 'GENERAL'
+                  ? 'border-ochre bg-ochre/10 text-ochre'
+                  : 'border-rim text-text-muted hover:border-ochre'
+              }`}
+              onClick={() => setIssueStage('GENERAL')}
+            >
+              通用卷（所有人先考）
+            </button>
+            <button
+              className={`border px-3 py-1.5 text-xs ${
+                issueStage === 'DIRECTION'
+                  ? 'border-ochre bg-ochre/10 text-ochre'
+                  : 'border-rim text-text-muted hover:border-ochre'
+              }`}
+              onClick={() => setIssueStage('DIRECTION')}
+            >
+              方向卷（按所选方向）
+            </button>
+          </div>
+
+          <textarea
+            className="mt-3 h-24 w-full border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+            placeholder="一行一个申请号，也可以逗号隔开：app-2001, app-2002"
+            value={issueIds}
+            onChange={(event) => setIssueIds(event.target.value)}
+          />
+
+          <label className="mt-3 block text-xs text-text-muted" htmlFor="issue-reason">
+            发卷原因（必填，会写进审计记录）
+          </label>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <input
+              id="issue-reason"
+              className="min-w-[16rem] flex-1 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+              placeholder="例如：12 月批次新成员统一开考"
+              value={issueReason}
+              onChange={(event) => setIssueReason(event.target.value)}
+            />
+            <button
+              className="border border-jade px-4 py-1.5 text-xs text-jade hover:bg-jade/10 disabled:opacity-50"
+              disabled={issueBusy}
+              onClick={() => void submitUnified()}
+            >
+              {issueBusy ? '发卷中…' : '发卷'}
+            </button>
+          </div>
+
+          {issueError && <p className="mt-2 text-xs text-oxblood">{issueError}</p>}
+
+          {issueResult && (
+            <div className="mt-3 border-t border-rim pt-3">
+              <p className="text-xs text-text-muted">
+                本次 {issueResult.stage === 'GENERAL' ? '通用卷' : '方向卷'}：
+                成功 {issueResult.issuedTotal} 场，跳过 {issueResult.skippedTotal} 条。
+              </p>
+              {issueResult.issued.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {issueResult.issued.map((row) => (
+                    <li key={row.sessionId} className="text-xs text-jade">
+                      ✓ {row.sessionId} · {row.displayNameSnapshot ?? '—'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {issueResult.skipped.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {issueResult.skipped.map((row) => (
+                    <li key={row.applicationId} className="text-xs text-oxblood">
+                      ✗ {row.applicationId} · {row.code} {row.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {listError && (
@@ -432,7 +589,7 @@ export function AdminExamsPage() {
           }
           text={
             origin === 'UNIFIED'
-              ? '管理员统一发卷的入口还没做，做好之后批量场次会出现在这里。'
+              ? '还没有统一发的卷子。点上面的「统一发卷」，按申请号给一批人开卷。'
               : onlyPending
                 ? '玩家交卷后会自动出现在这里。'
                 : '玩家提交入服申请后才会发卷。'

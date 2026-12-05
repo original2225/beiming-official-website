@@ -13,6 +13,7 @@ import type {
   AttendanceAccountView,
   ExamSessionDetailView,
   ExamSessionPage,
+  ExamSessionView,
   InvitationPage,
   InvitationUsageRecordPage,
   NextActionView,
@@ -285,6 +286,34 @@ export const getWhitelistResult = (applicationId: string) => get<unknown>(ep.whi
 /** 阅卷人视图：需要我批阅的会话（按状态过滤）。 */
 export const getAdminExamSessions = (params?: Record<string, string | number | undefined>) =>
   get<ExamSessionPage>(ep.exam.adminSessions(), { params })
+
+/**
+ * 统一发卷的返回。
+ *
+ * 后端逐条容错：某个申请状态不对（还没审核通过、通用卷没过）只会进 skipped，
+ * 不会让整批 4xx —— 所以 issuedTotal 和 skippedTotal 可能同时大于 0。
+ */
+export interface UnifiedIssueResult {
+  stage: string
+  issued: ExamSessionView[]
+  skipped: Array<{ applicationId: string; code: number; message: string }>
+  issuedTotal: number
+  skippedTotal: number
+}
+
+/**
+ * 管理员统一发卷（origin=UNIFIED）。
+ *
+ * 两个后端硬校验，前端别省：
+ * - `reason` 必填，进审计
+ * - `idempotencyKey` 长度必须 8~80，短了直接 `400 invalid idempotency key`
+ */
+export const createUnifiedExamSessions = (body: {
+  stage: 'GENERAL' | 'DIRECTION'
+  applications: string[]
+  reason: string
+  idempotencyKey: string
+}) => post<UnifiedIssueResult>(ep.exam.adminUnifiedSessions(), body)
 /** 阅卷详情：整张卷子 + 考生作答 + 标准答案，只有 ADMIN / OWNER 能提交阅卷。 */
 export const getAdminExamSession = (sessionId: string) =>
   get<ExamSessionDetailView>(ep.exam.adminSession(sessionId))

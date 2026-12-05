@@ -596,6 +596,19 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         sessions.clear();
         sessions.putAll(loaded);
         idSeq = maxSeq;
+        // currentByUser 是「这人当前还没结束的那张卷」的内存索引，原来只在创建时写、从不重建。
+        // 后果（2026-12-05 实测）：重启后这个 Map 是空的 —— /me/sessions/current 明明有卷却返回 null；
+        // 更糟的是 createSession 里「同一申请号有未结束场次就直接返回旧卷」那道保护随之失效，
+        // 同一个人会被发第二张卷（库里 seed-in-progress 真出现了两张 IN_PROGRESS）。
+        // 按 createdAt 升序回填，后写覆盖前写，最后留下的就是最新的未结束场次。
+        currentByUser.clear();
+        List<ExamSessionRecord> byCreatedAt = new ArrayList<>(loaded.values());
+        byCreatedAt.sort(java.util.Comparator.comparing(s -> s.createdAt == null ? "" : s.createdAt));
+        for (ExamSessionRecord session : byCreatedAt) {
+            if (session.userId != null && !ended(session.status)) {
+                currentByUser.put(session.userId, session.sessionId);
+            }
+        }
     }
 
     private static int seqOfSessionId(String sessionId) {
@@ -809,10 +822,15 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                     applicant.displayName() == null || applicant.displayName().isBlank()
                             ? applicant.userId() : applicant.displayName(),
                     Set.of("USER"), "PENDING", applicant.minecraftBinding(), null);
+            // 幂等键必须带上「这一次点击」的批次 key，不能是固定的 unified:{申请号}:{stage}。
+            // createSession 的幂等缓存按 userId + body 命中：键写死的话，管理员放行重考之后再统一
+            // 发卷，body 一模一样，直接命中上一次的缓存返回那张旧卷，重考卷永远发不出来（2026-12-05 实测）。
+            // 缓存本身已按 userId 隔离，所以键里不必再放申请号。
+            String batchKey = string(body.get("idempotencyKey"));
             Map<String, Object> issueBody = mapOf(
                     "applicationId", applicationId,
                     "stage", stage,
-                    "idempotencyKey", "unified:" + applicationId + ":" + stage);
+                    "idempotencyKey", "unified:" + stage + ":" + batchKey);
             try {
                 MutationResult result = createSession(candidate, issueBody, request, "UNIFIED");
                 issued.add(result.value());
