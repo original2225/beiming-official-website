@@ -1933,7 +1933,9 @@ class ActivityRegistrationRecord {
         view.put("avatarUrlSnapshot", null);
         view.put("memberGroupSnapshot", "default");
         view.put("memberStatusSnapshot", memberId == null ? null : "ACTIVE");
-        view.put("minecraftIdSnapshot", memberId == null ? null : displayName + "MC");
+        // 成员号由 profile 在建档激活时分配，所以有成员号就说明档案是 ACTIVE；
+        // 但 Minecraft 绑定不在这里，查不到就留 null，别拼 displayName+"MC" 这种编出来的值。
+        view.put("minecraftIdSnapshot", null);
         view.put("profileSnapshotStale", false);
         return view;
     }
@@ -2152,9 +2154,27 @@ class ActivityAuditRecord {
 @Service
 class ActivityAuth {
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MemberLookup> memberLookup;
 
-    ActivityAuth(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+    ActivityAuth(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                 org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MemberLookup> memberLookup) {
         this.sessionResolver = sessionResolver;
+        this.memberLookup = memberLookup;
+    }
+
+    /**
+     * 账号 → 成员号。查不到（没建档、或者压根没接 profile）就是 {@code null}，
+     * 报名时的 {@code requiresMember} 判定据此回 49620。
+     */
+    private String memberIdOf(String userId) {
+        if (memberLookup == null) {
+            return null;
+        }
+        cn.beiming.core.MemberLookup lookup = memberLookup.getIfAvailable();
+        if (lookup == null) {
+            return null;
+        }
+        return lookup.memberIdOf(userId).orElse(null);
     }
 
     Actor current(HttpServletRequest request) {
@@ -2162,7 +2182,8 @@ class ActivityAuth {
             var trusted = TrustedGatewayAuth.from(request);
             if (trusted.isPresent()) {
                 TrustedGatewayAuth.Actor actor = trusted.get();
-                return new Actor(actor.userId(), actor.primaryRole(), actor.userId(), null, actor.authMode());
+                return new Actor(actor.userId(), actor.primaryRole(), actor.userId(),
+                        memberIdOf(actor.userId()), actor.authMode());
             }
         } catch (TrustedGatewayAuth.MalformedContextException exception) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, 49402, "auth incompatible");
@@ -2198,9 +2219,9 @@ class ActivityAuth {
      *
      * <p>桩 token 仍优先命中，既有测试造角色的能力不受影响。
      *
-     * <p>已知限制：{@code ResolvedSession} 里没有 memberId，所以真实会话下 {@code memberId} 恒为
-     * {@code null}，{@code requiresMember} 的活动会对真实用户回 49620。要修得给 core 契约加字段，
-     * 会波及另外四个模块，不在本批范围。
+     * <p>2026-12-06：成员号由 {@link cn.beiming.core.MemberLookup} 补上（profile 实现），
+     * 所以真实会话下 {@code requiresMember} 的活动对已建档用户可正常报名，未建档用户仍是 49620。
+     * {@code ResolvedSession} 与 auth 模块零改动。
      */
     private Actor realSession(String authorization) {
         if (sessionResolver != null) {
@@ -2208,7 +2229,8 @@ class ActivityAuth {
             if (resolver != null) {
                 var resolved = resolver.resolve(authorization);
                 if (resolved != null) {
-                    return new Actor(resolved.userId(), resolved.role(), resolved.username(), null, "REAL_SESSION");
+                    return new Actor(resolved.userId(), resolved.role(), resolved.username(),
+                            memberIdOf(resolved.userId()), "REAL_SESSION");
                 }
             }
         }

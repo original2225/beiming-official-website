@@ -500,6 +500,18 @@ class ProfileEvidenceConfig {
                 userActivationResolver.getIfAvailable());
     }
 
+    /**
+     * 成员号只读查询（2026-12-06）。
+     *
+     * <p>activity 的 {@code requiresMember} 报名资格需要知道账号有没有建档，但
+     * {@code ResolvedSession} 里没有成员号。这里按 core 的只读契约交出去，
+     * 不额外暴露 profile 的写能力，也不让 activity 直接摸 profile 的表。
+     */
+    @Bean
+    cn.beiming.core.MemberLookup memberLookup(ProfileStore store) {
+        return userId -> java.util.Optional.ofNullable(store.memberIdByUserId(userId));
+    }
+
     @Bean
     ApplicationRunner profileHydrateFromStore(ProfileStore store) {
         return args -> store.hydrateFromStore();

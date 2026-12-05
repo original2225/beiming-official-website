@@ -532,6 +532,23 @@ class ActivityEngagementCoreBehaviorContractTest {
         return performJson(post("/api/v1/activity/admin/events").header("Authorization", bearer("admin-token")), eventBody(idempotencyKey), 201);
     }
 
+    @Test
+    @DisplayName("ACT-REG: MEMBER_ONLY 活动对未建档账号回 49620，对已建档账号放行")
+    void memberOnlyEventRequiresProfile() throws Exception {
+        String activityId = createApprovedPublishedEvent(
+                with(eventBody("member-only-1"), "visibility", "MEMBER_ONLY"), 5, 2);
+
+        performJson(registerRequest(activityId, "pending-profile-token"),
+                registerBody("reg-without-profile"), 403, 49620);
+        performJson(registerRequest(activityId, "user-token"),
+                registerBody("reg-plain-user"), 403, 49620);
+
+        JsonNode registered = performJson(registerRequest(activityId, "member-user-1-token"),
+                registerBody("reg-with-profile"), 201);
+        assertThat(registered.at("/data/status").asText()).isEqualTo("CONFIRMED");
+        assertThat(registered.at("/data/participant/memberId").asText()).isEqualTo("mem-001");
+    }
+
     private String createApprovedPublishedEvent(String idempotencyKey, int capacity, int waitlistCapacity) throws Exception {
         JsonNode event = performJson(post("/api/v1/activity/admin/events").header("Authorization", bearer("admin-token")),
                 with(with(eventBody(idempotencyKey), "capacity", capacity), "waitlistCapacity", waitlistCapacity), 201);
