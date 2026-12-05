@@ -728,17 +728,13 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               </p>
             </>
           ) : (
-            // 没成绩时主文案放「结果」而不是数字：一个大号「0」会被读成 0 分。
-            // 次数与及格线不在这张卡里重复（参数条已有及格线）。
+            // 没成绩时的主文案不能写「未参加」：卷子在手时也走这一支，会跟左边「卷子在手上」打架。
+            // 次数用「共 N 场」而不是「已考 N 次」——进行中的场次也算记录。
             <div className="mt-2 flex flex-1 flex-col">
-              <p className="font-display text-xl text-text-primary">
-                {recentSession ? examResultLabel(recentSession.result) : '未参加'}
-              </p>
-              <p className="mt-1 text-xs text-text-muted">
-                已考 {data?.total ?? 0} 次
-              </p>
+              <p className="font-display text-xl text-text-primary">暂无成绩</p>
+              <p className="mt-1 text-xs text-text-muted">共 {data?.total ?? 0} 场记录</p>
               <p className="mt-auto border-t border-ink/10 pt-2.5 text-[11px] leading-relaxed text-text-muted">
-                判分后这里换成得分环与及格线。
+                交卷判分后这里显示成绩。
               </p>
             </div>
           )}
@@ -751,10 +747,12 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               ? '需管理员放行'
               : recentSession?.result === 'FAILED' && recentSession.retakeAuthorized
                 ? '已放行，可重考'
-                : '不限制'}
+                : '无待放行'}
           </p>
           <p className="mt-auto pt-3 text-[11px] leading-relaxed text-text-muted">
-            没通过要等管理员放行才能再考；放行后回到本页即可重新发卷。
+            {retakeBlocked
+              ? '这次没通过，管理员放行后回本页即可重新发卷。'
+              : '只有「没过且未放行」时才卡在这里，其余情况可直接开始考试。'}
           </p>
         </section>
       </div>

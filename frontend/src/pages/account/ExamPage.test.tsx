@@ -119,8 +119,8 @@ describe('ExamPage 双视图', () => {
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
     expect(await screen.findByText('成绩概览')).toBeTruthy()
-    expect(screen.getByText('未参加')).toBeTruthy()
-    expect(screen.getByText('已考 0 次')).toBeTruthy()
+    expect(screen.getByText('暂无成绩')).toBeTruthy()
+    expect(screen.getByText('共 0 场记录')).toBeTruthy()
   })
 
   it('阅卷人多出待批阅段，并带出考生名字', async () => {
