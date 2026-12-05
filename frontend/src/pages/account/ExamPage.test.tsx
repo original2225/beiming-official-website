@@ -119,8 +119,8 @@ describe('ExamPage 双视图', () => {
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
     expect(await screen.findByText('成绩概览')).toBeTruthy()
-    expect(screen.getByText('已考次数')).toBeTruthy()
-    expect(screen.getByText('0 次')).toBeTruthy()
+    expect(screen.getByText('次考核')).toBeTruthy()
+    expect(screen.getByText('最近结果')).toBeTruthy()
     expect(screen.getByText('未参加')).toBeTruthy()
   })
 

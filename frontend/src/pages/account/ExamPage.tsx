@@ -728,19 +728,24 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               </p>
             </>
           ) : (
-            // 没成绩不等于没内容：把「考了几次 / 上次什么结果 / 及格线多少」摊开，
-            // 三张卡等高时这一格才不会塌成一块空纸。
-            <div className="mt-3 space-y-2.5">
-              {[
-                ['已考次数', data?.total ? `${data.total} 次` : '0 次'],
-                ['最近结果', recentSession ? examResultLabel(recentSession.result) : '未参加'],
-                ['及格线', paper?.passScore != null ? `${paper.passScore} 分` : '见卷面'],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-baseline justify-between gap-3 text-xs">
-                  <span className="text-text-muted">{label}</span>
-                  <span className="font-display text-text-primary">{value}</span>
-                </div>
-              ))}
+            // 没成绩不等于没内容：主数字用「考了几次」，下面两行补最近结果与及格线，
+            // 这样三卡等高时中间这一格有主数据、不至于轻成一张小表。
+            <div className="mt-3 flex flex-1 flex-col">
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-2xl text-text-primary">{data?.total ?? 0}</span>
+                <span className="text-xs text-text-muted">次考核</span>
+              </div>
+              <div className="mt-auto space-y-2 border-t border-ink/10 pt-2.5">
+                {[
+                  ['最近结果', recentSession ? examResultLabel(recentSession.result) : '未参加'],
+                  ['及格线', paper?.passScore != null ? `${paper.passScore} 分` : '见卷面'],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="text-text-muted">{label}</span>
+                    <span className="font-display text-text-primary">{value}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>
