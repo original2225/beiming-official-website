@@ -686,7 +686,7 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
         )}
       </section>
 
-      <div className="mb-3 grid gap-3 lg:grid-cols-[1.25fr_1fr_1fr]">
+      <div className="mb-3 grid gap-3 lg:grid-cols-3">
         <section className="panel-ink flex flex-col p-4">
           <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">当前阶段</p>
           <p className="mt-2 font-display text-xl text-text-primary">{EXAM_STAGES[progress.index].label}</p>
@@ -728,24 +728,18 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               </p>
             </>
           ) : (
-            // 没成绩不等于没内容：主数字用「考了几次」，下面两行补最近结果与及格线，
-            // 这样三卡等高时中间这一格有主数据、不至于轻成一张小表。
-            <div className="mt-3 flex flex-1 flex-col">
-              <div className="flex items-baseline gap-2">
-                <span className="font-display text-2xl text-text-primary">{data?.total ?? 0}</span>
-                <span className="text-xs text-text-muted">次考核</span>
-              </div>
-              <div className="mt-auto space-y-2 border-t border-ink/10 pt-2.5">
-                {[
-                  ['最近结果', recentSession ? examResultLabel(recentSession.result) : '未参加'],
-                  ['及格线', paper?.passScore != null ? `${paper.passScore} 分` : '见卷面'],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex items-baseline justify-between gap-3 text-xs">
-                    <span className="text-text-muted">{label}</span>
-                    <span className="font-display text-text-primary">{value}</span>
-                  </div>
-                ))}
-              </div>
+            // 没成绩时主文案放「结果」而不是数字：一个大号「0」会被读成 0 分。
+            // 次数与及格线不在这张卡里重复（参数条已有及格线）。
+            <div className="mt-2 flex flex-1 flex-col">
+              <p className="font-display text-xl text-text-primary">
+                {recentSession ? examResultLabel(recentSession.result) : '未参加'}
+              </p>
+              <p className="mt-1 text-xs text-text-muted">
+                已考 {data?.total ?? 0} 次
+              </p>
+              <p className="mt-auto border-t border-ink/10 pt-2.5 text-[11px] leading-relaxed text-text-muted">
+                判分后这里换成得分环与及格线。
+              </p>
             </div>
           )}
         </section>
