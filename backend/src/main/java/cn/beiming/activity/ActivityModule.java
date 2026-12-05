@@ -99,8 +99,12 @@ class ActivityController {
 
     @GetMapping("/events/{activityIdOrSlug}")
     ResponseEntity<Map<String, Object>> publicEvent(HttpServletRequest request, @PathVariable String activityIdOrSlug) {
-        ActivityRecord activity = store.findActivity(activityIdOrSlug).filter(ActivityRecord::isPublicVisible)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, 49600, "activity not found"));
+        Optional<ActivityRecord> found = store.findActivity(activityIdOrSlug);
+        ActivityRecord activity = found.filter(ActivityRecord::isPublicVisible)
+                // 两种「看不了」分开：查无此活动 49600，存在但不在公开状态（下架/归档/删除/未发布）49623。
+                .orElseThrow(() -> found.isPresent()
+                        ? new ApiException(HttpStatus.NOT_FOUND, 49623, "activity is not published")
+                        : new ApiException(HttpStatus.NOT_FOUND, 49600, "activity not found"));
         Map<String, Object> view = activity.publicView();
         // 相邻活动由后端按时间线算好：前端以前要再拉一页 100 条自己 findIndex，第 101 条之后就没法翻。
         List<ActivityRecord> timeline = publicEventRecords().sorted(startAtOrder()).toList();

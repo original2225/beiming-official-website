@@ -78,17 +78,30 @@ describe('活动详情页', () => {
     expect(await screen.findByText('暂无活动说明')).toBeTruthy()
   })
 
-  it('活动不存在或已下线（49600）时不显示重试，给回列表的入口', async () => {
+  it('活动不存在（49600）时不显示重试，给回列表的入口', async () => {
     getActivityDetail.mockRejectedValue(new ApiError(49600, 'activity not found'))
     renderPage()
 
-    expect(await screen.findByText('活动不存在或已下线')).toBeTruthy()
+    expect(await screen.findByText('活动不存在')).toBeTruthy()
     expect(screen.getByRole('link', { name: '查看全部活动' }).getAttribute('href')).toBe('/activities')
     // 重试对一个 404 没有意义，不该出现
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
     expect(screen.queryByText('活动加载失败')).toBeNull()
+    // 也不许说成「已下线」：这两个状态的原因不一样
+    expect(screen.queryByText('这个活动已下线')).toBeNull()
     // 也顺带确认没有给「上一篇 / 下一篇」把用户继续带进 404
     expect(screen.queryByRole('navigation', { name: '相邻内容' })).toBeNull()
+  })
+
+  it('活动已下线（49623）说成「这个活动已下线」，不说成不存在', async () => {
+    getActivityDetail.mockRejectedValue(new ApiError(49623, 'activity is not published'))
+    renderPage()
+
+    expect(await screen.findByText('这个活动已下线')).toBeTruthy()
+    expect(screen.queryByText('活动不存在')).toBeNull()
+    expect(screen.getByRole('link', { name: '查看全部活动' }).getAttribute('href')).toBe('/activities')
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(screen.queryByText('活动加载失败')).toBeNull()
   })
 
   it('未登录（41000）区分成「需要登录后才能查看」，并给登录入口', async () => {

@@ -55,12 +55,14 @@ interface ActivityBrief {
 }
 
 /**
- * 详情接口的两种「不能看」在响应里是不同错误码：
- * · 49600 —— 活动不存在，或状态已不在公开可见集合里（下架/归档/删除），后端对两者返回同一个码，前端无法再细分；
+ * 详情接口的三种「不能看」在响应里是不同错误码：
+ * · 49600 —— 这个活动根本不存在（编号写错、已删除）；
+ * · 49623 —— 活动存在，但不在公开状态（下架 / 归档 / 还没发布），也就是「已下线」；
  * · 41000/41001/41003 —— 未登录 / 会话失效 / token 格式错误。
- * 把这两种当成「加载失败」会让用户反复重试一个根本不会成功的请求。
+ * 把前两种混成一句「不存在或已下线」，用户永远分不清是链接坏了还是活动结束了。
  */
 const ACTIVITY_NOT_FOUND = 49600
+const ACTIVITY_NOT_PUBLISHED = 49623
 const AUTH_ERROR_CODES = [41000, 41001, 41003]
 
 export function ActivityDetailPage() {
@@ -149,13 +151,25 @@ export function ActivityDetailPage() {
 
         {!loading && error && error.code === ACTIVITY_NOT_FOUND && (
           <EmptyState
-            title="活动不存在或已下线"
-            text="这个活动可能已经结束并下架，或者链接里的编号有误。可以回活动列表看看现在有哪些安排。"
-            action={(
+            title="活动不存在"
+            text="链接里的编号对不上任何一个活动，可能是地址打错了，也可能这条活动已经被删除。可以回活动列表看看现在有哪些安排。"
+            action={
               <Link to={ROUTES.ACTIVITIES} className="btn-ink-ghost px-4 py-1.5 text-xs">
                 查看全部活动
               </Link>
-            )}
+            }
+          />
+        )}
+
+        {!loading && error && error.code === ACTIVITY_NOT_PUBLISHED && (
+          <EmptyState
+            title="这个活动已下线"
+            text="活动还在，但已经下架或还没公开，当前不能查看。如果链接是别人转给你的，可以问问对方这个活动还有没有后续安排。"
+            action={
+              <Link to={ROUTES.ACTIVITIES} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                查看全部活动
+              </Link>
+            }
           />
         )}
 
@@ -171,7 +185,7 @@ export function ActivityDetailPage() {
           />
         )}
 
-        {!loading && error && error.code !== ACTIVITY_NOT_FOUND && !AUTH_ERROR_CODES.includes(error.code) && (
+        {!loading && error && ![ACTIVITY_NOT_FOUND, ACTIVITY_NOT_PUBLISHED].includes(error.code) && !AUTH_ERROR_CODES.includes(error.code) && (
           <ErrorState message="活动加载失败" onRetry={() => setReloadKey((key) => key + 1)} />
         )}
 

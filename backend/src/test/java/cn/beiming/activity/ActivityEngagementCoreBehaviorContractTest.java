@@ -188,6 +188,27 @@ class ActivityEngagementCoreBehaviorContractTest {
     }
 
     @Test
+    @DisplayName("ACT-PUB 公开详情区分「活动不存在」49600 与「不在公开状态」49623")
+    void publicDetailSeparatesMissingFromNotPublished() throws Exception {
+        performJson(get("/api/v1/activity/events/act-does-not-exist"), 404, 49600);
+
+        JsonNode created = performJson(post("/api/v1/activity/admin/events").header("Authorization", bearer("admin-token")),
+                eventBody("detail-49623-1"), 201);
+        String activityId = created.at("/data/activityId").asText();
+        // 新建出来是 DRAFT，活动确实存在、只是没公开：必须是 49623，不能报成「不存在」
+        performJson(get("/api/v1/activity/events/" + activityId), 404, 49623);
+
+        performJson(post("/api/v1/activity/admin/events/" + activityId + "/submit").header("Authorization", bearer("admin-token")),
+                Map.of("reason", "提交审核", "idempotencyKey", "detail-49623-submit"), 200);
+        performJson(patch("/api/v1/activity/admin/events/" + activityId + "/approve").header("Authorization", bearer("admin-token")),
+                reviewBody("detail-49623-approve"), 200);
+        performJson(patch("/api/v1/activity/admin/events/" + activityId + "/publish").header("Authorization", bearer("admin-token")),
+                Map.of("reason", "发布活动", "idempotencyKey", "detail-49623-publish"), 200);
+        // 发布后同一个编号要能正常看到，证明 49623 只跟「公开状态」有关
+        performJson(get("/api/v1/activity/events/" + activityId), 200);
+    }
+
+    @Test
     @DisplayName("ACT-RESULT participantTotal / winnerTotal 按真实报名与奖励统计，不写死 1")
     void resultTotalsComeFromRegistrationsAndRewards() throws Exception {
         String activityId = createApprovedPublishedEvent("stat-event-1", 3, 1);
