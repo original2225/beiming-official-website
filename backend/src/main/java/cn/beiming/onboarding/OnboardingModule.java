@@ -103,6 +103,34 @@ class OnboardingModule {
         };
     }
 
+    /**
+     * 把申请快照暴露给下游 —— 管理员统一发卷（origin=UNIFIED）要按一批申请 ID 出卷，
+     * 出卷前必须知道考生是谁（userId / 显示名 / Minecraft 绑定 / 状态 / 方向 / 服型）。
+     *
+     * <p>只交出卷必需的那几项，不把整个 ApplicationRecord 丢过去：下游拿得越多，
+     * 越容易绕过 onboarding 自己的状态机。
+     */
+    @Bean
+    cn.beiming.core.OnboardingApplicantResolver onboardingApplicantResolver(OnboardingStore store) {
+        return applicationId -> {
+            if (applicationId == null || applicationId.isBlank()) {
+                return null;
+            }
+            ApplicationRecord app = store.byApplicationId(applicationId);
+            if (app == null) {
+                return null;
+            }
+            return new cn.beiming.core.OnboardingApplicantResolver.Applicant(
+                    app.applicationId,
+                    app.userId,
+                    app.displayName,
+                    app.minecraftBinding,
+                    app.status,
+                    app.reviewDirection,
+                    app.serverType);
+        };
+    }
+
     @Bean
     OnboardingTestControls onboardingTestControls(@Value("${onboarding.test-controls.enabled:false}") boolean enabled) {
         return new OnboardingTestControls(enabled);

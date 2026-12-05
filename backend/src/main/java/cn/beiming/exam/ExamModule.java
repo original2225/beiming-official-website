@@ -48,10 +48,12 @@ class ExamModule {
     @Bean
     ExamStore examStore(ExamTestControls testControls, ExamPersistence examPersistence,
                         org.springframework.beans.factory.ObjectProvider<cn.beiming.core.OnboardingDirectionResolver> onboardingDirectionResolver,
+                        org.springframework.beans.factory.ObjectProvider<cn.beiming.core.OnboardingApplicantResolver> onboardingApplicantResolver,
                         org.springframework.beans.factory.ObjectProvider<cn.beiming.core.NotificationPublisher> notificationPublisher,
                         org.springframework.beans.factory.ObjectProvider<cn.beiming.core.StaffDirectory> staffDirectory) {
         ExamStore store = new ExamStore(testControls, examPersistence,
-                onboardingDirectionResolver.getIfAvailable());
+                onboardingDirectionResolver.getIfAvailable(),
+                onboardingApplicantResolver.getIfAvailable());
         store.seed();
         // 交卷提醒（花蝉 2026-12-05）：玩家交卷后要主动叫有阅卷权限的人，
         // 不能等人想起来去开后台队列。用 core 契约 + ObjectProvider —— 只跑 exam 切片测试时拿到 null。
@@ -195,6 +197,16 @@ class ExamController {
                                HttpServletRequest request) {
         ExamUser user = auth.requireUser(authorization, request);
         return ok(store.result(user, sessionId, request));
+    }
+
+    @PostMapping("/admin/sessions/unified")
+    Map<String, Object> createUnifiedSessions(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @RequestBody(required = false) Map<String, Object> body,
+                                             HttpServletRequest request) {
+        // 统一发卷是「管理处主动给一批人开卷」，不是协助性工作：HELPER 的权限止于批卷，
+        // 发卷会决定谁进入考核流程，归 ADMIN/OWNER。
+        ExamUser actor = auth.requireAny(authorization, request, "ADMIN", "OWNER");
+        return ok(store.createUnifiedSessions(actor, bodyOrEmpty(body), request));
     }
 
     @GetMapping("/admin/sessions")
@@ -452,7 +464,11 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     private final ExamPersistence persistence;
     /** 读 onboarding 登记的真实审核方向；为 null 时回落 applicationId 字面值判断（测试上下文）。 */
     private final cn.beiming.core.OnboardingDirectionResolver onboardingDirectionResolver;
+    /** 按申请查考生快照（管理员统一发卷用）。切片测试不装配时为 null。 */
+    private final cn.beiming.core.OnboardingApplicantResolver onboardingApplicantResolver;
     private int idSeq = 3000;
+    /** 一次统一发卷最多带几个申请。再多基本是误操作，而且整批在一个 synchronized 里跑，太大会卡住其他发卷请求。 */
+    private static final int MAX_UNIFIED_BATCH = 50;
     private int whitelistHandoffSnapshotsTotal;
     /** 站内通知投递口。**可为 null**：不装配 Spring 的切片测试不接通知，业务照旧。 */
     private cn.beiming.core.NotificationPublisher notificationPublisher;
@@ -477,9 +493,16 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
 
     ExamStore(ExamTestControls testControls, ExamPersistence persistence,
               cn.beiming.core.OnboardingDirectionResolver onboardingDirectionResolver) {
+        this(testControls, persistence, onboardingDirectionResolver, null);
+    }
+
+    ExamStore(ExamTestControls testControls, ExamPersistence persistence,
+              cn.beiming.core.OnboardingDirectionResolver onboardingDirectionResolver,
+              cn.beiming.core.OnboardingApplicantResolver onboardingApplicantResolver) {
         this.testControls = testControls;
         this.persistence = persistence;
         this.onboardingDirectionResolver = onboardingDirectionResolver;
+        this.onboardingApplicantResolver = onboardingApplicantResolver;
     }
 
     void seed() {
@@ -735,7 +758,88 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         return asOptionList(raw);
     }
 
+    /**
+     * 管理员统一发卷（{@code origin=UNIFIED}）：一次给一批 onboarding 申请开卷。
+     *
+     * <p>出卷本身完全复用 {@link #createSession}，只有 origin 不同 —— 两条入口必须给出同样难度的卷子，
+     * 否则同一个人换个入口就能拿到更好考的那份。
+     *
+     * <p>逐条独立处理：批量里某个人的申请状态不对（已经考过、没有可用模板）不该让整批发不出去。
+     * 管理员需要看见具体是哪几个人没发成、什么原因，而不是一个笼统的失败。
+     */
+    synchronized Map<String, Object> createUnifiedSessions(ExamUser actor, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        String reason = string(body.get("reason"));
+        if (reason == null || reason.isBlank()) {
+            throw new ExamException(400, 40001, "reason is required");
+        }
+        if (onboardingApplicantResolver == null) {
+            // 拿不到考生是谁就别发卷：宁可明确报错，也别用空的显示名把卷子发出去。
+            throw new ExamException(503, 46931, "onboarding resolver unavailable");
+        }
+        String stage = "GENERAL".equalsIgnoreCase(string(body.get("stage"))) ? "GENERAL" : "DIRECTION";
+        List<String> applicationIds = new ArrayList<>();
+        for (String raw : asStringList(body.get("applications"))) {
+            String id = raw == null ? null : raw.trim();
+            // 去重：同一个人重复提交两次不该拿到两份卷子。
+            if (id != null && !id.isBlank() && !applicationIds.contains(id)) {
+                applicationIds.add(id);
+            }
+        }
+        if (applicationIds.isEmpty()) {
+            throw new ExamException(400, 40001, "applications is required");
+        }
+        if (applicationIds.size() > MAX_UNIFIED_BATCH) {
+            throw new ExamException(400, 40001, "too many applications");
+        }
+        List<Map<String, Object>> issued = new ArrayList<>();
+        List<Map<String, Object>> skipped = new ArrayList<>();
+        for (String applicationId : applicationIds) {
+            cn.beiming.core.OnboardingApplicantResolver.Applicant applicant =
+                    onboardingApplicantResolver.resolve(applicationId);
+            if (applicant == null || applicant.userId() == null || applicant.userId().isBlank()) {
+                skipped.add(mapOf("applicationId", applicationId, "code", 43910, "message", "onboarding not ready"));
+                continue;
+            }
+            // profileStatus 传 null：语义是「这个人还没有档案」，正是统一发卷要打的那批人。
+            // 传申请状态会有副作用 —— 申请是 PENDING 而这个人档案早已 ACTIVE 时，
+            // 下面 createSession 会按「已有成员档案」直接 409 把人挡掉。
+            ExamUser candidate = new ExamUser(
+                    applicant.userId(),
+                    applicant.displayName() == null || applicant.displayName().isBlank()
+                            ? applicant.userId() : applicant.displayName(),
+                    Set.of("USER"), "PENDING", applicant.minecraftBinding(), null);
+            Map<String, Object> issueBody = mapOf(
+                    "applicationId", applicationId,
+                    "stage", stage,
+                    "idempotencyKey", "unified:" + applicationId + ":" + stage);
+            try {
+                MutationResult result = createSession(candidate, issueBody, request, "UNIFIED");
+                issued.add(result.value());
+            } catch (ExamException ex) {
+                // 单条失败不中断整批：管理员要看的是「谁没发出去」，不是一条错整个 4xx。
+                skipped.add(mapOf("applicationId", applicationId, "code", ex.code, "message", ex.getMessage()));
+            }
+        }
+        audit(actor, "EXAM_SESSION", "unified-batch", "EXAM_UNIFIED_ISSUED", "MEDIUM", null,
+                issued.size() + " issued / " + skipped.size() + " skipped", reason);
+        return mapOf("stage", stage,
+                "issued", issued, "skipped", skipped,
+                "issuedTotal", issued.size(), "skippedTotal", skipped.size());
+    }
+
     synchronized MutationResult createSession(ExamUser user, Map<String, Object> body, HttpServletRequest request) {
+        return createSession(user, body, request, "IMMEDIATE");
+    }
+
+    /**
+     * 出卷主流程。
+     *
+     * @param origin {@code IMMEDIATE} = 玩家自己申请触发；{@code UNIFIED} = 管理员统一发卷。
+     *               两者出卷逻辑必须完全一致，只有来源标记不同 —— 否则同一个人走两条入口
+     *               会拿到两份难度不同的卷子。
+     */
+    synchronized MutationResult createSession(ExamUser user, Map<String, Object> body, HttpServletRequest request, String origin) {
         validateIdempotencyKey(body);
         String applicationId = validateRequiredString(body, "applicationId", 1, 120);
         IdempotencyRecord replay = replay(user.userId(), "CREATE_SESSION", body);
@@ -796,7 +900,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.minecraftBinding = user.minecraftBinding();
         session.reviewDirection = handoff.reviewDirection();
         session.serverType = template.serverType != null ? template.serverType : handoff.serverType();
-        session.origin = "IMMEDIATE";
+        session.origin = origin;
         session.stage = stage;
         session.attemptType = attemptType;
         session.difficulty = difficulty;
