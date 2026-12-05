@@ -266,7 +266,7 @@ class ResourcePostgresPersistence implements ResourcePersistence {
         java.util.Map<String, java.util.List<Map<String, Object>>> loadedVersions = new java.util.LinkedHashMap<>();
         jdbc.query("""
                 SELECT version_id, resource_id, status, version_name, title, changelog, minecraft_versions, loader,
-                       file_size_bytes, checksum_sha256, released_at, created_at, updated_at,
+                       file_size_bytes, checksum_sha256, released_at, created_by, updated_by, created_at, updated_at,
                        (SELECT row_to_json(e) FROM resource_download_entries e WHERE e.version_id = v.version_id)::text AS entry_json
                 FROM resource_versions v ORDER BY created_at
                 """, (org.springframework.jdbc.core.RowCallbackHandler) result -> {
@@ -282,6 +282,10 @@ class ResourcePostgresPersistence implements ResourcePersistence {
             row.put("fileSizeBytes", result.getObject("file_size_bytes"));
             row.put("checksumSha256", result.getString("checksum_sha256"));
             row.put("releasedAt", instantText(result.getTimestamp("released_at")));
+            // 这两列必须读：写路径是 DELETE 全表 + 重插（replaceRows），重插时 created_by 为 null
+            // 会撞 NOT NULL，整条写链路（下载、建版本、编辑）全部 500 51600。
+            row.put("createdBy", result.getString("created_by"));
+            row.put("updatedBy", result.getString("updated_by"));
             row.put("createdAt", instantText(result.getTimestamp("created_at")));
             row.put("updatedAt", instantText(result.getTimestamp("updated_at")));
             String entryJson = result.getString("entry_json");
@@ -298,7 +302,10 @@ class ResourcePostgresPersistence implements ResourcePersistence {
                 entry.put("cloudMode", raw.get("cloud_mode"));
                 entry.put("passwordRequired", raw.get("password_required"));
                 entry.put("adminNote", raw.get("admin_note"));
-                row.put("entry", entry);
+                // key 必须叫 downloadEntry：读取端 entry(version) 取的是 version.get("downloadEntry")，
+                // 这里原来写成 "entry"，重启后内存里每个版本都没有下载入口，下载接口一律 404 43603，
+                // 但库里 resource_download_entries 明明是 ACTIVE —— 看起来像「资源没开下载」，其实是重启丢字段。
+                row.put("downloadEntry", entry);
             }
             loadedVersions.computeIfAbsent(result.getString("resource_id"), key -> new java.util.ArrayList<>()).add(row);
         });
