@@ -2074,3 +2074,187 @@
   outline: 2px solid var(--color-indigo-ink);
   outline-offset: 2px;
 }
+
+/* ── 通知提示层（2026-12-06）──────────────────────────────────
+   右上信笺卡：别人对我做了什么，能回看、能点进去，所以不跟着三秒消失。
+   右下轻提示：我刚做了什么，三秒自散，允许一个撤销按钮。
+   两个都挂在壳里、层级压过内容，但要低于水滴侧栏面板(40)以外的交互层，
+   取 45 是为了盖住后台 sticky 顶栏(50)之下的浮层、又不抢弹窗(通常 60+)。 */
+.bm-notice-stack {
+  position: fixed;
+  top: 92px;
+  right: 20px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 272px;
+  pointer-events: none;
+}
+
+.bm-notice {
+  position: relative;
+  pointer-events: auto;
+  overflow: hidden;
+  padding: 10px 26px 13px 15px;
+  border-radius: 9px;
+  border: 1px solid rgb(26 26 26 / 0.1);
+  background: var(--color-rice-50);
+  box-shadow: 0 14px 30px -22px rgb(26 26 26 / 0.7);
+  animation: bm-notice-in 220ms ease-out;
+}
+
+/* 左侧竖线三色：结果=墨绿、待办=赭石、提醒=朱砂 */
+.bm-notice::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--color-jade);
+}
+
+.bm-notice--todo::before {
+  background: var(--color-ochre);
+}
+
+.bm-notice--remind::before {
+  background: var(--color-cinnabar);
+}
+
+.bm-notice__meta {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgb(26 26 26 / 0.55);
+}
+
+.bm-notice__title {
+  display: block;
+  width: 100%;
+  margin: 3px 0 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--color-ink-900);
+  cursor: pointer;
+}
+
+.bm-notice__title:disabled {
+  cursor: default;
+}
+
+.bm-notice__body {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: rgb(26 26 26 / 0.55);
+}
+
+.bm-notice__close {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  font-size: 10px;
+  line-height: 1;
+  color: rgb(26 26 26 / 0.32);
+  cursor: pointer;
+}
+
+.bm-notice__close:hover {
+  color: rgb(26 26 26 / 0.6);
+}
+
+.bm-notice__bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgb(46 90 107 / 0.5);
+  transition: width 80ms linear;
+}
+
+@keyframes bm-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bm-toast-stack {
+  position: fixed;
+  bottom: 24px;
+  right: 16px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.bm-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  background: #20323a;
+  color: var(--color-rice-50);
+  font-size: 12px;
+  box-shadow: 0 18px 34px -24px rgb(0 0 0 / 0.9);
+  animation: bm-notice-in 200ms ease-out;
+}
+
+.bm-toast__dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-jade);
+}
+
+.bm-toast__text {
+  line-height: 1.5;
+}
+
+.bm-toast__action {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  color: rgb(247 245 240 / 0.72);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.bm-toast__action:hover {
+  color: var(--color-rice-50);
+}
+
+@media (max-width: 640px) {
+  .bm-notice-stack,
+  .bm-toast-stack {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+  .bm-toast {
+    max-width: none;
+  }
+}
