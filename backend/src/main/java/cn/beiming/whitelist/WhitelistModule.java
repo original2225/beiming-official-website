@@ -56,11 +56,10 @@ class WhitelistModule {
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MinecraftIdentityResolver> minecraftIdentityResolver,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.InvitationOriginResolver> invitationOriginResolver,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.core.NotificationPublisher> notificationPublisher,
-                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.StaffDirectory> staffDirectory,
-                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ExamGateResolver> examGateResolver) {
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.StaffDirectory> staffDirectory) {
         WhitelistStore store = new WhitelistStore(testControls, whitelistPersistence, examHandoffResolver, stubHandoffsEnabled,
                 profileActivationResolver, minecraftIdentityResolver, invitationOriginResolver.getIfAvailable(),
-                examGateResolver.getIfAvailable());
+                cn.beiming.core.ExamGateHolder.get());
         // 申请提交提醒（花蝉 2026-12-05）：交上来的申请要主动叫有审核权限的人，
         // 不能等人自己去开审批台翻。用 core 契约 + ObjectProvider —— 只跑 whitelist 切片测试时拿到 null。
         store.wireNotifications(notificationPublisher.getIfAvailable(), staffDirectory.getIfAvailable());

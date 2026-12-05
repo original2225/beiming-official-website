@@ -64,18 +64,26 @@ class ExamModule {
      * 而 onboarding 不许直接依赖 exam 包，所以走 core 契约。
      */
     @Bean
-    cn.beiming.core.ExamGateResolver examGateResolver(ExamStore examStore) {
-        return new cn.beiming.core.ExamGateResolver() {
+    cn.beiming.core.ExamGateResolver examGateResolver(
+            org.springframework.beans.factory.ObjectProvider<ExamStore> examStoreProvider) {
+        // 不能直接注入 ExamStore：examStore → onboardingDirectionResolver → onboardingStore
+        // → examGateResolver → examStore 会成环。延迟取不给静态图减边，所以这里把实现装进
+        // 静态持有者（ExamGateHolder），onboarding / whitelist 从那边取，图上一个依赖边都没有。
+        cn.beiming.core.ExamGateResolver resolver = new cn.beiming.core.ExamGateResolver() {
             @Override
             public boolean generalExamPassed(String userId) {
-                return examStore.generalExamPassed(userId);
+                ExamStore store = examStoreProvider.getIfAvailable();
+                return store != null && store.generalExamPassed(userId);
             }
 
             @Override
             public boolean directionExamPassed(String userId, String reviewDirection) {
-                return examStore.directionExamPassed(userId, reviewDirection);
+                ExamStore store = examStoreProvider.getIfAvailable();
+                return store != null && store.directionExamPassed(userId, reviewDirection);
             }
         };
+        cn.beiming.core.ExamGateHolder.install(resolver);
+        return resolver;
     }
 
     /**

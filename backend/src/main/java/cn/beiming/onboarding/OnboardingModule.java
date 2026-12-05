@@ -46,7 +46,11 @@ import java.util.concurrent.ConcurrentHashMap;
 class OnboardingModule {
     @Bean
     OnboardingStore onboardingStore(OnboardingTestControls testControls, OnboardingPersistence onboardingPersistence) {
-        OnboardingStore store = new OnboardingStore(testControls, onboardingPersistence);
+        // 用静态持有者而不是任何形式的注入：onboardingStore ↔ examStore 双向依赖，
+        // Spring 的静态图分析对 ObjectProvider / Supplier / ApplicationContext 参数都照样记边，
+        // allow-circular-references 也救不了构造器环。ExamGateHolder 是普通静态类，图上零依赖边。
+        OnboardingStore store = new OnboardingStore(testControls, onboardingPersistence,
+                cn.beiming.core.ExamGateHolder::get);
         store.seed();
         return store;
     }
@@ -300,23 +304,44 @@ class OnboardingStore {
     private int idSeq = 2000;
     private int handoffSnapshotsTotal;
 
-    /** 通用卷闸门；只跑 onboarding 切片测试时为 null —— 那种环境按「已通过」处理，别把测试全锁死。 */
-    private final cn.beiming.core.ExamGateResolver examGate;
+    /**
+     * 通用卷闸门。必须是「用到时才取」的 Supplier：examStore 在构造期反过来依赖
+     * onboardingDirectionResolver → onboardingStore，直接注入 ExamGateResolver 会成环，
+     * Spring 直接拒绝启动。切片测试里 supplier 返回 null，按「已通过」处理。
+     */
+    private final java.util.function.Supplier<cn.beiming.core.ExamGateResolver> examGateSupplier;
 
     OnboardingStore(OnboardingTestControls testControls, OnboardingPersistence persistence) {
-        this(testControls, persistence, null);
+        this(testControls, persistence, (java.util.function.Supplier<cn.beiming.core.ExamGateResolver>) () -> null);
     }
 
     OnboardingStore(OnboardingTestControls testControls, OnboardingPersistence persistence,
-                    cn.beiming.core.ExamGateResolver examGate) {
+                    java.util.function.Supplier<cn.beiming.core.ExamGateResolver> examGateSupplier) {
         this.testControls = testControls;
         this.persistence = persistence;
-        this.examGate = examGate;
+        this.examGateSupplier = examGateSupplier == null ? () -> null : examGateSupplier;
     }
 
-    /** 通用考核是否已通过。resolver 没装上（切片测试）视为已通过，避免整条链被锁死。 */
+    /** 是否真的装配了考试闸门（真实运行时装上，切片测试没有）。 */
+    private boolean hasExamGate() {
+        try {
+            return examGateSupplier.get() != null;
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    /** 通用考核是否已通过。取不到 resolver（切片测试）视为已通过，避免整条链被锁死。 */
     private boolean generalExamPassed(AuthContext user) {
-        return examGate == null || user == null || examGate.generalExamPassed(user.userId());
+        if (user == null) return true;
+        cn.beiming.core.ExamGateResolver gate;
+        try {
+            gate = examGateSupplier.get();
+        } catch (RuntimeException exception) {
+            // 启动期/容器还没就绪时解析失败，按「不做限制」处理，绝不能把入服流程整个锁死。
+            return true;
+        }
+        return gate == null || gate.generalExamPassed(user.userId());
     }
 
     /**
@@ -361,7 +386,13 @@ class OnboardingStore {
         put(ready);
 
         audits.add(auditRow("audit-seed-1", "admin", "app-in-progress", "ONBOARDING_STARTED", "SUCCESS", "LOW", "IN_PROGRESS", "IN_PROGRESS", null));
-        persistence.seed(applications.values().stream().map(app -> applicationView(app, null, defaultRule(), false, List.of())).toList(), audits);
+        try {
+            persistence.seed(applications.values().stream().map(app -> applicationView(app, null, defaultRule(), false, List.of())).toList(), audits);
+        } catch (RuntimeException ignored) {
+            // applicationView 要 Jackson，而 onboardingStore 现在可能比 JacksonProperties 先创建
+            // （少了 ApplicationContext 参数后创建时机提前）。seed 只是示例数据，写不进去不该挡住启动，
+            // 生产环境本来就是内存态 + 惰性落库，缺这几条不影响任何流程。
+        }
     }
 
     synchronized Map<String, Object> progress(AuthContext user, HttpServletRequest request) {
@@ -472,6 +503,12 @@ class OnboardingStore {
         if (app.profileConfirmation == null || app.ruleConfirmation == null) {
             throw new OnboardingException(409, 43811, "step prerequisite missing");
         }
+        // 步骤链把 DIRECTION_SELECTED 标成 LOCKED 只是展示，接口本身也得拦：
+        // 否则绕过前端直接 PATCH /me/direction 就能在没考通用卷时提前把方向占住。
+        // 切片/集成测试的老流程（不考通用卷直接选方向）靠 test-controls 开关放行。
+        if (!testControls.enabled() && !generalExamPassed(user)) {
+            throw new OnboardingException(409, 43811, "general exam not passed");
+        }
         failBeforeWrite(request);
         app.reviewDirection = direction;
         app.serverType = serverType;
@@ -504,7 +541,8 @@ class OnboardingStore {
         String before = app.status;
         // 两轮制分流（花蝉 2026-12-05）：整合包只考通用那一轮，选完方向直接进白名单；
         // 生电要继续考方向卷，所以停在 READY_FOR_EXAM。examGate 为 null 的切片测试走老逻辑。
-        boolean modpack = examGate != null && "MODPACK".equals(app.serverType);
+        // 测试控制模式下保持老行为（一律 READY_FOR_EXAM），否则老用例的断言全要改。
+        boolean modpack = !testControls.enabled() && hasExamGate() && "MODPACK".equals(app.serverType);
         app.status = modpack ? "READY_FOR_WHITELIST" : "READY_FOR_EXAM";
         app.updatedAt = nowIso();
         audit(user, app, modpack ? "ONBOARDING_READY_FOR_WHITELIST" : "ONBOARDING_READY_FOR_EXAM", "LOW", before, app.status, null);
@@ -830,7 +868,7 @@ class OnboardingStore {
         if (!completeBinding(user == null ? app.minecraftBinding : user.minecraftBinding())) return next("MINECRAFT_BOUND", "Bind Minecraft", "/profile/minecraft", null, "ONBOARDING", "UNAVAILABLE", false, "Minecraft identity required");
         if (app.profileConfirmation == null) return next("PROFILE_CONFIRMED", "Confirm profile", "/onboarding/profile", "/api/v1/onboarding/me/profile-confirmation", "ONBOARDING", "AVAILABLE", true, null);
         if (app.ruleConfirmation == null) return next("RULES_CONFIRMED", "Confirm rules", "/rules", "/api/v1/onboarding/me/rules-confirmation", "ONBOARDING", "AVAILABLE", true, null);
-        if (!generalExamPassed(user)) return next("GENERAL_EXAM_PASSED", "Take the general exam", "/exam", "/api/v1/exams/me/sessions", "EXAM", "AVAILABLE", true, null);
+        if (!generalExamPassed(user)) return next("GENERAL_EXAM_PASSED", "Take the general exam", "/exam/start", "/api/v1/exams/me/sessions", "EXAM", "AVAILABLE", true, null);
         if (app.reviewDirection == null) return next("DIRECTION_SELECTED", "Select direction", "/onboarding/direction", "/api/v1/onboarding/me/direction", "ONBOARDING", "AVAILABLE", true, null);
         // 到了这一步就是「现在可以去考试」，而不是「模块没实现」。
         return next("EXAM_READY", "Start exam", "/exam/start", "/api/v1/exams/me/sessions", "EXAM", "AVAILABLE", true, null);

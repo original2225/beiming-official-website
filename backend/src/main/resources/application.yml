@@ -2,6 +2,11 @@ server:
   port: 8135
 
 spring:
+  # onboardingStore ↔ examStore ↔ onboardingDirectionResolver 是真实业务上的双向依赖
+  # （考什么卷看方向，选方向又要求通用卷先过）。已用 Supplier/ApplicationContext 延迟到运行时取，
+  # 但 store.seed() 在启动期就会走到闸门，图上的环仍然存在。允许循环引用，靠延迟解析保证取到的是完整实例。
+  main:
+    allow-circular-references: true
   autoconfigure:
     exclude: ${SPRING_AUTOCONFIGURE_EXCLUDE:org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration,org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration}
   datasource:
