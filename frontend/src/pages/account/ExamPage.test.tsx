@@ -146,7 +146,7 @@ describe('ExamPage 双视图', () => {
     getCurrentWhitelistApplication.mockResolvedValue(null)
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    expect(await screen.findByText('当前没有进行中的考试。')).toBeTruthy()
+    expect(await screen.findByText(/当前没有进行中的考试/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '开始考试' }))
     expect(await screen.findByText(/还没有入服申请记录/)).toBeTruthy()
     expect(createExamSession).not.toHaveBeenCalled()
@@ -225,7 +225,8 @@ describe('ExamPage 双视图', () => {
     })
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    expect(await screen.findByText('没过等放行')).toBeTruthy()
+    // 阶段名在「进度链」和「当前阶段卡」各出现一次，这里只要求至少命中一处。
+    expect((await screen.findAllByText('没过等放行')).length).toBeGreaterThan(0)
     const start = screen.getByRole('button', { name: '开始考试' })
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(true))
     expect(screen.getAllByText(/要等管理员放行后才能重考/).length).toBeGreaterThan(0)

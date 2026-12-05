@@ -83,13 +83,16 @@ const PENDING_STATUSES = ['PENDING_MANUAL_REVIEW', 'SUPPLEMENT_SUBMITTED'] as co
  * 顺序就是考生真实要走的顺序，别按状态机内部枚举排列。
  */
 const EXAM_STAGES = [
-  { key: 'NO_APPLICATION', label: '还没申请', hint: '先在「入服申请」页提交申请，管理员初筛通过后才会发卷。' },
-  { key: 'SUBMITTED', label: '已提交待初筛', hint: '申请已在管理员手里，初筛通过后就能开始考核。' },
-  { key: 'IN_EXAM', label: '卷子在手上', hint: '答题中，交卷前都能改，记得先存草稿。' },
-  { key: 'PENDING_REVIEW', label: '待阅卷', hint: '客观题已经判完，问答题在等管理员或协助者批阅。' },
-  { key: 'BLOCKED', label: '没过等放行', hint: '这次没通过，要等管理员放行后才能重考。' },
-  { key: 'PASSED', label: '已通过', hint: '考核已通过，可以继续走白名单流程。' },
+  { key: 'NO_APPLICATION', label: '还没申请', brief: '从这里开始', hint: '先在「入服申请」页提交申请，管理员初筛通过后才会发卷。' },
+  { key: 'SUBMITTED', label: '已提交待初筛', brief: '约 1 个工作日', hint: '申请已在管理员手里，初筛通过后就能开始考核。' },
+  { key: 'IN_EXAM', label: '卷子在手上', brief: '限时作答', hint: '答题中，交卷前都能改，记得先存草稿。' },
+  { key: 'PENDING_REVIEW', label: '待阅卷', brief: '主观题人工复核', hint: '客观题已经判完，问答题在等管理员或协助者批阅。' },
+  { key: 'BLOCKED', label: '没过等放行', brief: '看过意见再申请', hint: '这次没通过，要等管理员放行后才能重考。' },
+  { key: 'PASSED', label: '已通过', brief: '等白名单交接', hint: '考核已通过，可以继续走白名单流程。' },
 ] as const
+
+/** 进度链序号用汉字，避免阿拉伯数字在纸面上像页码（2026-12-06 重做考核台时定的）。 */
+const STAGE_NUMERALS = ['一', '二', '三', '四', '五', '六'] as const
 
 const QUESTION_TYPE_LABELS: Record<string, string> = {
   SINGLE_CHOICE: '单选',
@@ -105,6 +108,14 @@ function StatusPill({ status }: { status?: ExamStatus }) {
       {EXAM_STATUS_LABELS[status]}
     </span>
   )
+}
+
+/** 成绩卡上的结果文案：判词只有「过 / 没过 / 待出分」三种，别把状态机内部枚举漏给考生。 */
+function examResultLabel(result?: string): string {
+  if (result === 'PASSED') return '已通过'
+  if (result === 'FAILED') return '未通过'
+  if (result === 'PENDING') return '待出分'
+  return '—'
 }
 
 function SessionRow({ session, showCandidate, onReview }: {
@@ -414,6 +425,36 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
   /** 没过且没放行：按钮直接禁用，别等人点了才吃 409/43916。 */
   const retakeBlocked =
     !currentSession && recentSession?.result === 'FAILED' && !recentSession.retakeAuthorized
+
+  /**
+   * 三卡里的「下一步」：只说这一步该怎么走，不编还没发生的事。
+   * 步数来自上面同一份 progress，别在文案里另写一套判据。
+   */
+  const nextAction = (() => {
+    if (currentSession) return '继续答题，交卷后自动判分'
+    switch (progress.index) {
+      case 0:
+        return '提交「入服申请」'
+      case 1:
+        return '等管理员初筛'
+      case 3:
+        return '等阅卷结果'
+      case 4:
+        return recentSession?.retakeAuthorized ? '重新开始考试' : '在批阅意见里申请放行'
+      case 5:
+        return '继续走白名单流程'
+      default:
+        return '—'
+    }
+  })()
+
+  /** 成绩环 = 得分占及格线的比例，缺及格线时退回「满分 100」的写法。 */
+  const scoreTotal = recentSession?.scoreSummary?.totalScore
+  const scoreBase = recentSession?.scoreSummary?.passScore ?? 100
+  const scorePercent =
+    scoreTotal != null && scoreBase > 0
+      ? Math.min(100, Math.round((Number(scoreTotal) / Number(scoreBase)) * 100))
+      : 0
   const answeredCount = paperQuestions.filter((question) => {
     const value = answers[question.questionId]
     if (!value) return false
@@ -588,80 +629,182 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
       </section>
       )}
 
-      <section className="panel-ink mb-4 p-4">
-        <h2 className="mb-2 font-display text-sm text-ochre">考核进度</h2>
+      {/* 考核台重做（2026-12-06 花蝉：仿正式考试系统）：六段进程 + 三卡概览 + 参数条 */}
+      <section className="panel-ink relative mb-3 overflow-hidden p-5">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-1 -bottom-7 select-none font-display text-[104px] leading-none text-ink/[0.035]"
+        >
+          考
+        </span>
+        <div className="mb-4 flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-sm text-indigo">考核进度</h2>
+          <span className="text-xs text-text-muted">
+            已完成 {progress.index} / {EXAM_STAGES.length} · 当前：{EXAM_STAGES[progress.index].label}
+          </span>
+        </div>
         {!applicationChecked ? (
           <LoadingState text="正在读取考核进度…" />
         ) : (
           <>
-            <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <ol className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
               {EXAM_STAGES.map((stage, index) => {
                 const done = index < progress.index
                 const current = index === progress.index
                 return (
-                  <li key={stage.key} className="flex items-center gap-1.5">
-                    <span
-                      className={
-                        current
-                          ? 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ochre text-[11px] text-surface'
-                          : done
-                            ? 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-jade text-[11px] text-jade'
-                            : 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink/25 text-[11px] text-text-muted'
-                      }
-                    >
-                      {done ? '✓' : index + 1}
-                    </span>
-                    <span className={current ? 'text-ochre' : done ? 'text-text-secondary' : 'text-text-muted'}>
-                      {stage.label}
-                    </span>
-                    {index < EXAM_STAGES.length - 1 && <span className="text-text-muted">→</span>}
+                  <li key={stage.key}>
+                    <div className="h-1 overflow-hidden rounded-full bg-ink/10">
+                      <div
+                        className={`h-full rounded-full ${current ? 'bg-ochre' : done ? 'bg-jade/80' : ''}`}
+                      />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1.5">
+                      <span
+                        className={`shrink-0 font-display text-[11px] ${current ? 'text-ochre' : 'text-ink/40'}`}
+                      >
+                        {STAGE_NUMERALS[index]}
+                      </span>
+                      <span
+                        className={`font-display text-[13px] ${
+                          current
+                            ? 'font-semibold text-text-primary'
+                            : done
+                              ? 'text-text-secondary'
+                              : 'text-text-muted'
+                        }`}
+                      >
+                        {stage.label}
+                      </span>
+                    </div>
+                    <p className="mt-1 pl-[21px] text-[11px] text-text-muted">{stage.brief}</p>
                   </li>
                 )
               })}
             </ol>
-            <p className="mt-2 text-xs text-text-muted">{progress.note}</p>
-            {recentSession?.result === 'FAILED' && recentSession.retakeAuthorized && (
-              <p className="mt-1 text-xs text-jade">管理员已放行重考，可以重新开始。</p>
-            )}
+            <p className="mt-4 text-xs text-text-muted">{progress.note}</p>
           </>
         )}
       </section>
 
-      <section className="mb-4">
-        <h2 className="mb-2 font-display text-sm text-ochre">进行中的考核</h2>
+      <div className="mb-3 grid gap-3 lg:grid-cols-[1.25fr_1fr_1fr]">
+        <section className="panel-ink flex flex-col p-4">
+          <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">当前阶段</p>
+          <p className="mt-2 font-display text-xl text-text-primary">{EXAM_STAGES[progress.index].label}</p>
+          <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+            {currentSession ? '卷子在手上，点下面的「继续答题」回去作答。' : '按下面的下一步操作即可推进。'}
+          </p>
+          <div className="mt-auto flex items-baseline justify-between gap-3 border-t border-ink/10 pt-3">
+            <span className="text-[11px] tracking-[0.14em] text-text-muted">下一步</span>
+            <span className="font-display text-xs text-indigo">{nextAction}</span>
+          </div>
+        </section>
 
-        {!currentChecked && <LoadingState text="正在检查是否有进行中的考试…" />}
+        <section className="panel-ink flex flex-col p-4">
+          <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">最近成绩</p>
+          {recentSession?.scoreSummary?.totalScore != null ? (
+            <>
+              <div className="mt-2 flex items-center gap-3">
+                <div
+                  className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
+                  style={{
+                    background: `conic-gradient(var(--color-jade) ${scorePercent}%, rgba(26, 26, 26, 0.08) ${scorePercent}% 100%)`,
+                  }}
+                >
+                  <span className="grid h-12 w-12 place-items-center rounded-full bg-surface font-display text-base text-text-primary">
+                    {recentSession.scoreSummary.totalScore}
+                  </span>
+                </div>
+                <div className="text-[11px] leading-relaxed text-text-muted">
+                  <TimeDisplay iso={recentSession.createdAt} />
+                  <br />
+                  {recentSession.scoreSummary.passScore != null
+                    ? `及格线 ${recentSession.scoreSummary.passScore} 分`
+                    : examResultLabel(recentSession.result)}
+                </div>
+              </div>
+              <p className="mt-auto pt-3 text-[11px] text-text-muted">
+                环为「得分 / 及格线」
+                {data?.total ? ` · 共 ${data.total} 场` : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-xs text-text-muted">还没有判过分的考核。</p>
+          )}
+        </section>
+
+        <section className="panel-ink flex flex-col p-4">
+          <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">重考</p>
+          <p className="mt-2 font-display text-base text-text-primary">
+            {retakeBlocked
+              ? '需管理员放行'
+              : recentSession?.result === 'FAILED' && recentSession.retakeAuthorized
+                ? '已放行，可重考'
+                : '不限制'}
+          </p>
+          <p className="mt-auto pt-3 text-[11px] leading-relaxed text-text-muted">
+            没通过要等管理员放行才能再考；放行后回到本页即可重新发卷。
+          </p>
+        </section>
+      </div>
+
+      <div className="panel-ink mb-3 grid grid-cols-2 divide-x divide-ink/10 sm:grid-cols-4">
+        {[
+          ['考试科目', '入服考核'],
+          [
+            '时长 · 题量',
+            paper
+              ? `${paper.timeLimitMinutes ? `${paper.timeLimitMinutes} 分钟` : '不限时'} · ${paperQuestions.length} 题`
+              : '发卷后显示',
+          ],
+          ['及格线', paper?.passScore != null ? `${paper.passScore} 分` : '见卷面'],
+          ['可考次数', '不限 · 需放行'],
+        ].map(([label, value]) => (
+          <div key={label} className="px-4 py-3">
+            <span className="block font-display text-[10.5px] tracking-[0.14em] text-text-muted">
+              {label}
+            </span>
+            <b className="mt-1.5 block font-display text-[13.5px] font-semibold text-text-primary">
+              {value}
+            </b>
+          </div>
+        ))}
+      </div>
+
+      {/* 行动卡：深墨底承托「现在能不能点」，与纸面卡拉开层级 */}
+      <section className="mb-4 overflow-hidden rounded-lg bg-indigo px-6 py-5 text-rice-50">
+        {!currentChecked && <p className="text-xs text-rice-50/70">正在检查是否有进行中的考试…</p>}
 
         {currentChecked && !currentSession && !paper && (
-          <div className="panel-ink p-4">
-            <p className="text-sm text-text-secondary">当前没有进行中的考试。</p>
-            <p className="mt-1 text-xs text-text-muted">
-              先提交入服申请，管理员初筛通过后即可在这里开始考核；交卷后先自动判分，需要人工复核的题目由管理员或协助者批阅。
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] tracking-[0.18em] text-rice-50/60">进行中的考核</p>
+              <p className="mt-1.5 font-display text-lg">当前没有进行中的考试</p>
+              <p className="mt-1 text-xs leading-relaxed text-rice-50/75">
+                {retakeBlocked
+                  ? '上一次考核没通过，要等管理员放行后才能重考 —— 现在点也不会发卷。'
+                  : '初筛通过后即可发卷；交卷先自动判分，需要人工复核的题目由管理员或协助者批阅。'}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => void startExam()}
               disabled={starting || retakeBlocked}
               title={retakeBlocked ? '这次没通过，要等管理员放行才能重考' : undefined}
-              className="btn-ink mt-3 px-4 py-1.5 text-xs disabled:opacity-50"
+              className="shrink-0 rounded-md bg-rice-50 px-5 py-2 font-display text-sm text-indigo transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {starting ? '正在创建…' : '开始考试'}
             </button>
-            {retakeBlocked && (
-              <p className="mt-2 text-xs text-cinnabar">
-                上一次考核没通过，要等管理员放行后才能重考 —— 现在点也不会发卷。
-              </p>
-            )}
           </div>
         )}
 
         {currentSession && !paper && (
-          <div className="panel-ink flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm text-text-primary">
+              <p className="text-[11px] tracking-[0.18em] text-rice-50/60">进行中的考核</p>
+              <p className="mt-1.5 font-display text-lg">
                 {currentSession.title ?? currentSession.direction ?? '入服考核'}
               </p>
-              <p className="mt-1 text-xs text-text-muted">
+              <p className="mt-1 text-xs text-rice-50/75">
                 开始于 <TimeDisplay iso={currentSession.createdAt} />
                 {currentSession.expiresAt ? <> · 截止 <TimeDisplay iso={currentSession.expiresAt} /></> : null}
               </p>
@@ -671,7 +814,7 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               <button
                 type="button"
                 onClick={() => void openPaper(currentSession.sessionId)}
-                className="rounded-full bg-ochre/12 px-3 py-1 text-xs text-ochre transition-colors hover:bg-ochre/20"
+                className="rounded-md bg-rice-50 px-5 py-2 font-display text-sm text-indigo transition-opacity hover:opacity-90"
               >
                 继续答题
               </button>
@@ -679,9 +822,9 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
           </div>
         )}
 
-        {examError && <p className="mt-2 text-xs text-cinnabar">{examError}</p>}
+        {examError && <p className="mt-3 text-xs text-cinnabar">{examError}</p>}
         {examNotice && (
-          <p role="status" className="panel-ink mt-2 px-3 py-2 text-xs text-jade">
+          <p role="status" className="mt-3 rounded-md bg-rice-50/15 px-3 py-2 text-xs text-rice-50">
             {examNotice}
           </p>
         )}
@@ -802,8 +945,41 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
         )}
       </section>
 
-      <section className="mb-4">
-        <h2 className="mb-2 font-display text-sm text-ochre">我的考核记录</h2>
+      <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
+        <section className="panel-ink p-5">
+          <h2 className="font-display text-sm text-indigo">考试须知</h2>
+          <ol className="mt-3 space-y-2.5">
+            {[
+              ['一', '时长与题量以卷面为准，自发卷起计时；中途离开、断线都不暂停。'],
+              ['二', '在线作答，一次交卷，交卷后不能修改；没作答的题按 0 分计。'],
+              ['三', '客观题自动判分，主观题由管理员或协助者复核后出结果。'],
+              ['四', '未通过可看批阅意见；重考要等管理员放行，放行后即可再考。'],
+            ].map(([no, text]) => (
+              <li key={no} className="flex gap-3 text-xs leading-7 text-text-secondary">
+                <span className="shrink-0 font-display text-ochre">{no}</span>
+                <span>{text}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 rounded-md bg-cinnabar/[0.07] px-3 py-2 text-[11px] leading-relaxed text-cinnabar">
+            作弊、代考、泄露题目的，本次成绩作废，并按服规处理。
+          </p>
+          <div className="mt-4 flex items-center justify-between gap-3 border-t border-ink/10 pt-3">
+            <span className="text-[11px] text-text-muted">还没提交入服申请？</span>
+            <Link
+              to={ROUTES.ONBOARDING}
+              className="font-display text-xs text-indigo underline-offset-2 hover:underline"
+            >
+              去填「入服申请」→
+            </Link>
+          </div>
+        </section>
+
+        <section className="panel-ink p-4">
+          <h2 className="mb-3 flex items-baseline justify-between gap-2 font-display text-sm text-indigo">
+            我的考核记录
+            {data?.total ? <em className="font-sans text-[11px] not-italic text-text-muted">共 {data.total} 场</em> : null}
+          </h2>
         {loading && <LoadingState />}
 
         {!loading && listError && (
@@ -842,7 +1018,8 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
         {!loading && !listError && data && data.total > pageSize && (
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
         )}
-      </section>
+        </section>
+      </div>
 
       {reviewFeedback && (
         <div
