@@ -113,6 +113,17 @@ describe('ExamPage 双视图', () => {
     expect(getAdminExamSessions).not.toHaveBeenCalled()
   })
 
+  it('没有考核记录时，成绩卡给三行统计，不留一块空白', async () => {
+    currentRole = 'USER'
+    getMyExamSessions.mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 })
+    render(<MemoryRouter><ExamPage /></MemoryRouter>)
+
+    expect(await screen.findByText('成绩概览')).toBeTruthy()
+    expect(screen.getByText('已考次数')).toBeTruthy()
+    expect(screen.getByText('0 次')).toBeTruthy()
+    expect(screen.getByText('未参加')).toBeTruthy()
+  })
+
   it('阅卷人多出待批阅段，并带出考生名字', async () => {
     currentRole = 'HELPER'
     render(<MemoryRouter><ExamPage /></MemoryRouter>)

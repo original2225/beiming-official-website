@@ -700,7 +700,7 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
         </section>
 
         <section className="panel-ink flex flex-col p-4">
-          <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">最近成绩</p>
+          <p className="font-display text-[11px] tracking-[0.18em] text-text-muted">成绩概览</p>
           {recentSession?.scoreSummary?.totalScore != null ? (
             <>
               <div className="mt-2 flex items-center gap-3">
@@ -728,7 +728,20 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               </p>
             </>
           ) : (
-            <p className="mt-3 text-xs text-text-muted">还没有判过分的考核。</p>
+            // 没成绩不等于没内容：把「考了几次 / 上次什么结果 / 及格线多少」摊开，
+            // 三张卡等高时这一格才不会塌成一块空纸。
+            <div className="mt-3 space-y-2.5">
+              {[
+                ['已考次数', data?.total ? `${data.total} 次` : '0 次'],
+                ['最近结果', recentSession ? examResultLabel(recentSession.result) : '未参加'],
+                ['及格线', paper?.passScore != null ? `${paper.passScore} 分` : '见卷面'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-baseline justify-between gap-3 text-xs">
+                  <span className="text-text-muted">{label}</span>
+                  <span className="font-display text-text-primary">{value}</span>
+                </div>
+              ))}
+            </div>
           )}
         </section>
 
