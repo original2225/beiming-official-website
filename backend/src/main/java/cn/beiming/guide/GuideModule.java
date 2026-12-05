@@ -2096,6 +2096,7 @@ class GuideRequestIdFilter extends OncePerRequestFilter {
 
 @RestControllerAdvice(assignableTypes = GuideController.class)
 class GuideExceptionHandler {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(GuideExceptionHandler.class);
     @ExceptionHandler(GuideException.class)
     ResponseEntity<Map<String, Object>> handle(GuideException ex) {
         return ResponseEntity.status(ex.httpStatus).body(GuideController.mapOf("code", ex.code, "message", ex.getMessage(), "data", null, "errors", List.of(), "requestId", GuideController.currentRequestId()));
@@ -2103,6 +2104,9 @@ class GuideExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> unexpected(Exception ex) {
+        // 以前这里只返回 51900 不打日志，接口 500 了日志里一行痕迹都没有，
+        // 只能靠猜（exam 模块 2026-12-05 补过同样的问题）。未捕获异常必须留栈。
+        LOG.error("guide unexpected error: {}", GuideController.currentRequestId(), ex);
         return ResponseEntity.status(500).body(GuideController.mapOf("code", 51900, "message", "guide internal error", "data", null, "requestId", GuideController.currentRequestId()));
     }
 }
