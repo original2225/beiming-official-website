@@ -97,6 +97,27 @@ describe('活动列表页', () => {
     expect(getActivities).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '冰船' }))
   })
 
+  it('类型筛选与排序都真正进请求参数，切换后从第一页重看', async () => {
+    getActivities.mockResolvedValue({ items, page: 1, pageSize: 12, total: 25 })
+    renderPage()
+    await screen.findByText('冬季建筑比赛')
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    await waitFor(() => expect(getActivities).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })))
+
+    fireEvent.click(screen.getByRole('button', { name: '红石' }))
+
+    await waitFor(() =>
+      expect(getActivities).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'REDSTONE', page: 1 })),
+    )
+
+    fireEvent.change(screen.getByLabelText('活动排序'), { target: { value: 'startAt_asc' } })
+
+    await waitFor(() =>
+      expect(getActivities).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'REDSTONE', sort: 'startAt_asc' })),
+    )
+  })
+
   it('加载失败出错误态并带重试，不会显示成空列表', async () => {
     getActivities.mockRejectedValueOnce(new ApiError(500, 'boom'))
     renderPage()

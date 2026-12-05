@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -81,13 +82,16 @@ class ActivityController {
                                                      @RequestParam(defaultValue = "1") int page,
                                                      @RequestParam(defaultValue = "20") int pageSize,
                                                      @RequestParam(required = false) String keyword,
+                                                     @RequestParam(required = false) String type,
                                                      @RequestParam(required = false) String sort) {
         validatePage(page, pageSize);
         validateSort(sort, "startAt_asc", "startAt_desc", "publishedAt_desc", "createdAt_desc");
-        List<Map<String, Object>> items = store.activities.values().stream()
-                .filter(ActivityRecord::isPublicVisible)
+        String eventType = validateEventType(type);
+        List<Map<String, Object>> items = publicEventRecords()
+                .filter(activity -> eventType == null || eventType.equals(activity.type))
                 .filter(activity -> keyword == null || activity.title.contains(keyword) || activity.summary.contains(keyword))
-                .sorted(Comparator.comparing(activity -> activity.createdAt))
+                // 之前 validateSort 只校验不生效、固定按 createdAt 升序，sort=startAt_asc 传了等于没传。
+                .sorted(publicEventOrder(sort))
                 .map(ActivityRecord::publicView)
                 .toList();
         return ok(request, page(items, page, pageSize));
@@ -868,6 +872,43 @@ class ActivityController {
             return;
         }
         throw new ApiException(HttpStatus.BAD_REQUEST, 40003, "invalid sort");
+    }
+
+    /** 与 ActivityRecord 的 type 取值保持同一套；不认识的类型直接 400，别静默返回空列表。 */
+    private String validateEventType(String type) {
+        if (type == null || type.isBlank()) {
+            return null;
+        }
+        String normalized = type.trim().toUpperCase(Locale.ROOT);
+        if (!List.of("BUILD", "REDSTONE", "PVE", "PVP", "COMMUNITY", "MAINTENANCE", "OTHER").contains(normalized)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, 40001, "invalid type");
+        }
+        return normalized;
+    }
+
+    /** 公开可见的活动集合：列表、相邻活动两处必须同口径，抽出来免得哪天只改了一边。 */
+    private java.util.stream.Stream<ActivityRecord> publicEventRecords() {
+        return store.activities.values().stream().filter(ActivityRecord::isPublicVisible);
+    }
+
+    /** 时间线顺序：startAt 升序，同一时刻按 createdAt 升序兜底，保证顺序稳定可比。 */
+    private Comparator<ActivityRecord> startAtOrder() {
+        return Comparator.comparing((ActivityRecord activity) -> activity.startAt == null ? "" : activity.startAt)
+                .thenComparing(activity -> activity.createdAt == null ? "" : activity.createdAt);
+    }
+
+    private Comparator<ActivityRecord> publicEventOrder(String sort) {
+        String key = sort == null || sort.isBlank() ? "createdAt_desc" : sort;
+        return switch (key) {
+            case "startAt_asc" -> startAtOrder();
+            case "startAt_desc" -> startAtOrder().reversed();
+            case "publishedAt_desc" -> Comparator
+                    .comparing((ActivityRecord activity) -> activity.publishedAt == null ? "" : activity.publishedAt,
+                            Comparator.reverseOrder())
+                    .thenComparing(activity -> activity.createdAt == null ? "" : activity.createdAt, Comparator.reverseOrder());
+            default -> Comparator.comparing((ActivityRecord activity) -> activity.createdAt == null ? "" : activity.createdAt,
+                    Comparator.reverseOrder());
+        };
     }
 
     private void validateIdempotency(Map<String, Object> body) {

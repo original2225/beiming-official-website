@@ -33,16 +33,44 @@ interface ActivityItem {
 
 const PAGE_SIZE = 12
 
+/** 活动类型：与后端 ActivityRecord.type 同一套枚举，中文只做展示。 */
+const ACTIVITY_TYPES = [
+  { value: '', label: '全部' },
+  { value: 'BUILD', label: '建造' },
+  { value: 'REDSTONE', label: '红石' },
+  { value: 'PVE', label: 'PVE' },
+  { value: 'PVP', label: 'PVP' },
+  { value: 'COMMUNITY', label: '社区' },
+  { value: 'MAINTENANCE', label: '维护' },
+  { value: 'OTHER', label: '其他' },
+]
+
+/** 后端 sort 白名单，改了这里要同步 api-reference 的 activity 章节。 */
+const SORTS = [
+  { value: 'createdAt_desc', label: '最新创建' },
+  { value: 'startAt_asc', label: '开始时间 · 早到晚' },
+  { value: 'startAt_desc', label: '开始时间 · 晚到早' },
+  { value: 'publishedAt_desc', label: '最近发布' },
+]
+
 export function ActivityListPage() {
   const { page, pageSize, goTo, reset } = usePagination({ defaultPageSize: PAGE_SIZE })
   const [input, setInput] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [type, setType] = useState('')
+  const [sort, setSort] = useState('createdAt_desc')
   const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<PageResult<ActivityItem>>()
 
   useEffect(() => {
-    run(() => getActivities({ page, pageSize, keyword: keyword || undefined }) as unknown as Promise<PageResult<ActivityItem>>)
-  }, [run, page, pageSize, keyword, reloadKey])
+    run(() => getActivities({
+      page,
+      pageSize,
+      keyword: keyword || undefined,
+      type: type || undefined,
+      sort,
+    }) as unknown as Promise<PageResult<ActivityItem>>)
+  }, [run, page, pageSize, keyword, type, sort, reloadKey])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -89,6 +117,31 @@ export function ActivityListPage() {
           )}
         </form>
 
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          {ACTIVITY_TYPES.map((option) => (
+            <button
+              key={option.value || 'all'}
+              type="button"
+              className={`border px-3 py-1.5 text-xs transition-colors ${
+                type === option.value ? 'border-indigo bg-indigo/10 text-indigo' : 'border-rim text-text-muted hover:border-indigo'
+              }`}
+              onClick={() => { setType(option.value); reset() }}
+            >
+              {option.label}
+            </button>
+          ))}
+          <select
+            aria-label="活动排序"
+            className="ml-auto rounded-md border border-rim bg-surface px-2 py-1.5 text-xs text-text-primary outline-none focus:border-indigo"
+            value={sort}
+            onChange={(event) => { setSort(event.target.value); reset() }}
+          >
+            {SORTS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </div>
+
         {/* 页码与总数取自响应 total：只有一页时 Pagination 不渲染，这一行保证页码始终可见 */}
         {!loading && !error && !!data && data.total > 0 && (
           <p className="mb-4 text-xs text-text-muted">
@@ -103,10 +156,16 @@ export function ActivityListPage() {
         )}
         {!loading && !error && data && data.items.length === 0 && (
           <EmptyState
-            title={keyword ? '没有匹配的活动' : '暂无活动'}
-            text={keyword ? `没有找到名称包含「${keyword}」的活动，可以换一个关键词。` : '当前没有公开的活动安排，新的活动会在这里开放报名。'}
-            action={keyword ? (
-              <button type="button" onClick={() => { setInput(''); setKeyword(''); reset() }} className="btn-ink-ghost px-4 py-1.5 text-xs">
+            title={keyword || type ? '没有匹配的活动' : '暂无活动'}
+            text={keyword || type
+              ? '当前筛选条件下一场活动都没有，换个类型、换个关键词，或者看全部活动。'
+              : '当前没有公开的活动安排，新的活动会在这里开放报名。'}
+            action={keyword || type ? (
+              <button
+                type="button"
+                onClick={() => { setInput(''); setKeyword(''); setType(''); reset() }}
+                className="btn-ink-ghost px-4 py-1.5 text-xs"
+              >
                 查看全部活动
               </button>
             ) : undefined}
