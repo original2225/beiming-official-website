@@ -203,7 +203,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
     public List<Map<String, Object>> loadSessions() {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot,
-                       minecraft_binding_snapshot::text AS minecraft_binding_snapshot, review_direction, attempt_type,
+                       minecraft_binding_snapshot::text AS minecraft_binding_snapshot, review_direction, stage, attempt_type,
                        difficulty, status, result, template_id, template_version, paper_id,
                        paper_snapshot::text AS paper_snapshot, score_summary::text AS score_summary,
                        manual_review::text AS manual_review, supplement_request::text AS supplement_request,
@@ -222,6 +222,9 @@ public class ExamPostgresPersistence implements ExamPersistence {
             session.put("displayNameSnapshot", row.get("display_name_snapshot"));
             session.put("minecraftBindingSnapshot", readJson(row.get("minecraft_binding_snapshot")));
             session.put("reviewDirection", row.get("review_direction"));
+            // stage 缺省给 DIRECTION：V36 之前的存量场次都是方向卷，与迁移里的
+            // DEFAULT 口径一致，别让 null 漏进比较逻辑。
+            session.put("stage", row.get("stage") == null ? "DIRECTION" : row.get("stage"));
             session.put("attemptType", row.get("attempt_type"));
             session.put("difficulty", row.get("difficulty"));
             session.put("status", row.get("status"));
@@ -294,9 +297,10 @@ public class ExamPostgresPersistence implements ExamPersistence {
 
     private void upsertSession(Map<String, Object> session) {
         jdbc.update("""
-                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, stage, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (session_id) DO UPDATE SET
+                    stage = EXCLUDED.stage,
                     status = EXCLUDED.status,
                     result = EXCLUDED.result,
                     answer_snapshot = EXCLUDED.answer_snapshot,
@@ -312,6 +316,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
                     updated_at = EXCLUDED.updated_at
                 """, UUID.randomUUID(), text(session, "sessionId"), text(session, "applicationId"), intValue(session.get("handoffVersion"), 1),
                 text(session, "userId"), text(session, "displayNameSnapshot"), json(session.get("minecraftBindingSnapshot")), text(session, "reviewDirection"),
+                textOrDefault(session, "stage", "DIRECTION"),
                 text(session, "attemptType"), text(session, "difficulty"), text(session, "status"), text(session, "result"), text(session, "templateId"),
                 intValue(session.get("templateVersion"), 1), text(session, "paperId"), json(paperSnapshot(session)), json(List.of()), json(session.get("scoreSummary")),
                 json(session.get("manualReview")), json(session.get("supplementRequest")), text(session, "notificationStatus"), ts(text(session, "startedAt")),

@@ -596,6 +596,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.displayName = nullableText(row.get("displayNameSnapshot"));
         session.minecraftBinding = mapOfObject(row.get("minecraftBindingSnapshot"));
         session.reviewDirection = stringOr(row.get("reviewDirection"), "GENERAL");
+        // stage 必须回填：库里写对了但这里不读，hydrate 出来的每一场都是 DIRECTION，
+        // 后台的「通用卷 / 方向卷」分段就会把通用卷全算进方向卷（2026-12-05 实测踩到）。
+        session.stage = stringOr(row.get("stage"), "DIRECTION");
         session.attemptType = stringOr(row.get("attemptType"), "FIRST_TIME");
         session.difficulty = stringOr(row.get("difficulty"), "NORMAL");
         session.status = stringOr(row.get("status"), "IN_PROGRESS");

@@ -303,6 +303,21 @@ export function AdminExamsPage() {
     }
   }
 
+  /**
+   * 通用卷和方向卷是两轮完全不同的考试：通用卷考完才轮到选方向、方向卷才定服型，
+   * 混在一个平铺列表里，管理员看不出谁该先批。按 stage 分两段列。
+   *
+   * 缺省按 DIRECTION 处理 —— V36 迁移之前产生的场次都没有 stage，它们本来就是方向卷。
+   */
+  const grouped = useMemo(() => {
+    const general = items.filter((item) => (item.stage ?? 'DIRECTION') === 'GENERAL')
+    const direction = items.filter((item) => (item.stage ?? 'DIRECTION') !== 'GENERAL')
+    return [
+      { key: 'GENERAL', label: '通用卷', hint: '所有人先考这场，过了才能选方向', rows: general },
+      { key: 'DIRECTION', label: '方向卷', hint: '按所选方向作答，决定进哪个服', rows: direction },
+    ].filter((group) => group.rows.length > 0)
+  }, [items])
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -428,39 +443,50 @@ export function AdminExamsPage() {
       {!loading && !listError && items.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-[21rem_1fr]">
           <div className="panel-ink max-h-[40rem] overflow-auto">
-            {items.map((item) => (
-              <button
-                key={item.sessionId}
-                className={`block w-full border-b border-rim px-3 py-2 text-left hover:bg-surface ${
-                  selectedId === item.sessionId ? 'bg-surface' : ''
-                }`}
-                onClick={() => void open(item.sessionId)}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm text-text-primary">
-                    {item.displayNameSnapshot ?? item.sessionId}
-                  </span>
-                  <span className="shrink-0 text-xs text-text-muted">
-                    {STATUS_LABELS[item.status ?? ''] ?? item.status ?? '—'}
+            {grouped.map((group) => (
+              <div key={group.key}>
+                {/* 分段头 sticky：长队列翻到下半截也知道自己在批哪一轮 */}
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-rim bg-surface px-3 py-1.5">
+                  <span className="text-xs font-medium text-ochre">{group.label}</span>
+                  <span className="text-[11px] text-text-muted">
+                    {group.rows.length} 场 · {group.hint}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
-                  <span>{DIRECTION_LABELS[item.reviewDirection ?? ''] ?? item.reviewDirection ?? '—'}</span>
-                  <span>·</span>
-                  <span>{ATTEMPT_LABELS[item.attemptType ?? ''] ?? item.attemptType ?? '—'}</span>
-                  <span>·</span>
-                  <span>{item.sessionId}</span>
-                </div>
-                <div className="mt-1 text-xs text-text-muted">
-                  {item.submittedAt ? (
-                    <>
-                      交卷 <TimeDisplay iso={item.submittedAt} />
-                    </>
-                  ) : (
-                    '还没交卷'
-                  )}
-                </div>
-              </button>
+                {group.rows.map((item) => (
+                  <button
+                    key={item.sessionId}
+                    className={`block w-full border-b border-rim px-3 py-2 text-left hover:bg-surface ${
+                      selectedId === item.sessionId ? 'bg-surface' : ''
+                    }`}
+                    onClick={() => void open(item.sessionId)}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm text-text-primary">
+                        {item.displayNameSnapshot ?? item.sessionId}
+                      </span>
+                      <span className="shrink-0 text-xs text-text-muted">
+                        {STATUS_LABELS[item.status ?? ''] ?? item.status ?? '—'}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+                      <span>{DIRECTION_LABELS[item.reviewDirection ?? ''] ?? item.reviewDirection ?? '—'}</span>
+                      <span>·</span>
+                      <span>{ATTEMPT_LABELS[item.attemptType ?? ''] ?? item.attemptType ?? '—'}</span>
+                      <span>·</span>
+                      <span>{item.sessionId}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-text-muted">
+                      {item.submittedAt ? (
+                        <>
+                          交卷 <TimeDisplay iso={item.submittedAt} />
+                        </>
+                      ) : (
+                        '还没交卷'
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
 

@@ -71,6 +71,8 @@ export interface ExamSessionView {
   createdAt: string
   /** 卷子来源：IMMEDIATE = 玩家申请后自动发卷；UNIFIED = 管理员统一发卷 */
   origin?: string
+  /** 两轮制的阶段：GENERAL = 通用卷；DIRECTION = 方向卷（缺省按 DIRECTION 处理） */
+  stage?: string
   /** FIRST_TIME = 首次考核；RECHECK = 复查 */
   attemptType?: string
   /** 阅卷人视图才有：考生昵称快照 */
