@@ -117,7 +117,9 @@ curl 不管 CORS，打接口永远正常。前三轮就是因为只用 curl 验�
 ### 待办 / 下一步
 
 1. **容器已重建到 `fd18bdf`**，白名单系统录入两种场景已在真容器实测通过（占位玩家 `wl-1008` / 真实用户 `wl-1006`）。
-2. 题库仍是 5 道英文占位题（`"Rules apply before whitelist approval."` 这类），测试硬编码引用其 ID 不能删。**生产环境需要一套真实中文题库**：`docs/rules/exam-question-bank.seed.json` 已有 25 题（4 通用/14 生电/7 整合包），`scripts/seed-exam-bank.py` 可灌，但需 admin token。
+2. **题库已灌真实中文题（2026-12-05 完成）**：`scripts/seed-exam-bank.py` 跑通，68 道题（单选 24／问答 22／判断 18／多选 4）+ 5 个模板全部 ACTIVE/PUBLISHED，库里 73 道（原 5 道英文占位题保留未删，测试硬编码引用其 ID）。原记录写「25 题」是旧版，实际 seed 文件已扩充到 68 道。
+   实测：考生开 DIRECTION 卷 → `exam-3228`，模板 `tpl-3216`（红石向），5 题 50 分，首题「在 Java 版 Minecraft 中，红石信号强度的最大值为 15 级。」
+   ⚠️ 模板 `tpl-3213`（通用卷）限题 tags 是 `["成员公约"]`，题库里只有 2 道带此标签，勉强够抽；后续补通用题时优先补这个标签。
 3. `WhitelistPage.tsx` 玩家自助申请页与新的「后台系统录入」是两条独立入口，产品上要确认两者都保留还是要收敛。
 4. 邀请码 `used_count` 虚高未回退（`OKMSG-CODE` 5/50、`PWTEST-CODE` 2/50，使用记录已删）。
 
