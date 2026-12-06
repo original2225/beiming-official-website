@@ -64,6 +64,22 @@ const saveExamAnswers = vi.fn(async (_sessionId: string, _body: unknown) => ({})
 const submitExam = vi.fn(async (_sessionId: string) => ({}))
 const createExamSession = vi.fn(async (_body: unknown) => currentSession)
 const getCurrentWhitelistApplication = vi.fn(async (): Promise<{ applicationId: string } | null> => ({ applicationId: 'app-1' }))
+/**
+ * 三步模型的唯一依据（2026-12-06）。默认给「登记全部完成、通用测试待参加」，
+ * 各用例按需再改；这个 mock 缺了会直接抛「No export defined」，整个文件全红。
+ */
+const getOnboardingProgress = vi.fn(async (): Promise<{ steps: Array<{ key: string; status: string }> }> => ({
+  steps: [
+    { key: 'ACCOUNT_READY', status: 'COMPLETED' },
+    { key: 'MINECRAFT_BOUND', status: 'COMPLETED' },
+    { key: 'PROFILE_CONFIRMED', status: 'COMPLETED' },
+    { key: 'RULES_CONFIRMED', status: 'COMPLETED' },
+    { key: 'GENERAL_EXAM_PASSED', status: 'AVAILABLE' },
+    { key: 'DIRECTION_SELECTED', status: 'LOCKED' },
+    { key: 'EXAM_READY', status: 'LOCKED' },
+    { key: 'WHITELIST_READY', status: 'LOCKED' },
+  ],
+}))
 
 vi.mock('../../api/modules/account', () => ({
   getMyExamSessions: (params?: Record<string, unknown>) => getMyExamSessions(params),
@@ -74,6 +90,7 @@ vi.mock('../../api/modules/account', () => ({
   submitExam: (sessionId: string) => submitExam(sessionId),
   createExamSession: (body: unknown) => createExamSession(body),
   getCurrentWhitelistApplication: () => getCurrentWhitelistApplication(),
+  getOnboardingProgress: () => getOnboardingProgress(),
 }))
 
 let currentRole: 'USER' | 'HELPER' = 'USER'
@@ -102,6 +119,7 @@ describe('ExamPage 双视图', () => {
     getCurrentExamSession.mockResolvedValue(null)
     getCurrentWhitelistApplication.mockResolvedValue({ applicationId: 'app-1' })
     getMyExamSessions.mockResolvedValue(mySessions)
+    getOnboardingProgress.mockClear()
   })
 
   it('普通玩家不请求阅卷人接口，也看不到待批阅段', async () => {
@@ -113,14 +131,19 @@ describe('ExamPage 双视图', () => {
     expect(getAdminExamSessions).not.toHaveBeenCalled()
   })
 
-  it('没有考核记录时，成绩卡给三行统计，不留一块空白', async () => {
+  it('没有考核记录时，三步引导线照常显示，记录区给空态', async () => {
     currentRole = 'USER'
     getMyExamSessions.mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 })
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    expect(await screen.findByText('成绩概览')).toBeTruthy()
-    expect(screen.getByText('暂无成绩')).toBeTruthy()
-    expect(screen.getByText('共 0 场记录')).toBeTruthy()
+    // 2026-12-06 起三卡（当前阶段 / 成绩概览 / 重考）已撤，改成「二加一」：
+    // 左栏三步引导线 + 右栏当前步。空态要验的是「结构还在、没有假成绩」。
+    expect(await screen.findByText('准入考核')).toBeTruthy()
+    expect(screen.getAllByText('准入登记').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('通用测试').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('服务器分流').length).toBeGreaterThan(0)
+    // 不许出现编造的成绩
+    expect(screen.queryByText('成绩概览')).toBeNull()
   })
 
   it('阅卷人多出待批阅段，并带出考生名字', async () => {
@@ -145,8 +168,9 @@ describe('ExamPage 双视图', () => {
     expect(await screen.findByRole('heading', { name: '考核台' })).toBeTruthy()
     expect(screen.queryByText('注册记录')).toBeNull()
     expect(screen.queryByText('丙午-0001')).toBeNull()
-    // 考核本体还在：进度链与开始入口不能因为独立页被砍掉
-    expect(await screen.findByText('考核进度')).toBeTruthy()
+    // 考核本体还在：三步引导线与开始入口不能因为独立页被砍掉
+    expect(await screen.findByText('准入考核')).toBeTruthy()
+    expect(screen.getAllByText('准入登记').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
   })
 
@@ -235,11 +259,10 @@ describe('ExamPage 双视图', () => {
     })
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    // 阶段名在「进度链」和「当前阶段卡」各出现一次，这里只要求至少命中一处。
-    expect((await screen.findAllByText('没过等放行')).length).toBeGreaterThan(0)
+    // 新结构里没有「没过等放行」这个阶段名了，状态写在右栏说明与按钮 title 上。
+    expect(await screen.findByText(/需要管理员放行后才能重考/)).toBeTruthy()
     const start = screen.getByRole('button', { name: '开始考试' })
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(true))
-    expect(screen.getAllByText(/要等管理员放行后才能重考/).length).toBeGreaterThan(0)
     expect(createExamSession).not.toHaveBeenCalled()
   })
 
@@ -287,12 +310,30 @@ describe('ExamPage 双视图', () => {
     expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
   })
 
-  it('还没申请：进度从第 1 步开始，并指路去入服申请', async () => {
+  it('还没登记：停在第 1 步，引导线上只有准入登记是当前步', async () => {
     currentRole = 'USER'
     getCurrentWhitelistApplication.mockResolvedValue(null)
     getMyExamSessions.mockResolvedValue({ items: [], page: 1, pageSize: 1, total: 0 })
+    // 一项都没完成 = 刚注册的新号
+    getOnboardingProgress.mockResolvedValue({
+      steps: [
+        { key: 'ACCOUNT_READY', status: 'COMPLETED' },
+        { key: 'MINECRAFT_BOUND', status: 'BLOCKED' },
+        { key: 'PROFILE_CONFIRMED', status: 'LOCKED' },
+        { key: 'RULES_CONFIRMED', status: 'LOCKED' },
+        { key: 'GENERAL_EXAM_PASSED', status: 'LOCKED' },
+        { key: 'DIRECTION_SELECTED', status: 'LOCKED' },
+        { key: 'EXAM_READY', status: 'LOCKED' },
+        { key: 'WHITELIST_READY', status: 'LOCKED' },
+      ],
+    })
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    expect(await screen.findByText(/先在「入服申请」页提交申请/)).toBeTruthy()
+    expect(await screen.findByText('第 1 步 / 共 3 步')).toBeTruthy()
+    // 清单默认不展开（花蝉 2026-12-06：点开才显示），所以清单项此刻不在页面上
+    expect(screen.queryByText('阅读并确认服务器守则')).toBeNull()
+    // 点开当前步，清单才出来
+    fireEvent.click(screen.getAllByText('准入登记')[0])
+    expect(await screen.findByText('阅读并确认服务器守则')).toBeTruthy()
   })
 })
