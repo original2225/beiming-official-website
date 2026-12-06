@@ -1692,3 +1692,24 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 验收：全量 54 文件 / 287 用例全绿，`tsc -b` 干净，产物 `index-D3sVqP1M.js` 已在 18080 生效；侧栏徽标实测「有未读显示数字、清零后消失」，测试账号未读已用 `read-all` 复原为 0。
 
 没做的（下一轮）：三处回执只过了单测，还没在线上真点一遍（要真交卷 / 真提交白名单 / 真报名，会产生业务数据）；20 道补题待花蝉审；抽题洗牌未做。
+
+## 2026-12-06 考核台「二加一」（`0bb4491`）
+
+花蝉先发来 `/exam` 截图，指出两处：①「开始考试」按钮与「没有申请记录，请先提交入服申请」自相矛盾，注册后应该直接考通用测试；②考核台文案是口水话，不像正式系统。给了三个整改方案，他选**方案三（信息架构重做）**，看完三版布局样张后定「二加一」：左栏竖向引导线、**清单默认收起、点开才显示**；右栏只放当前步。
+
+**结构**（`ExamPage.tsx`）
+- 旧的六段进度条 + 三卡（当前阶段/成绩概览/重考）+ 参数条**全撤**，换成一个 `lg:grid-cols-[240px_1fr]` 的两栏卡。
+- 三步照 onboarding 真实步骤链归并，不另编：准入登记 = `ACCOUNT_READY / MINECRAFT_BOUND / PROFILE_CONFIRMED / RULES_CONFIRMED`；通用测试 = `GENERAL_EXAM_PASSED`；服务器分流 = `DIRECTION_SELECTED / EXAM_READY / WHITELIST_READY`。
+- `openStep: number | null`，`openIndex = openStep ?? -1` —— **默认全部收起**，点某步展开那一步，再点收起。
+- 有卷在手时右栏整块切到这场考试（标题、角标「考试进行中」、脚注都换），否则「第 1 步 / 准入登记」会和「卷子在你手上」并排打架。
+
+**三个真判据问题（不是文案问题）**
+1. `EXAM_READY` / `WHITELIST_READY` 后端只返回 `AVAILABLE|LOCKED`，**从不返回 `COMPLETED`**，用 `=== 'COMPLETED'` 判完成永远为假。改读真实结果：方向卷 `stage==='DIRECTION' && result==='PASSED'`、白名单申请 `APPROVED|PASSED|WHITELISTED`。
+2. `onboarding/progress` **不返回 `serverType`**，服型只在白名单申请里。按它分叉会让新玩家清单忽多忽少 → 固定三项、措辞不预设服型。
+3. 分流步提示曾写成「整合包放行」，实际玩家还没选方向也没白名单 —— 改成只说现在缺什么（`待选方向 / 白名单同步中 / 待方向考核`）。
+
+**术语**：整条流程统一叫**准入考核**，「入服考核」全部清除（含兜底文案）。
+
+**验收**：`ExamPage.test.tsx` 13/13；全量 54 文件 287 用例（`AdminSettingsPage` 并行偶发 1 红，单跑 3/3 绿，老问题）；`tsc -b` 干净；产物 `index-i-qmQ57o.js` 已在 18080 生效；线上实测三步状态 `待完成 · 2/4 项 / 已通过 / 待选方向 · 1/3 项`，清单默认 `aria-expanded=false`，点开出四项、可收起。
+
+**没做**：后端 `createSession` 仍强制 `applicationId`，通用测试还是要有那份申请才能开考 —— 前端文案不再提「先提交入服申请」，但流程解耦没做（牵动 onboarding 9 个契约用例）。通用卷题库仍只有 3 道可抽、无洗牌，等 20 道补题审过再动。
