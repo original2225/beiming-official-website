@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -906,11 +907,15 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 : latestTemplate(handoff.reviewDirection(), difficulty, handoff.serverType());
         if (template == null) throw new ExamException(409, 43914, "no published template");
         if (requiresContent(user, template, request)) throw new ExamException(502, 46930, "content unavailable");
-        List<ExamQuestionRecord> selected = selectQuestions(template);
+        // 编号先定、但不占位：洗牌种子就是它，同一场卷重放必得同一套题。
+        // `idSeq` 只在真正落地时才自增（与原来一样），失败路径不会让编号跳号。
+        String sessionId = "exam-" + (idSeq + 1);
+        List<ExamQuestionRecord> selected = selectQuestions(template, sessionId);
         if (selected.isEmpty()) throw new ExamException(409, 43915, "question bank not enough");
         failBeforeWrite(request);
+        idSeq++;
         ExamSessionRecord session = new ExamSessionRecord();
-        session.sessionId = "exam-" + (++idSeq);
+        session.sessionId = sessionId;
         session.applicationId = applicationId;
         session.onboardingHandoffVersion = 1;
         session.userId = user.userId();
@@ -1565,7 +1570,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         if (replay != null) return replay.value();
         if ("ARCHIVED".equals(template.status)) throw new ExamException(409, 43922, "template archived");
         if ("CONTENT:UNAVAILABLE".equals(testHeader(request, "X-Test-Dependency-Mode"))) throw new ExamException(502, 46930, "content unavailable");
-        if (selectQuestions(template).isEmpty()) throw new ExamException(409, 43915, "question bank not enough");
+        // 这里只判「池子够不够」，不落卷，用固定 seed 即可。
+        if (selectQuestions(template, "validate").isEmpty()) throw new ExamException(409, 43915, "question bank not enough");
         failBeforeWrite(request);
         String before = template.status;
         template.status = "PUBLISHED";
@@ -1715,18 +1721,26 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 .orElse(null);
     }
 
-    private List<ExamQuestionRecord> selectQuestions(PaperTemplateRecord template) {
+    /**
+     * 抽题。**同一个 seed 必须出同一套卷**（重放、审计、幂等缓存都依赖这一点），
+     * 所以洗牌用的是「seed 的 hashCode」而不是 ThreadLocalRandom。
+     *
+     * 2026-12-08 之前这里只有 `sorted(questionId).limit(count)`：池子刚好等于配额时
+     * 每次都是一模一样的题、一模一样的顺序（组合数 C(n,n)=1）。现在先洗再截。
+     */
+    private List<ExamQuestionRecord> selectQuestions(PaperTemplateRecord template, String shuffleSeed) {
         List<ExamQuestionRecord> selected = new ArrayList<>();
         for (Map<String, Object> rule : template.questionRules) {
             String type = string(rule.get("type"));
             int count = intValue(rule.get("count"), 1, 100, 40001);
             @SuppressWarnings("unchecked")
             List<String> tags = rule.get("tags") instanceof List<?> list ? list.stream().map(Object::toString).toList() : List.of();
-            List<ExamQuestionRecord> matches = matchingQuestions(template, type, tags)
-                    .limit(count)
-                    .toList();
+            List<ExamQuestionRecord> matches = new ArrayList<>(matchingQuestions(template, type, tags).toList());
+            if (matches.size() > count) {
+                Collections.shuffle(matches, new java.util.Random((shuffleSeed + "|" + type).hashCode()));
+            }
             if (matches.size() < count) return List.of();
-            selected.addAll(matches);
+            selected.addAll(matches.subList(0, count));
         }
         return selected;
     }
