@@ -247,6 +247,7 @@ export const community = {
   meFavoritePost: (postId: string) => `${V1}/community/me/posts/${postId}/favorite`,
   meReportPost: (postId: string) => `${V1}/community/me/posts/${postId}/reports`,
   meReports: () => `${V1}/community/me/reports`,
+  meFavorites: () => `${V1}/community/me/favorites`,
   meTickets: () => `${V1}/community/me/tickets`,
   meTicket: (ticketId: string) => `${V1}/community/me/tickets/${ticketId}`,
 } as const

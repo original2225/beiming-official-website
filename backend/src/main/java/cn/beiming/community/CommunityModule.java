@@ -365,6 +365,20 @@ class CommunityController {
         return ResponseEntity.status(HttpStatus.CREATED).body(okBody(payload));
     }
 
+    @GetMapping("/me/posts")
+    Map<String, Object> myPosts(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                @RequestParam Map<String, String> query) {
+        CommunityUser actor = auth.requireUser(authorization);
+        return ok(store.myPosts(actor, query));
+    }
+
+    @GetMapping("/me/favorites")
+    Map<String, Object> myFavorites(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @RequestParam Map<String, String> query) {
+        CommunityUser actor = auth.requireUser(authorization);
+        return ok(store.myFavorites(actor, query));
+    }
+
     @GetMapping("/me/reports")
     Map<String, Object> myReports(@RequestHeader(value = "Authorization", required = false) String authorization,
                                   @RequestParam Map<String, String> query) {
@@ -1725,6 +1739,48 @@ class CommunityStore {
                 .filter(report -> status == null || status.equals(report.status))
                 .sorted(Comparator.comparing((ReportRecord report) -> report.createdAt).reversed())
                 .map(report -> reportView(report, false))
+                .toList();
+        return pageRows(rows, page, pageSize);
+    }
+
+    /**
+     * 我的帖子：草稿、待审、已发、被退回、下架、归档，作者本人全都看得到；
+     * 只有软删除（DELETED）不返回 —— 那已经不算「我的内容」了。
+     *
+     * <p>公开列表只列 APPROVED，所以这个接口是作者看到自己草稿箱的唯一入口。
+     */
+    Map<String, Object> myPosts(CommunityUser actor, Map<String, String> query) {
+        int page = page(query);
+        int pageSize = pageSize(query);
+        String status = enumQuery(query, "status", POST_STATUSES);
+        List<Map<String, Object>> rows = posts.values().stream()
+                .filter(post -> actor.userId().equals(post.authorUserId()))
+                .filter(post -> !"DELETED".equals(post.status))
+                .filter(post -> status == null || status.equals(post.status))
+                .sorted(Comparator.comparing((PostRecord post) -> post.createdAt).reversed())
+                .map(post -> postView(post, false))
+                .toList();
+        return pageRows(rows, page, pageSize);
+    }
+
+    /**
+     * 我收藏的帖子。
+     *
+     * <p>收藏集合只存 `用户:类型:对象` 字符串，**没有收藏时间**，所以只能按发帖时间倒序；
+     * 想按「最近收藏」排，得先给收藏加时间戳（存储结构要一起改）。
+     * 只返回仍然 APPROVED 的帖子 —— 否则列表里会挂着点进去 404 的死链。
+     */
+    Map<String, Object> myFavorites(CommunityUser actor, Map<String, String> query) {
+        int page = page(query);
+        int pageSize = pageSize(query);
+        String prefix = actor.userId() + ":POST:";
+        List<Map<String, Object>> rows = favorites.stream()
+                .filter(key -> key.startsWith(prefix))
+                .map(key -> posts.get(key.substring(prefix.length())))
+                .filter(Objects::nonNull)
+                .filter(post -> "APPROVED".equals(post.status))
+                .sorted(Comparator.comparing((PostRecord post) -> post.createdAt).reversed())
+                .map(post -> postView(post, false))
                 .toList();
         return pageRows(rows, page, pageSize);
     }

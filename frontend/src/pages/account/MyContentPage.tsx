@@ -1,0 +1,313 @@
+/**
+ * 我的内容 — /me/content（2026-12-08）
+ *
+ * 三样东西合在一个页面里：我发的帖子、我收藏的帖子、我提交的举报。
+ * 之前这三处都「能产生数据、找不到地方看」：
+ * - 发帖只跳详情页，草稿/待审/被退回的帖子在公开列表里根本不出现，等于发完就丢；
+ * - 收藏按钮在详情页，收藏完没有列表，收藏等于扔进黑洞；
+ * - 举报提交成功只弹一句 toast，后续处理到哪一步完全看不到。
+ *
+ * 后端这两条是我这一轮补的（`GET /community/me/posts`、`/community/me/favorites`），
+ * `/community/me/reports` 一直就有、只是没有页面。
+ *
+ * 三个契约细节：
+ * 1. **草稿不能链到详情页**：`GET /community/posts/{id}` 只返回 APPROVED，
+ *    草稿点进去是 404。所以只有 `status === 'APPROVED'` 的条目做成链接。
+ * 2. **收藏没有收藏时间**：后端收藏集合只存 `用户:类型:对象` 字符串，没有时间戳，
+ *    所以列表按发帖时间倒序，不是「最近收藏」。想按收藏时间排得先改存储。
+ * 3. **响应是 Map 拼的**：字段全部按可选处理，缺字段时降级显示，不假设一定在。
+ */
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Bookmark, FileText, Flag, PenLine } from 'lucide-react'
+import { PageLayout } from '../../components/layout/PageLayout'
+import { LoadingState } from '../../components/feedback/LoadingState'
+import { EmptyState } from '../../components/feedback/EmptyState'
+import { ErrorState } from '../../components/feedback/ErrorState'
+import { Pagination } from '../../components/data-display/Pagination'
+import { useRequest } from '../../hooks/useRequest'
+import { getMyFavorites, getMyPosts, getMyReports } from '../../api/modules/community'
+import type { MyContentPost, MyContentReport } from '../../api/modules/community'
+import { describeApiError } from '../../api/errorMessages'
+import { ROUTES } from '../../constants/routes'
+import type { PageResult } from '../../types/api'
+
+const PAGE_SIZE = 10
+
+type Tab = 'posts' | 'favorites' | 'reports'
+
+const TABS: { key: Tab; label: string; icon: typeof FileText }[] = [
+  { key: 'posts', label: '我的帖子', icon: FileText },
+  { key: 'favorites', label: '我的收藏', icon: Bookmark },
+  { key: 'reports', label: '我的举报', icon: Flag },
+]
+
+/** 帖子状态 → 中文与配色。后端 POST_STATUSES 里的九个状态一个不漏，未知值保留原文。 */
+const POST_STATUS: Record<string, { label: string; className: string }> = {
+  DRAFT: { label: '草稿', className: 'text-text-muted border-ink-600/50' },
+  PENDING_REVIEW: { label: '待审核', className: 'text-ochre border-ochre/40' },
+  APPROVED: { label: '已发布', className: 'text-indigo border-indigo/40' },
+  NEEDS_CHANGES: { label: '待修改', className: 'text-cinnabar border-cinnabar/40' },
+  REJECTED: { label: '已退回', className: 'text-cinnabar border-cinnabar/40' },
+  LOCKED: { label: '已锁定', className: 'text-text-muted border-ink-600/50' },
+  OFFLINE: { label: '已下架', className: 'text-text-muted border-ink-600/50' },
+  ARCHIVED: { label: '已归档', className: 'text-text-muted border-ink-600/50' },
+  DELETED: { label: '已删除', className: 'text-text-muted border-ink-600/50' },
+}
+
+const REPORT_STATUS: Record<string, { label: string; className: string }> = {
+  OPEN: { label: '待处理', className: 'text-ochre border-ochre/40' },
+  UNDER_REVIEW: { label: '处理中', className: 'text-indigo border-indigo/40' },
+  RESOLVED: { label: '已处理', className: 'text-emerald-500 border-emerald-500/40' },
+  DISMISSED: { label: '已驳回', className: 'text-text-muted border-ink-600/50' },
+  ESCALATED: { label: '已上报', className: 'text-cinnabar border-cinnabar/40' },
+}
+
+/** 后端 `enumBody(body,"reasonType", Set.of(...))` 的白名单，别自己发明（ABUSE / PRIVACY 都不认）。 */
+const REASON_LABEL: Record<string, string> = {
+  SPAM: '垃圾广告',
+  HARASSMENT: '骚扰攻击',
+  INAPPROPRIATE: '不当内容',
+  COPYRIGHT: '侵权',
+  IMPERSONATION: '冒充他人',
+  GAME_VIOLATION: '违反服务器规则',
+  OTHER: '其他',
+}
+
+/** 后端给的是 ISO 字符串；只取到分钟，秒和时区尾巴对用户没意义。 */
+function formatTime(value?: string | null): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 状态徽标。未知状态原样显示，别吞掉新状态。 */
+function StatusBadge({ status, map }: { status?: string; map: Record<string, { label: string; className: string }> }) {
+  if (!status) return null
+  const item = map[status] ?? { label: status, className: 'text-text-muted border-ink-600/50' }
+  return (
+    <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] leading-none ${item.className}`}>
+      {item.label}
+    </span>
+  )
+}
+
+export function MyContentPage() {
+  const [tab, setTab] = useState<Tab>('posts')
+  const [page, setPage] = useState(1)
+
+  const postReq = useRequest<PageResult<MyContentPost>>()
+  const reportReq = useRequest<PageResult<MyContentReport>>()
+  const active = tab === 'reports' ? reportReq : postReq
+  const { run: runPosts } = postReq
+  const { run: runReports } = reportReq
+
+  // 切 tab 回到第一页：停在「第 3 页的收藏」再切到帖子，会是一片空。
+  useEffect(() => {
+    setPage(1)
+  }, [tab])
+
+  useEffect(() => {
+    if (tab === 'reports') {
+      void runReports(() => getMyReports({ page, pageSize: PAGE_SIZE }))
+      return
+    }
+    void runPosts(() =>
+      tab === 'favorites'
+        ? getMyFavorites({ page, pageSize: PAGE_SIZE })
+        : getMyPosts({ page, pageSize: PAGE_SIZE }),
+    )
+  }, [tab, page, runPosts, runReports])
+
+  const posts = postReq.data?.items ?? []
+  const reports = reportReq.data?.items ?? []
+  const total = active.data?.total ?? 0
+
+  return (
+    <PageLayout variant="account">
+      <div className="mx-auto w-full max-w-4xl px-4 py-8">
+        <header className="mb-6">
+          <h1 className="font-calligraphy text-3xl text-text-primary">我的内容</h1>
+          <p className="mt-2 text-sm text-text-muted">
+            你发的帖、你收的帖、你报的帖，都在这三页里。草稿与待审的帖子只有你自己看得到。
+          </p>
+        </header>
+
+        <div role="tablist" aria-label="我的内容分类" className="mb-5 flex gap-1 border-b border-ink-600/30">
+          {TABS.map(({ key, label, icon: Icon }) => {
+            const selected = tab === key
+            return (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setTab(key)}
+                className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo/60 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+                  selected
+                    ? 'border-ochre text-ochre'
+                    : 'border-transparent text-text-muted hover:text-text-primary'
+                }`}
+              >
+                <Icon size={15} aria-hidden="true" />
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        {active.loading && <LoadingState text="正在加载" />}
+
+        {!active.loading && active.error && (
+          <ErrorState
+            message={describeApiError(active.error.code, active.error.message)}
+            onRetry={() => {
+              if (tab === 'reports') void runReports(() => getMyReports({ page, pageSize: PAGE_SIZE }))
+              else
+                void runPosts(() =>
+                  tab === 'favorites'
+                    ? getMyFavorites({ page, pageSize: PAGE_SIZE })
+                    : getMyPosts({ page, pageSize: PAGE_SIZE }),
+                )
+            }}
+          />
+        )}
+
+        {!active.loading && !active.error && tab !== 'reports' && posts.length === 0 && (
+          <EmptyState
+            title={tab === 'posts' ? '还没发过帖子' : '还没有收藏'}
+            text={
+              tab === 'posts'
+                ? '发帖后会出现在这里，草稿、待审、已发布的都能看到。'
+                : '在帖子详情页点收藏，收进来的帖子会列在这里。'
+            }
+            action={
+              tab === 'posts' ? (
+                <Link
+                  to={ROUTES.NEW_POST}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-ochre/40 px-3 py-1.5 text-sm text-ochre hover:border-ochre focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre/60"
+                >
+                  <PenLine size={14} aria-hidden="true" />
+                  去发帖
+                </Link>
+              ) : (
+                <Link
+                  to={ROUTES.BOARDS}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-ochre/40 px-3 py-1.5 text-sm text-ochre hover:border-ochre focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre/60"
+                >
+                  去社区逛逛
+                </Link>
+              )
+            }
+          />
+        )}
+
+        {!active.loading && !active.error && tab === 'reports' && reports.length === 0 && (
+          <EmptyState
+            title="没提交过举报"
+            text="举报过的帖子或评论会列在这里，能看到处理进度。"
+          />
+        )}
+
+        {!active.loading && !active.error && tab !== 'reports' && posts.length > 0 && (
+          <ul className="divide-y divide-ink-600/20">
+            {posts.map((post) => (
+              <li key={post.postId} className="py-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      {post.status === 'APPROVED' ? (
+                        <Link
+                          to={ROUTES.POST.replace(':postId', post.postId)}
+                          className="truncate text-[15px] font-medium text-text-primary underline-offset-4 hover:text-ochre hover:underline"
+                        >
+                          {post.title || '（无标题）'}
+                        </Link>
+                      ) : (
+                        <span className="truncate text-[15px] font-medium text-text-primary">
+                          {post.title || '（无标题）'}
+                        </span>
+                      )}
+                      <StatusBadge status={post.status} map={POST_STATUS} />
+                    </div>
+
+                    {post.summary && (
+                      <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-text-muted">
+                        {post.summary}
+                      </p>
+                    )}
+
+                    {/* 审核意见只在被退回 / 待修改时出现：这是作者唯一能看到的「为什么」，
+                        其他状态下 reviewComment 通常是空的，别白占一行。 */}
+                    {(post.status === 'NEEDS_CHANGES' || post.status === 'REJECTED') && post.reviewComment && (
+                      <p className="mt-1.5 rounded border-l-2 border-cinnabar/50 bg-cinnabar/5 px-2 py-1 text-[12px] text-text-secondary">
+                        审核意见：{post.reviewComment}
+                      </p>
+                    )}
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-faint">
+                      <span>{formatTime(post.createdAt)}</span>
+                      {typeof post.commentCount === 'number' && <span>{post.commentCount} 回复</span>}
+                      {typeof post.likeCount === 'number' && <span>{post.likeCount} 赞</span>}
+                      {typeof post.favoriteCount === 'number' && <span>{post.favoriteCount} 收藏</span>}
+                      {typeof post.viewCount === 'number' && <span>{post.viewCount} 浏览</span>}
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!active.loading && !active.error && tab === 'reports' && reports.length > 0 && (
+          <ul className="divide-y divide-ink-600/20">
+            {reports.map((report) => (
+              <li key={report.reportId} className="py-4">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="text-[15px] font-medium text-text-primary">
+                    {report.targetType === 'COMMENT' ? '评论' : '帖子'}
+                    {' · '}
+                    {REASON_LABEL[report.reasonType ?? ''] ?? report.reasonType ?? '举报'}
+                  </span>
+                  <StatusBadge status={report.status} map={REPORT_STATUS} />
+                </div>
+
+                {report.description && (
+                  <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-text-muted">
+                    {report.description}
+                  </p>
+                )}
+
+                {report.resolution && (
+                  <p className="mt-1.5 rounded border-l-2 border-indigo/40 bg-indigo/5 px-2 py-1 text-[12px] text-text-secondary">
+                    处理结果：{report.resolution}
+                  </p>
+                )}
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-faint">
+                  <span>提交于 {formatTime(report.createdAt)}</span>
+                  {report.resolvedAt && <span>处理于 {formatTime(report.resolvedAt)}</span>}
+                  {/* 帖子类举报能链过去；但帖子可能已被下架删除，链过去是 404，
+                      所以不猜可见性，只给对象 ID 让用户自己认。 */}
+                  {report.targetType === 'POST' && report.targetId && (
+                    <Link
+                      to={ROUTES.POST.replace(':postId', report.targetId)}
+                      className="text-ochre underline-offset-2 hover:underline"
+                    >
+                      查看原帖
+                    </Link>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!active.loading && !active.error && total > PAGE_SIZE && (
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+        )}
+      </div>
+    </PageLayout>
+  )
+}

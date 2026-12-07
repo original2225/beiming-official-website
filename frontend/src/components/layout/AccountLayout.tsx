@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  User, ShieldCheck, Bell, ClipboardCheck, ClipboardList, Gamepad2, Ticket,
+  User, ShieldCheck, Bell, ClipboardCheck, ClipboardList, Gamepad2, Ticket, FileText,
 } from 'lucide-react'
 import { ROUTES } from '../../constants/routes'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
@@ -23,6 +23,7 @@ import { cn } from '../../utils/cn'
 /** 用户中心导航。只放真实注册过的 /me 路由，不放 onboarding —— 那是一次性流程页，不是常驻入口。 */
 const NAV = [
   { label: '个人档案', to: ROUTES.PROFILE, icon: User },
+  { label: '我的内容', to: ROUTES.MY_CONTENT, icon: FileText },
   { label: '账号安全', to: ROUTES.SECURITY, icon: ShieldCheck },
   { label: '通知', to: ROUTES.NOTIFICATIONS, icon: Bell },
   { label: '考核', to: ROUTES.MY_EXAMS, icon: ClipboardCheck },

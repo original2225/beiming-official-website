@@ -37,7 +37,53 @@ export const getComments = (postId: string, params?: Record<string, string | num
 export const searchCommunity = (q: string) => get<unknown>(ep.community.search(), { params: { q } })
 
 // ── 我的帖子 ──
-export const getMyPosts = () => get<unknown>(ep.community.mePosts())
+/**
+ * 「我的内容」三项 —— 帖子、收藏、举报。
+ *
+ * 后端这三条响应都是 `linkedMap(...)` 拼出来的 Map，不是 DTO 序列化；
+ * 字段随时可能增删（社区侧的类型撒谎过一次），所以除主键外全部可选，
+ * 页面取值一律 `typeof` 兜底，不假设字段一定在。
+ */
+
+/** 我的帖子 / 我的收藏共用的帖子视图（作者本人视图，含草稿、正文、审核意见）。 */
+export interface MyContentPost {
+  postId: string
+  boardId?: string
+  type?: string
+  title?: string
+  summary?: string | null
+  tags?: string[]
+  status?: string
+  commentCount?: number
+  likeCount?: number
+  favoriteCount?: number
+  viewCount?: number
+  reviewComment?: string | null
+  createdAt?: string
+  updatedAt?: string
+  submittedAt?: string | null
+}
+
+/** 我提交的举报。用户侧 `reporter` 恒为 null，别读它。 */
+export interface MyContentReport {
+  reportId: string
+  targetType?: string
+  targetId?: string
+  reasonType?: string
+  description?: string | null
+  status?: string
+  resolution?: string | null
+  createdAt?: string
+  resolvedAt?: string | null
+}
+
+/** 我的帖子：含草稿 / 待审 / 被退回 / 已发；软删除的不返回。 */
+export const getMyPosts = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<MyContentPost>>(ep.community.mePosts(), { params })
+
+/** 我的收藏：只含仍公开的帖子（后端已滤掉下架/删除的，避免点进去 404）。按发帖时间倒序。 */
+export const getMyFavorites = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<MyContentPost>>(ep.community.meFavorites(), { params })
 export const createPost = (body: unknown) => post<unknown>(ep.community.mePosts(), body)
 export const updateMyPost = (postId: string, body: unknown) => patch<unknown>(ep.community.mePost(postId), body)
 export const submitPost = (postId: string) => post<unknown>(ep.community.meSubmitPost(postId))
@@ -54,7 +100,8 @@ export const unfavoritePost = (postId: string) => del<unknown>(ep.community.meFa
 
 // ── 举报 ──
 export const reportPost = (postId: string, body: unknown) => post<unknown>(ep.community.meReportPost(postId), body)
-export const getMyReports = () => get<unknown>(ep.community.meReports())
+export const getMyReports = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<MyContentReport>>(ep.community.meReports(), { params })
 
 // ── 工单 ──
 export const getMyTickets = () => get<unknown>(ep.community.meTickets())
