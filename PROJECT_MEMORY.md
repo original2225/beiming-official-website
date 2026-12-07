@@ -1780,3 +1780,57 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **库里留的验收数据**（user 账号，要清随时清）：`post-1042`（DRAFT「我的内容页验收帖」）、收藏 `post-1002`、`report-1044`（OPEN）。
 
 **commit** `48fb8db`，已推 origin/main。
+
+
+## 2026-12-08（二）成员名录：卡片可点进档案、右键菜单；顶栏连点卡死修复
+
+花蝉一次性报了三条：成员名录右键没交互、点成员卡进不去主页、过快点两个顶栏按钮会卡死。
+
+### 1. 顶栏连点卡死
+
+**真因**：连点时旧页面的请求不取消。浏览器同域只有 6 个并发连接，两三个页面叠起来就把队列占满，后发的请求要排队等前一批 15s 超时——表现就是「点了没反应、像卡死」。
+
+**修法**：`api/client.ts` 登记在途 `AbortController`，导出 `abortPendingRequests()`；`app/providers.tsx` 新挂 `NavRequestAbort`，在 **document 的 capture 阶段**监听点击，站内链接改路径时统一取消。
+
+为什么在「点击」时取消、而不是「路由变化之后」：路由变化时新页面的请求往往已经发出去了（子组件 effect 先于父组件跑），那时一刀切会把刚发的请求也砍掉。点击发生在导航之前，此刻在途的必然是旧页面的。
+
+被取消的请求抛 `ApiError(0, '请求已取消')`；旧页面已卸载，`useRequest` 的序号 + 挂载守卫会直接丢弃它，不会在界面上闪错误。
+
+### 2. 成员卡点了没反应 → 新增 `/members/:memberId`
+
+`MemberDetailPage`，数据源 `GET /profile/members/{memberId}`（后端 `publicDetail`）：
+
+| 区块 | 内容 |
+|---|---|
+| 头部 | 大头像、显示名、组别、状态、加入时间 |
+| 主栏 | 完整简介 → 里程碑时间线 → 公开作品卡片 |
+| 侧栏 | 游戏 ID、组别、作品数、里程碑数、审核方向、整合包标签 |
+
+- 档案不公开时后端回 **43213**，页面翻成「这个成员的档案没有公开，或已不再公开」，不把错误码甩给访客。
+- 卡片改 `div role="link" tabIndex={0}` + Enter/Space 触发，整块可点、键盘可达，hover 有边框反馈。
+
+### 3. 成员名录右键没交互
+
+`useMemberContextActions` 接 `StationMenu`，返回两条：**查看公开档案** / **复制档案链接**（复制走 clipboard，http 非 localhost 时退回 `window.prompt`）。
+
+### 这一轮踩到的四个坑
+
+1. **`data-ctx-scope` 要包在覆盖所有渲染分支的容器上**，包在列表 grid 里只覆盖「有数据」那一个分支，空态和加载态右键又掉回浏览器菜单。做法与社区一致：在 `router.tsx` 用 `ctx(...)` 包路由。
+2. **`TimeDisplay` 只吃 `iso`**，没有 `dateOnly`——传了会直接在 tsc 阶段炸。
+3. **详情页 h1 不要放 `Seal` 印章**：读屏会把「籍」和名字连起来念成标题。
+4. **页面测试要包 `StationMenuProvider`**：`useStationMenu` 不在 Provider 内直接抛「必须在 StationMenuProvider 内使用」，成员名录 6 个既有用例因此全红。
+
+### 字段口径
+
+列表接口叫 `minecraftName`，详情接口叫 `minecraftId`；`group` 在两边都是对象 `{id, name, description}`；列表的 `bio` 是 160 字截断版，详情是完整正文。
+
+### 验收
+
+- 右键实测：`defaultPrevented=true`，菜单渲染「查看公开档案 / 复制档案链接」；点菜单项跳 `/members/mem_66a3…`，h1 正确，四段齐全。
+- 连点四个顶栏：7 个请求全部完成、终页 `/members` 正常、无「请求已取消」提示、无横向溢出。
+- 前端 **57 文件 / 302 用例全绿**（新增 MemberDetailPage 4 个用例）；容器与宿主产物均为 `index-Db8EkHm1.js`。
+- 截图：`.local-docs/audit-after-2026-12-08/members-with-menu.png`、`member-detail.png`。
+
+### 尚未确认
+
+卡死在花蝉本机的 Edge 里没复现（headless 连点 4 次都在 400ms 内出内容）。如果有具体复现组合（哪两个按钮、什么浏览器）要再抓一次。首页两处 `backgroundAttachment: 'fixed'`（`HomePage.tsx` 43 / 92 行）是大图重绘的已知开销，但那是视觉取舍，这一轮没动。
