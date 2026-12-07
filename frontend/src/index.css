@@ -163,6 +163,8 @@
   --color-risk-medium: #F5A623;
   --color-risk-high: #C11E1E;
   --color-risk-critical: #AA00FF;
+  /* 浅纸上的错误文字：原 #B93A3A 压在 10% 朱砂底上只有 4.4:1（2026-12-08）。 */
+  --color-danger-paper: #9B2B2B;
   /* 拆信纸的两端渐变（原 TearSheet.tsx 内联）与浅色主色的 33% 描边 */
   --color-tear-top: #FFFDF4;
   --color-tear-bottom: #E8E1CE;
@@ -987,15 +989,19 @@ nav.bm-nav:not(.bm-nav-overlay) {
     width: 100%;
     padding: 0.625rem 1rem;
     background-color: #FFFFFF;
-    border: 1px solid rgba(46, 90, 107, 0.22);
+    /* 2026-12-08：描边 22% -> 34%。白底纸面上 22% 的靛蓝只剩一道灰影，
+       输入框和纸的横线糊在一起；34% 才看得出「这里可以输入」。 */
+    border: 1px solid rgba(46, 90, 107, 0.34);
     border-radius: var(--radius-md);
-    color: #1F2A30;
+    color: var(--color-paper-ink);
     font-size: 0.875rem;
     outline: none;
+    /* 极浅内阴影：让控件比纸面低半层，不是浮在上面的白块 */
+    box-shadow: inset 0 1px 2px rgba(31, 42, 48, 0.06);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
   .auth-input-light::placeholder {
-    color: #8C9AA3;
+    color: var(--color-paper-muted);
   }
   .auth-input-light:focus {
     border-color: var(--color-indigo);
@@ -1221,7 +1227,8 @@ nav.bm-nav:not(.bm-nav-overlay) {
   }
   .bm-login-tip-sub {
     font-size: 0.625rem;
-    color: #93A2AB;
+    /* 原 #93A2AB 在纸面上只有 2.7:1，缩到 10px 后基本看不见（2026-12-08）。 */
+    color: var(--color-paper-muted);
     white-space: nowrap;
   }
 

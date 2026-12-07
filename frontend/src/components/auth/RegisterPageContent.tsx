@@ -197,7 +197,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
           <div
             key={error}
             className="bm-error-alert text-sm mb-4 px-3 py-2 rounded-md flex items-start gap-2"
-            style={{ color: 'var(--color-danger)', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid var(--color-danger)' }}
+            style={{ color: 'var(--color-danger-paper)', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid var(--color-danger)' }}
             role="alert"
             aria-live="assertive"
           >
