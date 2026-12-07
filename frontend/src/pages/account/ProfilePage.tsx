@@ -81,12 +81,14 @@ function CardTitle({ children }: { children: string }) {
   )
 }
 
-/** 一行「标题 + 值」，账号信息卡统一用它，避免每处各写一遍 flex。 */
+/** 一行「标题 + 值」，账号信息卡统一用它，避免每处各写一遍 flex。
+ *  2026-12-08：原来是 flex justify-between（标签左、值右对齐），值随标签长度左右浮动，
+ *  一列看下来值不从同一条竖线起。改成固定标签列宽的 grid，值统一从 104px 处开始。 */
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2 text-sm">
-      <dt className="shrink-0 text-text-muted">{label}</dt>
-      <dd className="min-w-0 break-all text-right text-text-primary">{children}</dd>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-4 py-2 text-sm">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="min-w-0 break-all text-text-primary">{children}</dd>
     </div>
   )
 }
@@ -357,7 +359,7 @@ export function ProfilePage() {
       {loading && <LoadingState />}
 
       {/* 一、英雄区：先讲清「你是谁、你现在在不在」 */}
-      <section className="panel-ink p-5">
+      <section className="panel-ink p-card">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <div className="flex flex-col items-center gap-2 sm:items-start">
             {/* 整张头像就是热区：点图和点按钮走同一条路（2026-12-02 花蝉定）。 */}
@@ -538,7 +540,7 @@ export function ProfilePage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
         {/* 三、游玩记录 */}
-        <section className="panel-ink self-start p-5">
+        <section className="panel-ink self-start p-card">
           <div className="flex items-baseline justify-between">
             <CardTitle>游玩记录</CardTitle>
             {!!plays?.total && <span className="text-[10px] text-text-muted">共 {plays.total} 条</span>}
@@ -628,7 +630,7 @@ export function ProfilePage() {
 
         {/* 四、账号信息 */}
         <div className="flex flex-col gap-4">
-          <section className="panel-ink p-5">
+          <section className="panel-ink p-card">
             <CardTitle>账号</CardTitle>
             <dl className="mt-2 divide-y divide-ink/10">
               <InfoRow label="用户名">{user?.username ?? '—'}</InfoRow>
@@ -657,7 +659,7 @@ export function ProfilePage() {
             </dl>
           </section>
 
-          <section className="panel-ink p-5">
+          <section className="panel-ink p-card">
             <CardTitle>游戏账号</CardTitle>
             <dl className="mt-2 divide-y divide-ink/10">
               <InfoRow label="Minecraft">
@@ -674,7 +676,7 @@ export function ProfilePage() {
             </p>
           </section>
 
-          <section className="panel-ink p-5">
+          <section className="panel-ink p-card">
             <CardTitle>我的方向</CardTitle>
             <dl className="mt-2 divide-y divide-ink/10">
               <InfoRow label="生电服方向">
@@ -759,7 +761,7 @@ export function ProfilePage() {
       </div>
 
       {/* 五、联系方式：保留原有的真实验证流程，位置下移 */}
-      <section className="panel-ink mt-4 p-5">
+      <section className="panel-ink mt-4 p-card">
         <CardTitle>联系方式</CardTitle>
         <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
           用于登录、找回账号和接收通知。填写 QQ 邮箱后获取验证码，验证通过即生效。
@@ -833,7 +835,7 @@ export function ProfilePage() {
       </section>
 
       {/* 六、安全与偏好：只放入口，不在这页堆表单 */}
-      <section className="panel-ink mt-4 p-5">
+      <section className="panel-ink mt-4 p-card">
         <CardTitle>安全与偏好</CardTitle>
         <div className="mt-2 divide-y divide-ink/10">
           <a href="/me/security" className="flex items-center gap-3 py-3 text-sm text-text-primary hover:text-ochre">

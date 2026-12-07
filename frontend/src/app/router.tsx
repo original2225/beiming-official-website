@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, useLocation, Navigate } from 'react-router-dom'
 import { ROUTES } from '../constants/routes'
 import { titleForPath } from './documentTitle'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
@@ -205,6 +205,9 @@ export function AppRouter() {
       {shell(ROUTES.COMMUNITY_MODERATION, ctx(<ProtectedRoute requiredRole="HELPER"><CommunityModerationPage /></ProtectedRoute>), direction)}
 
       {/* 用户中心 */}
+      {/* /me 兜底（2026-12-08）：个人信息真实路径是 /me/profile，但 /me 一直落到 404
+          （ROUTES 里没有 ME）。补一条 200 重定向，手输/旧链接都能落地。 */}
+      <Route path="/me" element={<Navigate to={ROUTES.PROFILE} replace />} />
       {shellAccount(ROUTES.PROFILE, <ProtectedRoute><ProfilePage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.NOTIFICATIONS, <ProtectedRoute><NotificationPage /></ProtectedRoute>, direction)}
       {shellAccount(ROUTES.SECURITY, <ProtectedRoute><SecurityPage /></ProtectedRoute>, direction)}
