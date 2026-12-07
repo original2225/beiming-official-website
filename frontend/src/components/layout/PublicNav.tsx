@@ -221,7 +221,7 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                     focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
                     ${active
                       ? 'text-text-primary'
-                      : 'text-[#CFCABE] hover:text-text-primary hover:bg-ink/[0.06]'}`}
+                      : 'text-nav-muted hover:text-text-primary hover:bg-ink/[0.06]'}`}
                 >
                   {item.label}
                   {/* 悬停/当前项的下划线：未激活时靠 hover 出现，让「可点」这件事自己说出来

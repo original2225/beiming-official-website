@@ -1,7 +1,83 @@
 @import "tailwindcss";
 
+/* ══════════════════════════════════════════════════════════════════
+   视觉尺度（2026-12-08 定。改任何页面前先读这四档，全站只有这一套）
+   ──────────────────────────────────────────────────────────────────
+   一、字号阶梯（--text-*，Tailwind 用 text-h1 / text-body 就能取到）
+     h1       48 / 1.15 / 700 / +0.02em   页首唯一大标题
+     h2       36 / 1.2  / 700             页面标题
+     h3       24 / 1.35 / 600             区块标题、卡片标题
+     h4       18 / 1.4  / 600             小节标题、表单分区
+     body-lg  17 / 1.85 / 400             长文正文（指南、公告、简介）
+     body     15 / 1.75 / 400             界面正文、列表摘要
+     caption  13 / 1.6  / 400             日期、计数、辅助说明
+     反例：把列表日期写成 text-sm 再压成灰 —— 字号没降下去，只靠颜色分层，
+           和 border 一样是「看起来分开、实际同级」。
+
+   二、间距四档（按「谁和谁分开」选档，不按手感取值）
+     页面 64px   页首、页尾、页与页之间           16 档 → pt-page / pb-page
+       反例：页首 pt-24（96px），首屏被空白吃掉、标题掉到折线以下。
+     区块 48px   两个 section / 两个模块之间      12 档 → gap-section
+       反例：用 80px 隔两个区块，读者会以为上一块已经结束、下面是另一页。
+     卡片 24px   卡片 padding、栏内边距           6 档 → p-card
+       反例：主卡 p-6、侧栏卡 p-3，同一屏两张同类卡一松一紧。
+     控件 8px    表单控件、按钮组、图标与文字     2 档 → gap-control
+       反例：表单每项 mb-5（20px），字段之间分不清是一组还是两组。
+     中间档只允许 4 / 12 / 16 / 32：4 行内紧贴、12 控件与说明、16 卡片内小分组、
+     32 卡片内大分组。写 20 / 28 / 30 这类数就是不在这套尺度上。
+
+   三、圆角（沿用现有四档，不新增半径）
+     sm  4px   徽章、标签、输入框内小块
+     md  6px   按钮、输入框、小卡片（默认）
+     lg  8px   面板、列表卡、主内容区
+     xl 12px   大卡片、登录卡、弹层
+     反例：给列表行加 rounded-xl，一屏里出现两种半径，边界就糊了。
+
+   四、阴影（只有两级）
+     shadow-1  贴地：列表卡、输入框、按钮常态
+     shadow-2  浮起：弹层、下拉、悬停抬起的卡片
+     反例：静态卡片同时加 shadow-2 和光晕，整片发灰，浮起的东西反而不突出了。
+   ══════════════════════════════════════════════════════════════════ */
+
 /* ── 中式水墨风主题设计 Token ── */
 @theme {
+  /* ── 字号阶梯（对应文件顶部「一、字号阶梯」，只有这七级）──
+     Tailwind v4 会把 --text-h1 生成 text-h1，并自动带上下面三行。
+     别再混用 text-2xl + text-[17px]，那样阶梯就散了。 */
+  --text-h1: 3rem;             /* 48 */
+  --text-h1--line-height: 1.15;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: 0.02em;
+  --text-h2: 2.25rem;          /* 36 */
+  --text-h2--line-height: 1.2;
+  --text-h2--font-weight: 700;
+  --text-h2--letter-spacing: 0.01em;
+  --text-h3: 1.5rem;           /* 24 */
+  --text-h3--line-height: 1.35;
+  --text-h3--font-weight: 600;
+  --text-h3--letter-spacing: 0.01em;
+  --text-h4: 1.125rem;         /* 18 */
+  --text-h4--line-height: 1.4;
+  --text-h4--font-weight: 600;
+  --text-h4--letter-spacing: 0.01em;
+  --text-body-lg: 1.0625rem;   /* 17 */
+  --text-body-lg--line-height: 1.85;
+  --text-body-lg--font-weight: 400;
+  --text-body: 0.9375rem;      /* 15 */
+  --text-body--line-height: 1.75;
+  --text-body--font-weight: 400;
+  --text-caption: 0.8125rem;   /* 13 */
+  --text-caption--line-height: 1.6;
+  --text-caption--font-weight: 400;
+
+  /* ── 间距四档（对应文件顶部「二、间距四档」）──
+     生成 gap-page / gap-section / gap-card / gap-control，
+     padding 同理。中间档 4/12/16/32 直接用默认 spacing（1/3/4/8）。 */
+  --spacing-page: 4rem;        /* 64 页面级 */
+  --spacing-section: 3rem;     /* 48 区块级 */
+  --spacing-card: 1.5rem;      /* 24 卡片内 */
+  --spacing-control: 0.5rem;   /* 8  控件间 */
+
   /* 字体 */
   --font-display: "Noto Serif SC", "Songti SC", "SimSun", "STSong", serif;
   --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
@@ -71,6 +147,27 @@
   --color-jade: #4A9B7F;
   --color-gold-leaf: #C9A227;
 
+  /* ── 浅纸面上的墨色（2026-12-08 从 tsx 里收回来的硬编码）──
+     登录 / 注册 / 拆信纸这套浅色卡不走深色主题的 --color-text-*，
+     原来在 6 个文件里各写一遍 hex，改一处漏五处。 */
+  --color-paper-ink: #1F2A30;       /* 浅纸上的主文字（原 #1F2A30） */
+  --color-paper-muted: #6B7B85;     /* 浅纸上的次要文字 / 占位（原 #6B7B85） */
+  --color-paper-bg: #FCFCF8;        /* 拆信纸卡面（原 #FCFCF8） */
+  --color-jade-deep: #3F7F68;       /* 浅纸上的成功文字（原 #3F7F68，比 --color-jade 深，白底才够对比） */
+  /* 深色顶栏里的次一级导航文字（原 #CFCABE）：比 text-secondary 再冷一点，
+     压住「像可点按钮」的米黄感。 */
+  --color-nav-muted: #CFCABE;
+  /* 服务器状态的风险色（原 constants/status.ts 里的 hex）。这四个是数据色，
+     不参与水墨调色，只保证在深底上能分辨。 */
+  --color-risk-low: #17DD62;
+  --color-risk-medium: #F5A623;
+  --color-risk-high: #C11E1E;
+  --color-risk-critical: #AA00FF;
+  /* 拆信纸的两端渐变（原 TearSheet.tsx 内联）与浅色主色的 33% 描边 */
+  --color-tear-top: #FFFDF4;
+  --color-tear-bottom: #E8E1CE;
+  --color-indigo-border: #2E5A6B55;
+
   /* 语义色（深色主题） */
   --color-surface: #2D2D2D;
   --color-surface-light: #3D3D3D;
@@ -120,6 +217,11 @@
   --radius-default: var(--radius-md);
 
   /* 阴影 */
+  /* 两级（对应文件顶部「四、阴影」）。
+     深色底上纯黑阴影会糊成一片黑，所以用「近黑 + 极低不透明」两层叠出接触感，
+     浮起层再加 1px 内高光，卡片的边才立得住。 */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.30), 0 2px 8px rgba(0, 0, 0, 0.20);
   --shadow-paper: 0 4px 20px rgba(0, 0, 0, 0.2);
   --shadow-glow-indigo: 0 0 12px rgba(46, 90, 107, 0.35);
   --shadow-glow-gold: 0 0 12px rgba(201, 162, 39, 0.3);

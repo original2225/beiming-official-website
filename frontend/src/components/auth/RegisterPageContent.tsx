@@ -190,14 +190,14 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
     <div className="px-8 pt-7 pb-5">
         <img src={img('logo')} alt="" className="auth-logo absolute right-3 top-3" />
 
-        <h2 className="text-xl font-display font-bold text-[#1F2A30]">注册</h2>
-        <p className="text-sm text-[#6B7B85] mt-1 mb-6">创建你的北冥账号</p>
+        <h2 className="text-xl font-display font-bold text-paper-ink">注册</h2>
+        <p className="text-sm text-paper-muted mt-1 mb-6">创建你的北冥账号</p>
 
         {error && (
           <div
             key={error}
             className="bm-error-alert text-sm mb-4 px-3 py-2 rounded-md flex items-start gap-2"
-            style={{ color: '#B93A3A', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid #B93A3A' }}
+            style={{ color: 'var(--color-danger)', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid var(--color-danger)' }}
             role="alert"
             aria-live="assertive"
           >
@@ -205,7 +205,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
             <span className="flex-1">{error}</span>
           </div>
         )}
-        {ok && <p className="text-sm mb-4 px-3 py-2 rounded-md" style={{ color: '#3F7F68', background: 'rgba(74,155,127,0.12)' }}>{ok}</p>}
+        {ok && <p className="text-sm mb-4 px-3 py-2 rounded-md" style={{ color: 'var(--color-jade-deep)', background: 'rgba(74,155,127,0.12)' }}>{ok}</p>}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <input
@@ -214,7 +214,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="昵称（2-24 个字，中文即可）"
             className="auth-input-light"
-            style={errorField === 'displayName' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+            style={errorField === 'displayName' ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
             aria-invalid={errorField === 'displayName'}
             required
           />
@@ -228,13 +228,13 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
               className="auth-input-light"
               style={
                 (username.length > 0 && nameIssue) || errorField === 'username'
-                  ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' }
+                  ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' }
                   : undefined
               }
               aria-invalid={(username.length > 0 && !!nameIssue) || errorField === 'username'}
               required
             />
-            <span className="text-xs" style={{ color: nameIssue ? '#B93A3A' : '#6B7B85' }}>
+            <span className="text-xs" style={{ color: nameIssue ? 'var(--color-danger)' : 'var(--color-paper-muted)' }}>
               {nameIssue || '这个昵称同时是你的登录名和游戏账号名'}
             </span>
           </div>
@@ -248,7 +248,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
               className="auth-input-light"
               style={
                 (password.length > 0 && passwordIssue) || errorField === 'password'
-                  ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' }
+                  ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' }
                   : undefined
               }
               aria-invalid={(password.length > 0 && !!passwordIssue) || errorField === 'password'}
@@ -259,7 +259,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
               id="pwd-hint"
               className="text-xs"
               style={{
-                color: password.length === 0 ? '#6B7B85' : passwordIssue ? '#B93A3A' : '#3F7F68',
+                color: password.length === 0 ? 'var(--color-paper-muted)' : passwordIssue ? 'var(--color-danger)' : 'var(--color-jade-deep)',
               }}
             >
               {password.length === 0
@@ -277,7 +277,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="QQ 邮箱（如 12345678@qq.com）"
                 className="auth-input-light flex-1"
-                style={errorField === 'email' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+                style={errorField === 'email' ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
                 aria-invalid={errorField === 'email'}
                 required
               />
@@ -286,12 +286,12 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
                 onClick={handleSendCode}
                 disabled={sendingCode}
                 className="shrink-0 px-3 text-xs rounded-md border"
-                style={{ borderColor: '#2E5A6B55', color: '#2E5A6B' }}
+                style={{ borderColor: 'var(--color-indigo-border)', color: 'var(--color-indigo)' }}
               >
                 {sendingCode ? '发送中…' : codeSent ? '重新发送' : '发送验证码'}
               </button>
             </div>
-            <span className="text-xs" style={{ color: '#6B7B85' }}>
+            <span className="text-xs" style={{ color: 'var(--color-paper-muted)' }}>
               {codeSent ? '验证码已发出，10 分钟内有效' : '注册要绑邮箱，以后可以用邮箱登录'}
             </span>
           </div>
@@ -305,7 +305,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
               inputMode="numeric"
               maxLength={6}
               className="auth-input-light"
-              style={errorField === 'email' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+              style={errorField === 'email' ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
               required
             />
           )}
@@ -316,7 +316,7 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
             onChange={(e) => setInvitationCode(e.target.value)}
             placeholder="邀请码（如 PLAYER-CODE-1）"
             className="auth-input-light"
-            style={errorField === 'invitation' ? { borderColor: '#B93A3A', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
+            style={errorField === 'invitation' ? { borderColor: 'var(--color-danger)', boxShadow: '0 0 0 1px rgba(185,58,58,0.25)' } : undefined}
             aria-invalid={errorField === 'invitation'}
             required
           />
@@ -326,9 +326,9 @@ export function RegisterPageContent({ onClose, onSwitchToLogin }: RegisterPageCo
           </button>
         </form>
 
-        <p className="text-sm text-[#6B7B85] text-center mt-4">
+        <p className="text-sm text-paper-muted text-center mt-4">
           已有账号？{' '}
-          <button type="button" onClick={onSwitchToLogin} className="font-medium hover:underline" style={{ color: '#2E5A6B' }}>登录</button>
+          <button type="button" onClick={onSwitchToLogin} className="font-medium hover:underline" style={{ color: 'var(--color-indigo)' }}>登录</button>
         </p>
     </div>
   )

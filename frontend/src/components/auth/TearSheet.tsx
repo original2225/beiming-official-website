@@ -280,8 +280,8 @@ export function TearFx({ geo, size }: { geo: Geom | null; size: { w: number; h: 
     >
       <defs>
         <linearGradient id={`${uid}lip`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#FFFDF4" />
-          <stop offset="100%" stopColor="#E8E1CE" />
+          <stop offset="0%" stopColor="var(--color-tear-top)" />
+          <stop offset="100%" stopColor="var(--color-tear-bottom)" />
         </linearGradient>
         <filter id={`${uid}blur`} x="-40%" y="-40%" width="180%" height="180%">
           <feGaussianBlur stdDeviation="7" />

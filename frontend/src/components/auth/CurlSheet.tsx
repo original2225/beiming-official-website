@@ -40,7 +40,7 @@ export function CurlSheet({
   children,
   angle = 0,
   bend = 7,
-  paperColor = '#FCFCF8',
+  paperColor = 'var(--color-paper-bg)',
   ruleColor = 'rgba(46, 90, 107, 0.09)',
   className = '',
 }: CurlSheetProps) {

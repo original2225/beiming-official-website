@@ -17,8 +17,8 @@ export const STATUS_LABELS: Record<Status, string> = {
 
 /** 风险等级展示文案和颜色 */
 export const RISK_LABELS: Record<RiskLevel, { label: string; color: string }> = {
-  LOW: { label: '低风险', color: '#17DD62' },
-  MEDIUM: { label: '中风险', color: '#F5A623' },
-  HIGH: { label: '高风险', color: '#C11E1E' },
-  CRITICAL: { label: '严重', color: '#AA00FF' },
+  LOW: { label: '低风险', color: 'var(--color-risk-low)' },
+  MEDIUM: { label: '中风险', color: 'var(--color-risk-medium)' },
+  HIGH: { label: '高风险', color: 'var(--color-risk-high)' },
+  CRITICAL: { label: '严重', color: 'var(--color-risk-critical)' },
 }

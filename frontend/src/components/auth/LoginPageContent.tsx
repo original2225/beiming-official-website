@@ -46,14 +46,14 @@ export function LoginPageContent({ onClose, onSwitchToRegister }: LoginPageConte
     <div className="flex h-full flex-col px-8 pt-7 pb-5">
         <img src={img('logo')} alt="" className="auth-logo absolute right-3 top-3" />
 
-        <h2 className="text-xl font-display font-bold text-[#1F2A30]">登录</h2>
-        <p className="text-sm text-[#6B7B85] mt-1 mb-6">登录你的北冥账号</p>
+        <h2 className="text-xl font-display font-bold text-paper-ink">登录</h2>
+        <p className="text-sm text-paper-muted mt-1 mb-6">登录你的北冥账号</p>
 
         {error && (
           <div
             key={error}
             className="bm-error-alert text-sm mb-4 px-3 py-2 rounded-md flex items-start gap-2"
-            style={{ color: '#B93A3A', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid #B93A3A' }}
+            style={{ color: 'var(--color-danger)', background: 'rgba(185,58,58,0.10)', borderLeft: '3px solid var(--color-danger)' }}
             role="alert"
             aria-live="assertive"
           >
@@ -70,13 +70,13 @@ export function LoginPageContent({ onClose, onSwitchToRegister }: LoginPageConte
           </button>
         </form>
 
-        <p className="text-sm text-[#6B7B85] text-center mt-4">
+        <p className="text-sm text-paper-muted text-center mt-4">
           还没有账号？{' '}
           <button
             type="button"
             onClick={onSwitchToRegister}
             className="font-medium hover:underline"
-            style={{ color: '#2E5A6B' }}
+            style={{ color: 'var(--color-indigo)' }}
           >
             注册
           </button>
