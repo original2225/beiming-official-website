@@ -742,11 +742,16 @@
 .bm-nav-links {
   flex: 1 1 auto;
   min-width: 0;
-  justify-content: flex-end;
+  /* 居中（2026-12-08）：原来靠右，11 项全堆在右侧，品牌与菜单之间留一大段空白。
+     现在空白分到两侧，导航落在屏幕中线。 */
+  justify-content: center;
 }
 @media (max-width: 1023px) {
   .bm-nav-links {
-    justify-content: flex-start;
+    /* 窄屏只剩搜索图标，收回内容宽度、贴着右侧汉堡排。 */
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    margin-left: auto;
   }
 }
 

@@ -181,33 +181,9 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
             </span>
           </Link>
 
-          <div className="flex items-center gap-1 bm-nav-links">
-            {/* 移动端入口：≤1023px 六项收进抽屉，顶栏只留品牌 + 汉堡 + 账户。 */}
-            <button
-              type="button"
-              onClick={() => setDrawerOpen((v) => !v)}
-              aria-label={drawerOpen ? '关闭导航菜单' : '打开导航菜单'}
-              aria-expanded={drawerOpen}
-              aria-controls="bm-mobile-drawer"
-              className="lg:hidden inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-lg
-                text-text-secondary hover:text-text-primary hover:bg-ink/10 transition-colors"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                {drawerOpen ? (
-                  <>
-                    <path d="M6 6l12 12" />
-                    <path d="M18 6L6 18" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M4 7h16" />
-                    <path d="M4 12h16" />
-                    <path d="M4 17h16" />
-                  </>
-                )}
-              </svg>
-            </button>
-
+          {/* 三栏（2026-12-08）：原来是「品牌靠左 + 全部东西靠右」，中间一大段空、
+              右边 11 项加搜索加账户挤成一坨。改成品牌 / 导航 / 账户三段各自定位。 */}
+          <div className="flex flex-1 items-center justify-center gap-1 bm-nav-links min-w-0">
             <div className="hidden lg:flex items-center gap-1">
             {NAV_LINKS.map((item) => {
               const active = isActive(item.to)
@@ -283,9 +259,38 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
               </svg>
             </button>
 
-            {/* 账户区。原来这里还有个橙色「进入服务器」按钮，2026-12-02 花蝉说没必要——
-                服务器状态已经在导航里，CTA 重复；未登录时它还会把人引到需要登录的页面。 */}
-            <div className="bm-nav-divider ml-5 pl-5 max-lg:ml-2 max-lg:pl-2 border-l border-ink/10 flex items-center gap-3">
+          </div>
+
+          {/* 移动端入口：≤1023px 导航收进抽屉，顶栏只留品牌 + 汉堡 + 账户。
+              汉堡从品牌旁挪到右侧（2026-12-08）：原来右手要横跨整条顶栏才够得到。 */}
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((v) => !v)}
+            aria-label={drawerOpen ? '关闭导航菜单' : '打开导航菜单'}
+            aria-expanded={drawerOpen}
+            aria-controls="bm-mobile-drawer"
+            className="lg:hidden inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-lg
+              text-text-secondary hover:text-text-primary hover:bg-ink/10 transition-colors"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              {drawerOpen ? (
+                <>
+                  <path d="M6 6l12 12" />
+                  <path d="M18 6L6 18" />
+                </>
+              ) : (
+                <>
+                  <path d="M4 7h16" />
+                  <path d="M4 12h16" />
+                  <path d="M4 17h16" />
+                </>
+              )}
+            </svg>
+          </button>
+
+          {/* 账户区。原来这里还有个橙色「进入服务器」按钮，2026-12-02 花蝉说没必要——
+              服务器状态已经在导航里，CTA 重复；未登录时它还会把人引到需要登录的页面。 */}
+          <div className="bm-nav-divider ml-2 pl-4 max-lg:ml-2 max-lg:pl-2 border-l border-ink/10 flex items-center gap-3 shrink-0">
               {isAuthenticated ? (
                 // 点头像不再直接跳个人页：先出账户下拉，信息一眼看全，
                 // 想改资料再点进去。花蝉 2026-12-01 提的。
@@ -434,7 +439,6 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                 </button>
               )}
             </div>
-          </div>
         </div>
       </nav>
 

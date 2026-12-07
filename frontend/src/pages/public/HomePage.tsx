@@ -99,11 +99,18 @@ function HeroSection() {
         style={{ background: 'radial-gradient(ellipse at 50% 45%, rgba(8, 12, 18, .58), transparent 64%)' }}
       />
       <div className="relative z-10 text-center w-full px-6 py-24">
-        <h1 className="font-calligraphy text-7xl md:text-9xl text-rice-50 tracking-[0.2em] drop-shadow-lg">
-          北冥
+        {/* 标题底（2026-12-08）：背景是灰瓦与深色木构，书法字直接压上去两层细节互相抢。
+            加一块半透明墨牌把字托起来 —— 是纯色衬底，不是新图形，也不发光。 */}
+        <h1 className="font-calligraphy text-7xl md:text-9xl text-rice-50 tracking-[0.2em]">
+          <span
+            className="inline-block px-8 py-3 rounded-lg"
+            style={{ background: 'rgba(10, 14, 18, .48)', boxShadow: 'inset 0 1px 0 rgba(247, 245, 240, .10)' }}
+          >
+            北冥
+          </span>
         </h1>
         <p
-          className="font-display font-medium text-ochre text-xl md:text-2xl mt-4 tracking-widest"
+          className="font-display font-medium text-ochre-ink text-xl md:text-2xl mt-6 tracking-widest"
           style={{ textShadow: '0 2px 14px rgba(0, 0, 0, .85)' }}
         >
           山水之间，自有江湖
@@ -146,7 +153,9 @@ function HeroSection() {
           ) : (
             <Link to={ROUTES.SERVER_STATUS} className="btn-ink text-sm">查看服务器状态</Link>
           )}
-          <Link to={ROUTES.GUIDES} className="btn-ink-ghost text-sm">新手入门</Link>
+          {/* 两个 CTA 同级（2026-12-08）：实心 vs 纯文字让人以为「新手入门」不是按钮。
+              换成同尺寸描边按钮，宽度、内距、字重都与主按钮对齐。 */}
+          <Link to={ROUTES.GUIDES} className="btn-ink-outline text-sm">新手入门</Link>
         </div>
       </div>
     </section>
