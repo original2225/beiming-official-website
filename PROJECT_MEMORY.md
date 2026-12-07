@@ -1752,3 +1752,31 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **验收**：`npm run build` 四步全过；`vitest` **55 文件 / 292 用例全绿**；`lint:rules` 硬违规 0（软提示仍 41）；after 图在 `.local-docs/audit-after-2026-12-08/`，线上产物 `index-9ozNtRRh.js`。
 
 **已知未做**：`/register` 没有独立路由（注册是 AuthBook 第二页），本轮不动路由；指南 1.4「有关灵溪」仍无摘要（数据缺失，只用最小行高把高度对齐，没编摘要）；社区页仍是 1 版块 1 帖的真数据。
+
+
+## 2026-12-08「我的内容」页：/me/content 三标签 + 后端补两条只读接口
+
+**为什么做**：收藏能点不能看、发帖改不了、举报查不到——三处都是「能产生数据、没地方看」。
+
+**后端新增（`CommunityModule`）**
+
+| 接口 | 行为 | 取舍 |
+|---|---|---|
+| `GET /community/me/posts` | 作者本人帖子，DRAFT…ARCHIVED 全返回，`status` 可筛 | 排除 `DELETED`（软删已不算「我的内容」） |
+| `GET /community/me/favorites` | 我收藏过的帖子 | 只返回仍 `APPROVED` 的——否则列表里挂点进去 404 的死链 |
+
+收藏集合是 `Set<String>`（`userId:POST:postId`），**没有收藏时间**，所以只能按帖子 `createdAt` 倒序，不是「最近收藏」。要按收藏时间排得先给收藏加时间戳（存储结构一起改）。
+
+**守卫三处（`EngagementCoreApiContractTest`，一次改齐否则红）**：`apiRouteMappings` 158→**160**、`actualRoutes.hasSize` 155→**157**、`countByPrefix(actualRoutes,"/api/v1/community")` 70→**72**，另在 `inheritedThirdBatchRouteSignatures()` 补两条签名。
+
+**前端**：`MyContentPage` 三标签（我的帖子 / 我的收藏 / 我的举报）、`ROUTES.MY_CONTENT`、`AccountLayout` 导航项、router 注册。
+
+- **草稿与待审不链详情页**：`GET /community/posts/{id}` 只返回 `APPROVED`，草稿点进去 404；只有 `status === 'APPROVED'` 才做 `<Link>`，其余渲染文本 + 状态徽标。
+- 审核意见只在 `NEEDS_CHANGES` / `REJECTED` 出现（其他状态 `reviewComment` 通常为空，不白占一行）。
+- 举报原因按后端白名单映射：`SPAM / HARASSMENT / INAPPROPRIATE / COPYRIGHT / IMPERSONATION / GAME_VIOLATION / OTHER`。凭直觉写的 `ABUSE` / `PRIVACY` / `MISINFORMATION` 后端不认。
+
+**验收**：三条接口带 user 账号 curl 均 **200**；造一条草稿 + 一条收藏 + 一条举报后三标签实拍有内容，640/768/1440 无横向溢出（625/753/1425）；前端 **56 文件 / 298 用例全绿**；后端全量回归在本轮改动后重跑，**结果待回填**（不拿旧一轮的报告当本轮结论）。
+
+**库里留的验收数据**（user 账号，要清随时清）：`post-1042`（DRAFT「我的内容页验收帖」）、收藏 `post-1002`、`report-1044`（OPEN）。
+
+**commit** `48fb8db`，已推 origin/main。
