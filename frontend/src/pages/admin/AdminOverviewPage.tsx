@@ -63,11 +63,11 @@ export function AdminOverviewPage() {
               <h2 className="mb-3 text-sm font-medium text-text-secondary">指标</h2>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 {metrics.slice(0, 8).map((m) => (
-                  <div key={m.metricKey} className={`panel-ink p-3 ${m.degraded ? 'opacity-60' : ''}`}>
+                  <div key={m.metricKey} className={`panel-ink p-4 ${m.degraded ? 'opacity-60' : ''}`}>
                     <p className="font-display text-lg text-ochre">
                       {metricText(m.value, m.unit)}
                     </p>
-                    <p className="mt-1 truncate text-[11px] text-text-muted" title={m.label}>
+                    <p className="mt-1 truncate text-caption text-text-muted" title={m.label}>
                       {m.label}
                     </p>
                   </div>
@@ -87,7 +87,7 @@ export function AdminOverviewPage() {
                   {modules.map((m) => (
                     <div key={m.moduleKey} className="flex items-center justify-between rounded-md border border-ink/10 px-3 py-2">
                       <span className="truncate text-sm text-text-primary">{m.name}</span>
-                      <span className={`ml-2 shrink-0 text-[11px] ${
+                      <span className={`ml-2 shrink-0 text-caption ${
                         m.status === 'AVAILABLE' ? 'text-emerald-400'
                           : m.status === 'DEGRADED' ? 'text-amber-400'
                             : 'text-text-muted'
@@ -101,7 +101,7 @@ export function AdminOverviewPage() {
           </section>
 
           {overview.externalExecutorStatus && (
-            <p className="mt-6 text-[11px] text-text-muted">
+            <p className="mt-6 text-caption text-text-muted">
               外部执行器：{overview.externalExecutorStatus}
               {overview.generatedAt ? ` · 生成于 ${overview.generatedAt}` : ''}
             </p>

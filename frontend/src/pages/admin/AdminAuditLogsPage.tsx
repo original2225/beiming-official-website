@@ -77,15 +77,15 @@ export function AdminAuditLogsPage() {
       {data && (
         <>
           <div className="mb-5 grid grid-cols-3 gap-3">
-            <div className="panel-ink p-3">
+            <div className="panel-ink p-4">
               <p className="font-display text-2xl text-indigo">{stats.total}</p>
               <p className="mt-1 text-xs text-text-muted">审计总数</p>
             </div>
-            <div className="panel-ink p-3">
+            <div className="panel-ink p-4">
               <p className="font-display text-2xl text-emerald-400">{stats.success}</p>
               <p className="mt-1 text-xs text-text-muted">成功</p>
             </div>
-            <div className="panel-ink p-3">
+            <div className="panel-ink p-4">
               <p className="font-display text-2xl text-red-400">{stats.failed}</p>
               <p className="mt-1 text-xs text-text-muted">失败</p>
             </div>
@@ -157,7 +157,7 @@ export function AdminAuditLogsPage() {
                         <td className="py-2 pr-3 whitespace-nowrap">
                           {log.createdAt ? <TimeDisplay iso={log.createdAt} /> : '—'}
                         </td>
-                        <td className="py-2 pr-3 font-mono text-[11px]">{log.action ?? '—'}</td>
+                        <td className="py-2 pr-3 font-mono text-caption">{log.action ?? '—'}</td>
                         <td className="py-2 pr-3">
                           {log.targetType ?? '—'}
                           {log.targetId ? ` · ${log.targetId}` : ''}
@@ -176,7 +176,7 @@ export function AdminAuditLogsPage() {
                           <button
                             type="button"
                             onClick={() => setExpanded(expanded === log.id ? null : log.id)}
-                            className="text-[11px] text-text-muted hover:text-text-primary"
+                            className="text-caption text-text-muted hover:text-text-primary"
                           >
                             {expanded === log.id ? '收起' : '详情'}
                           </button>
@@ -184,8 +184,8 @@ export function AdminAuditLogsPage() {
                       </tr>
                       {expanded === log.id && (
                         <tr key={`${log.id}-detail`} className="border-b border-ink/5 bg-surface-light/40">
-                          <td colSpan={7} className="px-3 py-3">
-                            <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-[11px] md:grid-cols-2">
+                          <td colSpan={7} className="px-3 py-2">
+                            <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-caption md:grid-cols-2">
                               <div>
                                 <dt className="text-text-muted">请求 ID</dt>
                                 <dd className="break-all font-mono">{log.requestId ?? '—'}</dd>
@@ -215,7 +215,7 @@ export function AdminAuditLogsPage() {
             </div>
           )}
 
-          <p className="mt-6 flex items-center gap-1.5 text-[11px] text-text-muted">
+          <p className="mt-6 flex items-center gap-1.5 text-caption text-text-muted">
             <ScrollText size={12} />
             审计只读：这里不提供删除或改写入口，改数据必须回源模块走带审计的写接口。
           </p>

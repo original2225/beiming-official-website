@@ -191,7 +191,7 @@ export function AdminUsersPage() {
                     <span className={`text-xs ${tone}`}>{STATUS_LABEL[status] ?? (status || '—')}</span>
                     {canToggle && (status === 'ACTIVE' || status === 'DISABLED') && (
                       <button
-                        className="border border-rim px-2 py-0.5 text-[11px] text-text-muted hover:border-ochre hover:text-ochre disabled:opacity-40"
+                        className="border border-rim px-2 py-0.5 text-caption text-text-muted hover:border-ochre hover:text-ochre disabled:opacity-40"
                         disabled={saving === u.id}
                         onClick={() => changeStatus(u, status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE')}
                       >

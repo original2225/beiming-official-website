@@ -79,13 +79,13 @@ export function AdminModulesPage() {
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="font-display text-sm text-text-primary">{module.name}</span>
-                    <span className={`text-[11px] ${statusTone(module.status)}`}>{module.status}</span>
+                    <span className={`text-caption ${statusTone(module.status)}`}>{module.status}</span>
                   </div>
-                  <p className="mt-1 text-[11px] text-text-muted">{module.moduleKey}</p>
+                  <p className="mt-1 text-caption text-text-muted">{module.moduleKey}</p>
                   {module.description && (
                     <p className="mt-2 line-clamp-2 text-xs text-text-secondary">{module.description}</p>
                   )}
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
                     <span className={module.implemented ? 'text-text-secondary' : 'text-red-400'}>
                       {module.implemented ? '已实现' : '未实现'}
                     </span>
@@ -101,7 +101,7 @@ export function AdminModulesPage() {
               )
             })}
           </div>
-          <p className="mt-6 flex items-center gap-1.5 text-[11px] text-text-muted">
+          <p className="mt-6 flex items-center gap-1.5 text-caption text-text-muted">
             <Boxes size={12} />
             `IN_MEMORY` 表示这份数据没落库，容器重启就没了。
           </p>

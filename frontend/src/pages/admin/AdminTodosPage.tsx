@@ -93,7 +93,7 @@ export function AdminTodosPage() {
             <button
               type="button"
               onClick={() => setSeverity('ALL')}
-              className={`panel-ink p-3 text-left ${severity === 'ALL' ? 'ring-1 ring-indigo' : ''}`}
+              className={`panel-ink p-4 text-left ${severity === 'ALL' ? 'ring-1 ring-indigo' : ''}`}
             >
               <p className="font-display text-2xl text-indigo">{data.total ?? items.length}</p>
               <p className="text-xs text-text-muted mt-1">全部待办</p>
@@ -103,7 +103,7 @@ export function AdminTodosPage() {
                 key={key}
                 type="button"
                 onClick={() => setSeverity(severity === key ? 'ALL' : key)}
-                className={`panel-ink p-3 text-left ${severity === key ? 'ring-1 ring-indigo' : ''}`}
+                className={`panel-ink p-4 text-left ${severity === key ? 'ring-1 ring-indigo' : ''}`}
               >
                 <p className={`font-display text-2xl ${SEVERITY_STYLE[key].text}`}>{counts[key] ?? 0}</p>
                 <p className="text-xs text-text-muted mt-1">{SEVERITY_STYLE[key].label}</p>
@@ -146,10 +146,10 @@ export function AdminTodosPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2">
                         <span className="font-display text-sm text-text-primary">{todo.title}</span>
-                        <span className={`text-[11px] ${style.text}`}>{style.label}</span>
-                        <span className="text-[11px] text-text-muted">{todo.sourceModule}</span>
+                        <span className={`text-caption ${style.text}`}>{style.label}</span>
+                        <span className="text-caption text-text-muted">{todo.sourceModule}</span>
                         {todo.readOnly && (
-                          <span className="rounded-sm bg-ink-700 px-1.5 py-0.5 text-[10px] text-text-muted">
+                          <span className="rounded-sm bg-ink-700 px-1.5 py-0.5 text-caption text-text-muted">
                             只读
                           </span>
                         )}
@@ -157,7 +157,7 @@ export function AdminTodosPage() {
                       {todo.summary && (
                         <p className="mt-1 text-xs text-text-secondary">{todo.summary}</p>
                       )}
-                      <p className="mt-1 text-[11px] text-text-muted">
+                      <p className="mt-1 text-caption text-text-muted">
                         {todo.sourceType}
                         {todo.targetApi ? ` · ${todo.targetApi}` : ''}
                       </p>
@@ -174,7 +174,7 @@ export function AdminTodosPage() {
             </ul>
           )}
 
-          <p className="mt-6 flex items-center gap-1.5 text-[11px] text-text-muted">
+          <p className="mt-6 flex items-center gap-1.5 text-caption text-text-muted">
             <ListChecks size={12} />
             待办来自各模块的索引，状态只读；处理动作要在源模块里做。
           </p>
