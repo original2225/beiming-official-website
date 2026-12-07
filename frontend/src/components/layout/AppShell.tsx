@@ -104,7 +104,7 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       {/* 键盘用户第一个 Tab 就能跳过顶栏与侧栏。href 指向 main 的 id，
           main 必须同时有 tabIndex={-1} —— 否则浏览器只滚过去、焦点还留在原地。 */}
       <a href="#main-content" className="skip-link">跳到主内容</a>
-        <PixelWatermark />
+        <PixelWatermark pathname={pathname} />
         <PublicNav />
         <div className="flex flex-1 min-h-0">
           <AdminSidebar open={navOpen} onClose={() => setNavOpen(false)} />
@@ -144,8 +144,10 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       <a href="#main-content" className="skip-link">跳到主内容</a>
       {/* 墨迹晕染：社区原本就有，现在登录后的整片公开区都铺上，浅色纸才有层次 */}
       {paper && <InkWashBg />}
-      {/* 像素水印：压在内容之下（main 是 z-10），只在余光里给质地 */}
-      <PixelWatermark />
+      {/* 像素水印：压在内容之下（main 是 z-10），只在余光里给质地。
+          传 pathname 而不是让组件自己 useLocation —— 壳里的 useLocation 不随路由更新
+          （见文件头那条坑），传进来才是当前页的真实路径。 */}
+      <PixelWatermark pathname={pathname} />
       {/* sticky：登录后滚动时顶栏留在顶上，与未登录首页一致（2026-12-02 花蝉要求） */}
       <PublicNav sticky />
       {/* key=pathname：切页时组件重挂，抽屉状态自然重置（比在 effect 里 setState 干净，也避开 react-hooks/set-state-in-effect） */}
