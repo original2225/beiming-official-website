@@ -1,0 +1,167 @@
+/**
+ * 滚动编排 —— 只取四个：Parallax / RevealOnScroll / MaskReveal /（StickyHeader 的逻辑，见 PublicNav）。
+ *
+ * 抄自 beiming-ui `packages/core/src/components/ScrollMotion.tsx`（a41f7e9），
+ * 官网 `package.json` 没有 `@beiming-ui/core`，两仓也没有 workspace 链接，
+ * 所以是**抄规则而不是引依赖**：颜色只用官网已有的 `--color-*`，不新建第二套变量。
+ *
+ * 三条铁律（beiming-ui 真跑出来的，照做别问）：
+ * 1. **被 clip-path 完全裁掉的元素不能自己观察自己**。Chrome 的 IntersectionObserver
+ *    会把它算成 ratio 0，永远等不到「进视口」——死锁。观察没被裁的外层，裁剪只作用内层。
+ * 2. **不要用 `animation-timeline: view()`**。本机 `@supports` 返回 true、`animation-range`
+ *    也支持，但滚动前后 `transform` 恒为 0，动画根本没跑。视差一律 rAF + `translate3d`。
+ * 3. 视差层只要永久带 transform 就建了包含块，里面的 `position: fixed` 会改成相对它定位 ——
+ *    浮层不许放进视差层。
+ */
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ElementType, ReactNode } from 'react'
+
+/** 用户要求减少动效时，所有动效一律直达终态（元素照样出现，只是不补间）。 */
+export function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** 进入视口就置 true；`once=false` 时离开视口会复位。 */
+export function useInView<T extends HTMLElement>(once = true, rootMargin = '0px 0px -12% 0px') {
+  const ref = useRef<T | null>(null)
+  const [inView, setInView] = useState(false)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setInView(true)
+            if (once) io.disconnect()
+          } else if (!once) {
+            setInView(false)
+          }
+        }
+      },
+      { rootMargin, threshold: 0.12 },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [once, rootMargin])
+
+  return { ref, inView }
+}
+
+interface RevealProps {
+  children: ReactNode
+  /** 延迟 ms：同一排卡片按索引递增 80~100ms 就有瀑布感 */
+  delay?: number
+  /** 起始下移量 px。16 是有意的：弹簧曲线在 16px 上只过冲 1px，给 40px 就会晃。 */
+  offset?: number
+  once?: boolean
+  as?: 'div' | 'section' | 'article' | 'li' | 'p'
+  className?: string
+}
+
+/** 进视口淡入 + 上移到位。只挂首屏以下的区块 —— Hero 一进来就在视口里，挂上会当场闪一下。 */
+export function RevealOnScroll({
+  children,
+  delay = 0,
+  offset = 16,
+  once = true,
+  as = 'div',
+  className = '',
+}: RevealProps) {
+  const { ref, inView } = useInView<HTMLElement>(once)
+  const Tag = as as ElementType
+
+  return (
+    <Tag
+      ref={ref as never}
+      className={['motion-reveal', inView ? 'is-in' : '', className].filter(Boolean).join(' ')}
+      style={{ '--motion-delay': `${delay}ms`, '--motion-offset': `${offset}px` } as CSSProperties}
+    >
+      {children}
+    </Tag>
+  )
+}
+
+type MaskDirection = 'left' | 'right' | 'top' | 'bottom'
+
+interface MaskProps {
+  children: ReactNode
+  from?: MaskDirection
+  delay?: number
+  className?: string
+}
+
+/**
+ * 封面擦入。只给**有封面的图**用，不给整卡 —— 整卡从边缘擦进来会显得碎。
+ * 外层不裁剪、负责被观察；内层负责 clip-path（见文件头铁律 1）。
+ */
+export function MaskReveal({ children, from = 'left', delay = 0, className = '' }: MaskProps) {
+  const { ref, inView } = useInView<HTMLDivElement>(true)
+
+  return (
+    <div ref={ref} className={['motion-mask-wrap', className].filter(Boolean).join(' ')}>
+      <div
+        data-from={from}
+        className={['motion-mask', inView ? 'is-in' : ''].join(' ')}
+        style={{ '--motion-delay': `${delay}ms` } as CSSProperties}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 首页整屏视差背景。替代 `background-attachment: fixed`：
+ * iOS Safari 完全无视那个属性、移动端等于没有视差，而且每帧都要重绘整屏大图。
+ *
+ * 背景层自身留了上下各 8% 的余量（`-inset-y-[8%]`），平移 ±6% 才不会露出边。
+ * 返回值里的 `bgRef` 挂在背景层上，`wrapRef` 挂在 section 上（算进度用）。
+ */
+export function useParallaxBg(from = 6, to = -6) {
+  const wrapRef = useRef<HTMLElement | null>(null)
+  const bgRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const wrap = wrapRef.current
+    const bg = bgRef.current
+    if (!wrap || !bg) return
+    if (prefersReducedMotion()) {
+      bg.style.transform = ''
+      return
+    }
+
+    let ticking = false
+    const apply = () => {
+      ticking = false
+      const rect = wrap.getBoundingClientRect()
+      const vh = window.innerHeight || 1
+      // 0 = 刚从下沿进来，1 = 完全离开上沿
+      const progress = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height || 1)))
+      const offset = from + (to - from) * progress
+      bg.style.transform = `translate3d(0, ${offset.toFixed(2)}%, 0)`
+    }
+    const onScroll = () => {
+      if (ticking) return
+      ticking = true
+      requestAnimationFrame(apply)
+    }
+
+    apply()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', apply)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', apply)
+      bg.style.transform = ''
+    }
+  }, [from, to])
+
+  return { wrapRef, bgRef }
+}

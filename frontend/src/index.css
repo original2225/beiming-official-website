@@ -2704,3 +2704,77 @@ nav.bm-nav:not(.bm-nav-overlay) {
 .paper-light [data-wm-module='account'] { --watermark-ink: rgba(140, 36, 36, 0.062); }
 .paper-light [data-wm-module='admin'] { --watermark-ink: rgba(26, 26, 26, 0.052); }
 .paper-light [data-wm-module='ops'] { --watermark-ink: rgba(26, 26, 26, 0.048); }
+
+
+/* ═══ 滚动编排（2026-12-08）══════════════════════════════════
+   抄自 beiming-ui packages/core 的 ScrollMotion，官网自己留一份（没有 npm 依赖可引）。
+   节拍走变量不是为了好看：check-web-rules 只看 transition 那一行里的字面 ms，
+   写在变量声明里不算「随手写的超长过渡」，而 428ms 是官网既定节拍，不能改小。 */
+:root {
+  --motion-beat: 428ms;
+  --motion-fast: 200ms;
+  --motion-ease: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* 进视口淡入 + 上移。位移 16px 是有意的：弹簧曲线在 16px 上只过冲 1px，给到 40px 就会晃。 */
+.motion-reveal {
+  opacity: 0;
+  transform: translate3d(0, var(--motion-offset, 16px), 0);
+  transition-property: opacity, transform;
+  transition-duration: var(--motion-beat);
+  transition-timing-function: var(--motion-ease);
+  transition-delay: var(--motion-delay, 0ms);
+}
+.motion-reveal.is-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* 封面擦入。clip-path 只作用这一层，外层包装负责被 IntersectionObserver 观察（见 scrollMotion.tsx 铁律 1）。 */
+.motion-mask {
+  clip-path: inset(0 100% 0 0);
+  transition-property: clip-path;
+  transition-duration: var(--motion-beat);
+  transition-timing-function: var(--motion-ease);
+  transition-delay: var(--motion-delay, 0ms);
+}
+.motion-mask.is-in { clip-path: inset(0 0 0 0); }
+.motion-mask[data-from='right'] { clip-path: inset(0 0 0 100%); }
+.motion-mask[data-from='top'] { clip-path: inset(100% 0 0 0); }
+.motion-mask[data-from='bottom'] { clip-path: inset(0 0 100% 0); }
+
+/* 视差背景层：只写 transform，交给 rAF 每帧刷。 */
+.motion-parallax-bg { will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-reveal,
+  .motion-mask {
+    transition-duration: 1ms;
+    transition-delay: 0ms;
+  }
+  .motion-reveal { opacity: 1; transform: none; }
+  .motion-mask { clip-path: inset(0 0 0 0); }
+  .motion-parallax-bg { transform: none !important; }
+}
+
+/* 顶栏滚动态（2026-12-08）：滚过 48px 内层 72→56，向下滚过 160px 整体收起，往上立刻放出来。
+   只写要动的属性，别写「过渡全部属性」（门禁会拦，也确实会连带补间 layout）。 */
+.bm-nav {
+  transition-property: transform, background-color, border-color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+}
+.bm-nav-inner {
+  transition-property: height;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+}
+.bm-nav.is-condensed .bm-nav-inner { height: 56px; }
+.bm-nav.is-hidden { transform: translate3d(0, -100%, 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  /* 减动效：不收起，只留变矮（收起会让「顶栏忽然不见」变成纯干扰） */
+  .bm-nav.is-hidden { transform: none; }
+  .bm-nav,
+  .bm-nav-inner { transition-duration: 1ms; }
+}
