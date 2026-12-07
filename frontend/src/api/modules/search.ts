@@ -30,6 +30,8 @@ export interface SiteSearchResult {
   keyword: string
   total: number
   groups: SearchGroup[]
+  /** 「猜你想搜」：一条都没命中时后端才给，词表来自索引里真实存在的词。 */
+  suggestions?: string[]
 }
 
 /**

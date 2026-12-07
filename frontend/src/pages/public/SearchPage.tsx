@@ -148,6 +148,7 @@ export function SearchPage() {
 
   const total = result.data?.total ?? 0
   const groups = result.data?.groups ?? []
+  const suggestions = result.data?.suggestions ?? []
 
   /** 首帧还没开始请求时 loading 为 false，用「有词但还没有数据」补上，避免闪一下空态。 */
   const initialLoading = result.loading || (q !== '' && !result.data && !result.error)
@@ -278,12 +279,32 @@ export function SearchPage() {
               未检索到包含该关键词的公开内容。可尝试缩短关键词、改用同义词，或通过下方栏目直接浏览。
               站内功能页面（如邀请码、考勤、白名单申请）请在登录后从个人中心进入。
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {COLUMN_LINKS.map((item) => (
-                <Link key={item.to} to={item.to} className="chip-ink">
-                  {item.label}
-                </Link>
-              ))}
+            {suggestions.length > 0 && (
+              <div className="mt-4">
+                <p className="text-xs text-text-muted">猜你想搜</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {suggestions.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => navigate(`${ROUTES.SEARCH}?q=${encodeURIComponent(term)}`)}
+                      className="chip-ink"
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="mt-5">
+              <p className="text-xs text-text-muted">按栏目浏览</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {COLUMN_LINKS.map((item) => (
+                  <Link key={item.to} to={item.to} className="chip-ink">
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
         )}

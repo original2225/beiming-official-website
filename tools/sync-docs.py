@@ -265,7 +265,14 @@ def main():
         art = by_slug[row["slug"]]
         # 源里的 categoryId 是生成脚本自己的命名（cat-basics），库里是（cat-guide-basics）。
         # 只能按分类名对：源的 categoryName 就是文档目录名（1-基本信息 / 2-原版群组服…）。
-        cat_id = cats.get(art.get("categoryName")) or args.category
+        cat_id = cats.get(art.get("categoryName"))
+        if not cat_id and row["action"] == "CREATE":
+            # 以前这里是 `or args.category` 静默兜底（默认 cat-basics），分类名一对不上，
+            # 新文章就全被塞进「1-基本信息」，而且没有任何提示。改成跳过并报出来。
+            print(f"  ! {row['slug']}：库里没有分类「{art.get('categoryName')}」，跳过（先建分类再跑）")
+            continue
+        if not cat_id:
+            cat_id = args.category
         result = apply_row(row, art, token, args.reason, cat_id, src_to_guide)
         print(f"  → {row['slug']}: {result}")
         if "失败" not in result:

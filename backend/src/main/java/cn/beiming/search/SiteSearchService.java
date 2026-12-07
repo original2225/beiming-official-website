@@ -94,6 +94,9 @@ public class SiteSearchService {
         out.put("keyword", q);
         out.put("total", total);
         out.put("groups", groups);
+        // 猜你想搜：一条都没命中时才给。词表不写死，从现有文档的标题/标签/分类名里现算，
+        // 所以索引里有什么词，建议就跟着变，不会出现「建议了一个站内根本不存在的词」。
+        out.put("suggestions", total == 0 ? suggest(q, docs) : List.of());
         return out;
     }
 
@@ -233,5 +236,84 @@ public class SiteSearchService {
             if (s != null) parts.add(s);
         }
         return parts.isEmpty() ? null : String.join(" ", parts);
+    }
+
+    // ---------------- 猜你想搜 ----------------
+
+    private static final int SUGGEST_LIMIT = 8;
+
+    /** 候选词切分：标点、空白、间隔号都算分隔符（`2-原版群组服` 会被切成「原版群组服」）。 */
+    private static final java.util.regex.Pattern CANDIDATE_SPLIT =
+            java.util.regex.Pattern.compile("[\\s\\p{Punct}·、，。；：！？（）【】《》「」“”‘’]+");
+
+    /**
+     * 「猜你想搜」。三条路依次补，凑够 {@link #SUGGEST_LIMIT} 条就停：
+     * <ol>
+     *   <li>字面包含：用户搜「玩家」，给「玩家指南」这种更完整的词；</li>
+     *   <li>同音/近音：用户打错字（「玩加」），按拼音对上原词；</li>
+     *   <li>高频兜底：前两条都没有时，给站内出现次数≥2 的词，至少不至于空着。</li>
+     * </ol>
+     * 词表全部来自当前索引里的文档，所以不会建议站内不存在的东西。
+     */
+    private List<String> suggest(String q, List<SearchDoc> docs) {
+        String lower = q.toLowerCase();
+        Map<String, Integer> freq = new LinkedHashMap<>();
+        for (SearchDoc doc : docs) {
+            addCandidate(doc.title(), freq);
+            Object tags = doc.payload().get("tags");
+            if (tags instanceof List<?> list) {
+                for (Object tag : list) addCandidate(str(tag), freq);
+            }
+            addCandidate(str(doc.payload().get("categoryName")), freq);
+            addCandidate(str(doc.payload().get("boardName")), freq);
+        }
+        freq.remove(lower);
+        if (freq.isEmpty()) return List.of();
+
+        List<String> out = new ArrayList<>();
+
+        for (String term : freq.keySet()) {
+            if (out.size() >= SUGGEST_LIMIT) break;
+            if (term.contains(lower) || lower.contains(term)) out.add(term);
+        }
+
+        String qpy = Pinyin.full(lower);
+        if (qpy.length() >= 3) {
+            for (String term : freq.keySet()) {
+                if (out.size() >= SUGGEST_LIMIT) break;
+                if (out.contains(term)) continue;
+                String py = Pinyin.full(term.toLowerCase());
+                if (py.equals(qpy) || py.startsWith(qpy) || qpy.startsWith(py)) out.add(term);
+            }
+        }
+
+        List<Map.Entry<String, Integer>> hot = new ArrayList<>(freq.entrySet());
+        hot.sort((a, b) -> b.getValue() - a.getValue());
+        for (Map.Entry<String, Integer> entry : hot) {
+            if (out.size() >= SUGGEST_LIMIT) break;
+            if (entry.getValue() < 2) continue;
+            if (!out.contains(entry.getKey())) out.add(entry.getKey());
+        }
+        return out;
+    }
+
+    /**
+     * 切候选词：按标点/空白切成整词，只留 2–12 字的纯中文或纯 ASCII 词。
+     * <p>不用「双字滑窗」——那样会切出「组服」「版群」这种半个词，还会把标题里的
+     * emoji 当成候选（实测搜「用户」时第一屏建议是 🌟🎮🚀🌊）。
+     */
+    private static void addCandidate(String text, Map<String, Integer> freq) {
+        if (text == null || text.isBlank()) return;
+        String cleaned = text.replaceAll("<[^>]+>", " ");
+        for (String seg : CANDIDATE_SPLIT.split(cleaned)) {
+            String s = seg.trim();
+            if (s.length() < 2 || s.length() > 12) continue;
+            if (s.matches("^[0-9.]+$")) continue;
+            boolean pureCjk = s.codePoints()
+                    .allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
+            boolean pureAscii = s.matches("^[A-Za-z0-9+#._-]+$");
+            if (!pureCjk && !pureAscii) continue;
+            freq.merge(pureAscii ? s.toLowerCase() : s, 1, Integer::sum);
+        }
     }
 }

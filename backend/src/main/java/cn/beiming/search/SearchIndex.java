@@ -29,8 +29,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 基于嵌入式 Lucene 的搜索索引。**与业务完全解耦**：只认 {@link SearchDoc}，
@@ -191,31 +193,71 @@ public class SearchIndex implements AutoCloseable {
 
         try (DirectoryReader reader = DirectoryReader.open(writer)) {
             IndexSearcher searcher = new IndexSearcher(reader);
+            int cap = Math.max(1, limit);
+            List<Hit> out = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
 
-            // 两段式：先精确查（含拼音/前缀），一条都没命中才降级到容错查。
-            // 为什么不分两路一起 SHOULD 累加：容错会把无关文件一并带出来
-            // （搜「文档」把「完全无关的另一个文件」也带出），降级式能保证
-            // 「有精确结果时结果干净」，只在真的什么都没搜到时兜底。
-            Query exactQuery = buildQuery(kw, false);
-            TopDocs top = exactQuery == null
-                    ? null
-                    : searcher.search(wrapScope(exactQuery, scope), Math.max(1, limit));
-
-            if (top == null || top.scoreDocs.length == 0) {
-                Query fuzzyQuery = buildQuery(kw, true);
-                if (fuzzyQuery == null) return List.of();
-                top = searcher.search(wrapScope(fuzzyQuery, scope), Math.max(1, limit));
+            // 三趟，按趟拼，**不塞进同一次打分**：
+            //   ① 标题 / 拼音：找的是「讲 X 的那篇文章」，这一趟整体必须排在最前；
+            //   ② 正文 / 摘要（2026-12-07 加）：只负责「能搜到」，排在标题命中之后；
+            //   ③ 容错：前两趟全空才降级，避免无关项被带出来。
+            // 以前把正文和标题放进同一个 SHOULD 里比分数，一篇正文重复提到关键词的长文
+            // 会把标题命中的文章压到后面（实测搜「玩家」时「如何下载客户端」排第一）。
+            collect(searcher, scope, buildQuery(kw, false), cap, out, seen);
+            if (out.size() < cap) {
+                collect(searcher, scope, buildBodyQuery(kw), cap, out, seen);
             }
-
-            List<Hit> out = new ArrayList<>(top.scoreDocs.length);
-            for (ScoreDoc sd : top.scoreDocs) {
-                Document d = searcher.storedFields().document(sd.doc);
-                out.add(new Hit(toDoc(d), sd.score));
+            if (out.isEmpty()) {
+                collect(searcher, scope, buildQuery(kw, true), cap, out, seen);
             }
             return out;
         } catch (IOException e) {
             log.warn("搜索失败 q={}: {}", kw, e.toString());
             return List.of();
+        }
+    }
+
+    /** 跑一趟查询并把结果并进 out（按 id 去重，满了就停）。 */
+    private void collect(IndexSearcher searcher, String scope, Query query, int limit,
+                         List<Hit> out, Set<String> seen) throws IOException {
+        if (query == null) return;
+        TopDocs top = searcher.search(wrapScope(query, scope), Math.max(1, limit));
+        for (ScoreDoc sd : top.scoreDocs) {
+            if (out.size() >= limit) return;
+            Document d = searcher.storedFields().document(sd.doc);
+            Hit hit = new Hit(toDoc(d), sd.score);
+            if (seen.add(hit.doc().id())) out.add(hit);
+        }
+    }
+
+    /**
+     * 正文 / 摘要查询：每个 token 只要在正文或摘要任一处出现即可，多 token 时要求全部命中。
+     * <p>只做召回、不参与和标题比名次 —— 调用方把它排在标题那一趟后面。
+     */
+    private Query buildBodyQuery(String kw) {
+        String lower = kw.toLowerCase();
+        try {
+            List<String> tokens = MixedCjkAnalyzer.tokens(lower);
+            List<String> qt = new ArrayList<>();
+            for (String t : tokens) {
+                if (t.codePointCount(0, t.length()) >= 2) qt.add(t);
+            }
+            if (qt.isEmpty()) qt.addAll(tokens);
+            if (qt.isEmpty()) return null;
+
+            BooleanQuery.Builder root = new BooleanQuery.Builder();
+            BooleanClause.Occur occur = qt.size() > 1
+                    ? BooleanClause.Occur.MUST
+                    : BooleanClause.Occur.SHOULD;
+            for (String t : qt) {
+                BooleanQuery.Builder one = new BooleanQuery.Builder();
+                one.add(new TermQuery(new Term(EXTRA_PREFIX + "body", t)), BooleanClause.Occur.SHOULD);
+                one.add(new TermQuery(new Term(EXTRA_PREFIX + "summary", t)), BooleanClause.Occur.SHOULD);
+                root.add(one.build(), occur);
+            }
+            return root.build();
+        } catch (IOException e) {
+            return null;
         }
     }
 

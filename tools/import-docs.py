@@ -65,7 +65,9 @@ def sort_key(rel):
 def make_slug(rel, used):
     parts = rel.split("/")
     parent = "/".join(parts[:-1])
-    prefix = "guide-vanilla-players" if parent == SUBKEY else TOP[parts[0]][1]
+    # 2026-12-07：`2.4-玩家指南` 是「2-原版群组服」的子目录，slug 前缀必须跟父目录一致。
+    # 以前这里单独用 guide-vanilla-players，导致同一篇文章在库里出现两个 slug、两份正文。
+    prefix = TOP[parts[0]][1]
     n = num_tuple(parts[-1])
     if n:
         slug = f"{prefix}-{'-'.join(str(x) for x in n)}"
@@ -76,8 +78,10 @@ def make_slug(rel, used):
         while slug in used:
             i += 1
             slug = f"{base}-{i}"
-    while slug in used:
-        slug += "-2"
+    if slug in used:
+        # 同编号重复（源里同一篇存了两处）：交回调用方按重复处理，
+        # 不再拼 "-2" 造出第二个 slug —— 那样导入完又是一份新副本。
+        return None
     used.add(slug)
     return slug
 
@@ -108,8 +112,21 @@ def main():
     files = sorted(collect(docs), key=sort_key)
     used = set()
     slug_map = {}
+    dropped = []
     for rel in files:
-        slug_map[rel] = MANUAL_SLUG.get(rel) or make_slug(rel, used)
+        manual = MANUAL_SLUG.get(rel)
+        slug = manual or make_slug(rel, used)
+        if slug is None:
+            dropped.append(rel)
+            continue
+        if manual:
+            used.add(manual)
+        slug_map[rel] = slug
+    if dropped:
+        print(f"源里 {len(dropped)} 个文件与前面同编号重复，已跳过（同一篇被存了两处）：")
+        for rel in dropped:
+            print("  -", rel)
+        files = [rel for rel in files if rel in slug_map]
 
     src2slug = dict(slug_map)
     src2slug_nosuffix = {re.sub(r"\.md$", "", s): v for s, v in src2slug.items()}
@@ -149,10 +166,9 @@ def main():
         raw = open(os.path.join(docs, rel), encoding="utf-8").read()
         parts = rel.split("/")
         parent = "/".join(parts[:-1])
-        if parent == SUBKEY:
-            cat_id, cat_name = "cat-guide-vanilla-players", "玩家指南"
-        else:
-            cat_id, cat_name = TOP[parts[0]][0], parts[0]
+        # 2026-12-07：子目录不再单独建分类。库里那个扁平的「玩家指南」是重复导入的产物
+        # （已归档、11 篇副本已删），这批文章统一归到「2-原版群组服」，和正式那份同类。
+        cat_id, cat_name = TOP[parts[0]][0], parts[0]
 
         m = re.search(r"^\s*#\s+(.+?)\s*$", raw, re.M)
         title = m.group(1) if m else os.path.splitext(parts[-1])[0]
