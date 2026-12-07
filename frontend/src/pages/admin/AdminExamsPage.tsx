@@ -605,7 +605,7 @@ export function AdminExamsPage() {
                 {/* 分段头 sticky：长队列翻到下半截也知道自己在批哪一轮 */}
                 <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-rim bg-surface px-3 py-1.5">
                   <span className="text-xs font-medium text-ochre">{group.label}</span>
-                  <span className="text-[11px] text-text-muted">
+                  <span className="text-caption text-text-muted">
                     {group.rows.length} 场 · {group.hint}
                   </span>
                 </div>

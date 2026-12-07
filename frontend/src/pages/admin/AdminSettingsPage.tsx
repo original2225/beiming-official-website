@@ -169,7 +169,7 @@ export function AdminSettingsPage() {
                     >
                       <div className="min-w-[220px] flex-1">
                         <p className="font-mono text-xs text-text-primary">{item.key}</p>
-                        <p className="mt-0.5 text-[11px] text-text-muted">
+                        <p className="mt-0.5 text-caption text-text-muted">
                           {item.description ?? '—'}
                           {item.highImpact ? ' · 高影响（需 OWNER）' : ''}
                           {item.updatedBy ? ` · 最后由 ${item.updatedBy}` : ''}
@@ -209,7 +209,7 @@ export function AdminSettingsPage() {
                             className="w-56 rounded-md border border-ink/15 bg-surface px-2 py-1 text-sm text-text-primary"
                           />
                         )}
-                        {dirty && <span className="text-[11px]">已改</span>}
+                        {dirty && <span className="text-caption">已改</span>}
                       </div>
                     </div>
                   )
@@ -245,7 +245,7 @@ export function AdminSettingsPage() {
 
           <section className="panel-ink p-4">
             <h2 className="mb-1 font-display text-sm text-ochre">隐藏模块</h2>
-            <p className="mb-3 text-[11px] text-text-muted">
+            <p className="mb-3 text-caption text-text-muted">
               勾上 = 从导航隐藏。AUTH 与 ADMIN 属高影响，只有 OWNER 能提交；全部隐藏会回 409。
               当前 {hidden.length} / {moduleOrder.length} 个被隐藏。
             </p>
@@ -266,13 +266,13 @@ export function AdminSettingsPage() {
 
           <section className="panel-ink p-4">
             <h2 className="mb-3 font-display text-sm text-ochre">导航顺序 / 快捷入口</h2>
-            <p className="mb-2 text-[11px] text-text-muted">
+            <p className="mb-2 text-caption text-text-muted">
               顺序暂只读（拖拽排序还没做），要调整先改后端 layout。
             </p>
             <p className="text-xs text-text-secondary">
               {(layout.navigationModuleOrder ?? []).join(' → ') || '—'}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+            <div className="mt-3 flex flex-wrap gap-2 text-caption">
               {(layout.quickActions ?? []).length === 0 && <span className="text-text-muted">没有快捷入口</span>}
               {(layout.quickActions ?? []).map((action) => (
                 <span key={action.key} className="rounded-sm bg-ink-700 px-1.5 py-0.5 text-text-secondary">
@@ -308,7 +308,7 @@ export function AdminSettingsPage() {
               </button>
             </div>
             {needsOwner && (
-              <p className="mt-2 text-[11px] text-amber-400">
+              <p className="mt-2 text-caption text-amber-400">
                 这次改动含高影响项，当前账号不是 OWNER 的话会被拒（403/42001）。
               </p>
             )}
@@ -316,7 +316,7 @@ export function AdminSettingsPage() {
               <p className={`mt-2 text-xs ${notice.ok ? 'text-emerald-400' : 'text-red-400'}`}>{notice.text}</p>
             )}
             {items.length > 0 && items[0].updatedAt && (
-              <p className="mt-2 text-[11px] text-text-muted">
+              <p className="mt-2 text-caption text-text-muted">
                 首次读到的时间戳：<TimeDisplay iso={items[0].updatedAt} />
                 （快照来自后端索引，不一定是刚刚）
               </p>

@@ -94,7 +94,7 @@ export function AdminModuleDetailPage() {
               </div>
               <div className="col-span-2">
                 <dt className="text-text-muted">目标 API</dt>
-                <dd className="break-all font-mono text-[11px] text-text-secondary">{data.targetApiBase ?? '—'}</dd>
+                <dd className="break-all font-mono text-caption text-text-secondary">{data.targetApiBase ?? '—'}</dd>
               </div>
               <div className="col-span-2">
                 <dt className="text-text-muted">可用角色</dt>
@@ -193,7 +193,7 @@ export function AdminModuleDetailPage() {
                   <tbody className="text-text-secondary">
                     {capabilities.map((capability) => (
                       <tr key={capability.key} className="border-b border-ink/5">
-                        <td className="py-2 pr-3 font-mono text-[11px]">{capability.key}</td>
+                        <td className="py-2 pr-3 font-mono text-caption">{capability.key}</td>
                         <td className="py-2 pr-3">{capability.type ?? '—'}</td>
                         <td className="py-2 pr-3">{capability.label ?? '—'}</td>
                         <td className={`py-2 pr-3 ${RISK_TONE[capability.riskLevel ?? ''] ?? 'text-text-muted'}`}>
@@ -202,7 +202,7 @@ export function AdminModuleDetailPage() {
                         <td className={`py-2 pr-3 ${capability.available ? 'text-emerald-400' : 'text-red-400'}`}>
                           {capability.available ? '是' : '否'}
                         </td>
-                        <td className="py-2 break-all font-mono text-[11px] text-text-muted">
+                        <td className="py-2 break-all font-mono text-caption text-text-muted">
                           {capability.targetApi ?? capability.targetRoute ?? '—'}
                         </td>
                       </tr>

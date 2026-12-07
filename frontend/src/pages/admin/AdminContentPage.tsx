@@ -651,13 +651,13 @@ export function AdminContentPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-rim text-left font-display text-xs uppercase tracking-wider text-text-muted">
-                  <th className="px-4 py-3">标题</th>
-                  <th className="px-3 py-3">类型</th>
-                  <th className="px-3 py-3">分类</th>
-                  <th className="px-3 py-3">状态</th>
-                  <th className="px-3 py-3">作者</th>
-                  <th className="px-3 py-3">更新时间</th>
-                  <th className="px-4 py-3 text-right">操作</th>
+                  <th className="px-4 py-2">标题</th>
+                  <th className="px-3 py-2">类型</th>
+                  <th className="px-3 py-2">分类</th>
+                  <th className="px-3 py-2">状态</th>
+                  <th className="px-3 py-2">作者</th>
+                  <th className="px-3 py-2">更新时间</th>
+                  <th className="px-4 py-2 text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -665,7 +665,7 @@ export function AdminContentPage() {
                   const allowed = legalActions(item)
                   return (
                     <tr key={item.contentId} className="border-b border-rim align-top last:border-b-0">
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-2">
                         <button
                           className="text-left text-text-primary hover:text-indigo"
                           onClick={() => openItem(item)}
@@ -674,23 +674,23 @@ export function AdminContentPage() {
                         </button>
                         <div className="mt-1 font-mono text-xs text-text-muted">{item.slug}</div>
                       </td>
-                      <td className="px-3 py-3 text-xs text-text-muted">{TYPE_LABELS[item.type] ?? item.type}</td>
-                      <td className="px-3 py-3 text-xs text-text-muted">
+                      <td className="px-3 py-2 text-xs text-text-muted">{TYPE_LABELS[item.type] ?? item.type}</td>
+                      <td className="px-3 py-2 text-xs text-text-muted">
                         {item.categoryId ? (categoryNames.get(item.categoryId) ?? item.categoryId) : '未分类'}
                       </td>
-                      <td className="px-3 py-3">
-                        <span className={`inline-block whitespace-nowrap rounded-sm px-2 py-0.5 text-[11px] ${STATUS_TONE[item.status]}`}>
+                      <td className="px-3 py-2">
+                        <span className={`inline-block whitespace-nowrap rounded-sm px-2 py-0.5 text-caption ${STATUS_TONE[item.status]}`}>
                           {statusLabel(item)}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-xs text-text-muted">
+                      <td className="px-3 py-2 text-xs text-text-muted">
                         {item.authorDisplayNameSnapshot ||
                           (item.authorUserId ? `用户 ${item.authorUserId.slice(0, 8)}` : '—')}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-2">
                         <TimeDisplay iso={item.updatedAt} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-2">
                         <div className="flex flex-wrap justify-end gap-2">
                           {allowed.edit && (
                             <button
@@ -750,7 +750,7 @@ export function AdminContentPage() {
                 </p>
               </div>
               {editing && (
-                <span className={`inline-block whitespace-nowrap rounded-sm px-2 py-0.5 text-[11px] ${STATUS_TONE[editing.status]}`}>
+                <span className={`inline-block whitespace-nowrap rounded-sm px-2 py-0.5 text-caption ${STATUS_TONE[editing.status]}`}>
                   {statusLabel(editing)}
                 </span>
               )}
@@ -859,7 +859,7 @@ export function AdminContentPage() {
                   >
                     <textarea
                       id="content-body"
-                      className={`${INPUT_CLASS} font-mono text-[13px] leading-6`}
+                      className={`${INPUT_CLASS} font-mono text-caption leading-6`}
                       rows={14}
                       value={form.body}
                       disabled={readOnly}
