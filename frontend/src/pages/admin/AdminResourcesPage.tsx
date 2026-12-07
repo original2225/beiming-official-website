@@ -324,7 +324,7 @@ export function AdminResourcesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">处理说明（只进审计）</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
                 />
@@ -334,7 +334,7 @@ export function AdminResourcesPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">审核意见（作者可见，必填）</span>
                   <textarea
-                    className="min-h-[3.5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="min-h-[3.5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={opinion}
                     onChange={(event) => setOpinion(event.target.value)}
                   />
@@ -407,7 +407,7 @@ export function AdminResourcesPage() {
                     <span className="text-xs text-text-muted">新增版本</span>
                     <div className="grid gap-2 sm:grid-cols-3">
                       <input
-                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         placeholder="版本号，如 1.2.0"
                         value={versionForm.versionName}
                         onChange={(event) =>
@@ -415,7 +415,7 @@ export function AdminResourcesPage() {
                         }
                       />
                       <input
-                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         placeholder="provider，如 CLOUDREVE"
                         value={versionForm.provider}
                         onChange={(event) =>
@@ -423,7 +423,7 @@ export function AdminResourcesPage() {
                         }
                       />
                       <input
-                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         placeholder="status，如 ACTIVE"
                         value={versionForm.status}
                         onChange={(event) =>
@@ -432,13 +432,13 @@ export function AdminResourcesPage() {
                       />
                     </div>
                     <input
-                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="下载地址（https://…）"
                       value={versionForm.url}
                       onChange={(event) => setVersionForm({ ...versionForm, url: event.target.value })}
                     />
                     <input
-                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="更新说明（可选）"
                       value={versionForm.changelog}
                       onChange={(event) =>
@@ -446,7 +446,7 @@ export function AdminResourcesPage() {
                       }
                     />
                     <input
-                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="原因（必填，进审计）"
                       value={versionForm.reason}
                       onChange={(event) =>

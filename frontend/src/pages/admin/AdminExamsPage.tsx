@@ -463,7 +463,7 @@ export function AdminExamsPage() {
           </button>
         )}
         <input
-          className="ml-auto w-48 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+          className="ml-auto w-48 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
           placeholder="搜考生 / 场次号"
           value={keyword}
           onChange={(event) => {
@@ -507,7 +507,7 @@ export function AdminExamsPage() {
           </div>
 
           <textarea
-            className="mt-3 h-24 w-full border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+            className="mt-3 h-24 w-full border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
             placeholder="一行一个申请号，也可以逗号隔开：app-2001, app-2002"
             value={issueIds}
             onChange={(event) => setIssueIds(event.target.value)}
@@ -519,7 +519,7 @@ export function AdminExamsPage() {
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <input
               id="issue-reason"
-              className="min-w-[16rem] flex-1 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none"
+              className="min-w-[16rem] flex-1 border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
               placeholder="例如：12 月批次新成员统一开考"
               value={issueReason}
               onChange={(event) => setIssueReason(event.target.value)}
@@ -713,7 +713,7 @@ export function AdminExamsPage() {
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <span className="text-xs text-text-muted">本题得分</span>
                             <input
-                              className="w-20 border border-rim bg-transparent px-2 py-1 text-xs text-text-primary outline-none"
+                              className="w-20 border border-rim bg-transparent px-2 py-1 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                               inputMode="numeric"
                               aria-label={`第 ${index + 1} 题得分`}
                               value={scores[question.questionId] ?? ''}
@@ -771,7 +771,7 @@ export function AdminExamsPage() {
                     <label className="flex flex-col gap-1">
                       <span className="text-xs text-text-muted">评语（考生可见，必填）</span>
                       <textarea
-                        className="min-h-[3.5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                        className="min-h-[3.5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         value={publicComment}
                         onChange={(event) => setPublicComment(event.target.value)}
                       />
@@ -779,7 +779,7 @@ export function AdminExamsPage() {
                     <label className="flex flex-col gap-1">
                       <span className="text-xs text-text-muted">内部备注（考生看不到，可选）</span>
                       <input
-                        className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                        className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         value={internalNote}
                         onChange={(event) => setInternalNote(event.target.value)}
                       />
@@ -790,7 +790,7 @@ export function AdminExamsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">处理说明（只进审计，所有动作都要填）</span>
                   <input
-                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                   />

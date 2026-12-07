@@ -191,13 +191,13 @@ export function AdminGuideFeedbackPage() {
                 {activeId === item.feedbackId ? (
                   <div className="flex flex-col gap-2">
                     <input
-                      className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                      className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="处理原因（必填，进审计）"
                       value={reason}
                       onChange={(event) => setReason(event.target.value)}
                     />
                     <input
-                      className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                      className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="给提建议的人看的说明（可选，会进回执）"
                       value={note}
                       onChange={(event) => setNote(event.target.value)}

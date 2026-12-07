@@ -264,7 +264,7 @@ export function AdminMaterialsPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">处理说明（只进审计，作者看不到）</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   placeholder="例如：内容符合素材规范"
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
@@ -274,7 +274,7 @@ export function AdminMaterialsPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">审核意见（作者可见，必填）</span>
                 <textarea
-                  className="min-h-[4rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="min-h-[4rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={opinion}
                   onChange={(event) => setOpinion(event.target.value)}
                 />
@@ -284,7 +284,7 @@ export function AdminMaterialsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">退回说明（「要求修改」必填，写清改哪里）</span>
                   <textarea
-                    className="min-h-[4rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="min-h-[4rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={publicComment}
                     onChange={(event) => setPublicComment(event.target.value)}
                   />

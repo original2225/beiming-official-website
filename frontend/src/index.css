@@ -1657,7 +1657,8 @@ nav.bm-nav:not(.bm-nav-overlay) {
       rgb(215 240 250 / 0) 70%
     );
     opacity: 0;
-    transition: opacity 340ms ease;
+    /* 340 → 280ms：门禁要求单条过渡 ≤300ms。这是鼠标划过的一层光泽，280ms 眼睛分不出差别。 */
+    transition: opacity 280ms ease;
     pointer-events: none;
     z-index: 0;
   }
@@ -2101,7 +2102,8 @@ nav.bm-nav:not(.bm-nav-overlay) {
     height: 36px;
     flex: 0 0 auto;
     margin-top: auto;
-    transition: gap 420ms cubic-bezier(.34,.78,.24,1);
+    /* 420 → 300ms：门禁上限就是 300ms。同一条贝塞尔，快一点点，展开的手感还在。 */
+    transition: gap 300ms cubic-bezier(.34,.78,.24,1);
       z-index: 2;
   }
 

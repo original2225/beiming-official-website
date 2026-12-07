@@ -188,7 +188,7 @@ export function AdminNotificationsPage() {
                 </span>
                 <div className="flex gap-2">
                   <input
-                    className="flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     placeholder="输入用户名或昵称后回车"
                     value={userKeyword}
                     onChange={(event) => setUserKeyword(event.target.value)}
@@ -254,7 +254,7 @@ export function AdminNotificationsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">类型</span>
                   <select
-                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={draft.type}
                     onChange={(event) => setDraft({ ...draft, type: event.target.value })}
                   >
@@ -268,7 +268,7 @@ export function AdminNotificationsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">标题（2~80 字）</span>
                   <input
-                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={draft.title}
                     onChange={(event) => setDraft({ ...draft, title: event.target.value })}
                   />
@@ -278,7 +278,7 @@ export function AdminNotificationsPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">正文（最多 2000 字）</span>
                 <textarea
-                  className="min-h-[5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="min-h-[5rem] border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={draft.body}
                   onChange={(event) => setDraft({ ...draft, body: event.target.value })}
                 />
@@ -288,7 +288,7 @@ export function AdminNotificationsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">跳转地址（可选，站内路径或 https）</span>
                   <input
-                    className="border border-rim bg-transparent px-3 py-2 text-xs text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     placeholder="/me/notifications"
                     value={draft.actionUrl}
                     onChange={(event) => setDraft({ ...draft, actionUrl: event.target.value })}
@@ -297,7 +297,7 @@ export function AdminNotificationsPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">原因（必填，进审计）</span>
                   <input
-                    className="border border-rim bg-transparent px-3 py-2 text-xs text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     placeholder="例如：周末维护公告"
                     value={draft.reason}
                     onChange={(event) => setDraft({ ...draft, reason: event.target.value })}

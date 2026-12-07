@@ -395,7 +395,7 @@ export function AdminGuidesPage() {
 
       <div className="panel-ink mb-4 flex flex-wrap items-center gap-3 p-3">
         <input
-          className="min-w-[16rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+          className="min-w-[16rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
           placeholder="按标题、正文、slug 搜索"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
@@ -474,7 +474,7 @@ export function AdminGuidesPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">slug（唯一，英文与短横线）</span>
                   <input
-                    className="border border-rim bg-transparent px-3 py-2 font-mono text-xs text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 font-mono text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     placeholder="guide-client-setup-windows"
                     value={draft.slug}
                     onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
@@ -483,7 +483,7 @@ export function AdminGuidesPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-text-muted">类型</span>
                   <select
-                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                    className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                     value={draft.type}
                     onChange={(event) => setDraft({ ...draft, type: event.target.value })}
                   >
@@ -499,7 +499,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">标题</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={draft.title}
                   onChange={(event) => setDraft({ ...draft, title: event.target.value })}
                 />
@@ -508,7 +508,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">分类</span>
                 <select
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={draft.categoryId}
                   onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}
                 >
@@ -527,7 +527,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">摘要（可选，列表页显示）</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={draft.summary}
                   onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
                 />
@@ -536,7 +536,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">正文（Markdown）</span>
                 <textarea
-                  className="min-h-[16rem] border border-rim bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-text-primary outline-none"
+                  className="min-h-[16rem] border border-rim bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={draft.body}
                   onChange={(event) => setDraft({ ...draft, body: event.target.value })}
                 />
@@ -545,7 +545,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">原因（必填，会进审计并通知其他管理员）</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   placeholder="例如：补充 Windows 客户端安装步骤"
                   value={draft.reason}
                   onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
@@ -611,7 +611,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">标题</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
                 />
@@ -620,7 +620,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">摘要</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={summary}
                   onChange={(event) => setSummary(event.target.value)}
                 />
@@ -629,7 +629,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">正文（Markdown）</span>
                 <textarea
-                  className="min-h-[18rem] border border-rim bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-text-primary outline-none"
+                  className="min-h-[18rem] border border-rim bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   value={body}
                   onChange={(event) => setBody(event.target.value)}
                 />
@@ -638,7 +638,7 @@ export function AdminGuidesPage() {
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-text-muted">修改原因（必填，会进审计并通知其他管理员）</span>
                 <input
-                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+                  className="border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                   placeholder="例如：修正 Java 版本要求"
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}

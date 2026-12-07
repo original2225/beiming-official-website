@@ -90,7 +90,7 @@ export function TopicsPage() {
       {!loading && !error && (
         <form role="search" onSubmit={submit} className="mb-4 flex flex-wrap items-center gap-2">
           <input
-            className="min-w-[12rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
+            className="min-w-[12rem] flex-1 border border-rim bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo/60"
             placeholder="按名称找话题"
             aria-label="按名称找话题"
             value={input}
