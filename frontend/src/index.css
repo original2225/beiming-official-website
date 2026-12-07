@@ -49,6 +49,12 @@
   --glass-tint-end: rgba(255, 255, 255, 0.03);
   --glass-rim: rgba(255, 255, 255, 0.34);
   --glass-hl: rgba(255, 255, 255, 0.72);
+  /* 墨卡（2026-12-07）：不靠透明，靠两团淡墨晕出「水墨」的层次 */
+  --panel-ink-wash-a: rgba(46, 90, 107, 0.16);
+  --panel-ink-wash-b: rgba(184, 115, 51, 0.11);
+  --panel-ink-rim: rgba(255, 255, 255, 0.10);
+  --panel-ink-rim-hover: rgba(255, 255, 255, 0.22);
+  --panel-ink-hl: rgba(255, 255, 255, 0.07);
   /* 磨砂颗粒。backdrop-filter 只糊背景，表面不加颗粒就是光滑塑料。 */
   --glass-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23g)' opacity='0.085'/></svg>");
 
@@ -210,41 +216,40 @@
     border: 1px solid var(--color-rim);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-paper);
+    transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
   }
 
-  /* 水墨流光玻璃面板（2026-12-07 按四层配方重做）
-     第 1 层色斑：三处 radial-gradient，黛青/赭石/玉，本身就是柔和的光斑；
-     第 2 层玻璃：白色渐变（Figma 原值 30%→58% 在纸面上过厚，压到 34%→12%）；
-     第 3 层颗粒：直接进 background-image，避免伪元素盖住子内容；
-     第 4 层内容：正常流，无需 z-index。
-     阴影换暖灰 —— 冷蓝灰在宣纸上会发脏。 */
+  /* 面板卡（2026-12-07 三版：从「玻璃」退回「墨卡」）
+     原因：卡片背后是纯色背景，backdrop-filter 透出来还是同一个灰，
+     只能得到「带亮边的磨砂实色块」，反而牺牲了文字对比度。
+     玻璃该留给顶栏/浮层这类背后有内容流动的地方。
+     这里保留「墨色晕染 + 细亮边 + 暖灰投影」的层次，不再假装透明。 */
   .panel-glass {
     background-color: var(--color-surface-glass);
-    /* 2026-12-07 二版：首版在米色纸底上被判定「发黄发脏的塑料」——
-       根因是玻璃靠透背景取亮，而宣纸底没有彩光可透。
-       这一版让卡片自带白度与亮边：白渐变 34%→12 提到 62%→32，
-       色斑收窄衰减半径（52/50/48）让它成"光点"而不是"弥散脏雾"。 */
     background-image:
       var(--glass-grain),
-      linear-gradient(135deg, var(--glass-tint) 0%, var(--glass-tint-end) 100%),
-      radial-gradient(circle at 8% 0%, var(--glass-orb-indigo) 0%, transparent 52%),
-      radial-gradient(circle at 96% 10%, var(--glass-orb-ochre) 0%, transparent 50%),
-      radial-gradient(circle at 50% 108%, var(--glass-orb-jade) 0%, transparent 48%);
-    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
-    background-size: 140px 140px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
-    /* 顺序不能反：标准属性写在 -webkit- 之后。压缩器把两者当同一属性合并，
-       前缀写在后面会把标准那条吃掉（2026-12-07 实测：panel-glass 的 backdrop-filter 算成 none）。 */
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
-    backdrop-filter: blur(18px) saturate(135%);
-    border: 1px solid var(--glass-rim);
+      radial-gradient(circle at 6% 0%, var(--panel-ink-wash-a) 0%, transparent 55%),
+      radial-gradient(circle at 96% 8%, var(--panel-ink-wash-b) 0%, transparent 52%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 42%);
+    background-repeat: repeat, no-repeat, no-repeat, no-repeat;
+    background-size: 140px 140px, 100% 100%, 100% 100%, 100% 100%;
+    border: 1px solid var(--panel-ink-rim);
     border-radius: var(--radius-lg);
-    /* 边缘必须有一条真正的亮线，否则半透明块没有"厚度"，看着就是塑料膜 */
     box-shadow:
-      inset 0 1.5px 0 var(--glass-hl),
-      inset 1.5px 2px 7px rgba(255, 255, 255, 0.22),
-      inset -1px -1.5px 5px rgba(255, 255, 255, 0.14),
-      0 3px 8px -5px rgba(90, 74, 48, 0.14),
-      0 12px 26px -18px rgba(90, 74, 48, 0.18);
+      inset 0 1px 0 var(--panel-ink-hl),
+      0 2px 6px -4px rgba(10, 12, 16, 0.18),
+      0 10px 24px -18px rgba(10, 12, 16, 0.28);
+    transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  }
+  /* 可点的卡片给一点抬升与描边变化：鼠标移上去要看得出「这是能点的」 */
+  a.panel-glass:hover,
+  button.panel-glass:hover {
+    border-color: var(--panel-ink-rim-hover);
+    box-shadow:
+      inset 0 1px 0 var(--panel-ink-hl),
+      0 4px 10px -6px rgba(10, 12, 16, 0.24),
+      0 16px 34px -20px rgba(10, 12, 16, 0.34);
+    transform: translateY(-1px);
   }
 
   /* 标签 chip */
@@ -259,6 +264,16 @@
     color: var(--color-text-secondary);
     cursor: pointer;
     transition: all 0.15s ease;
+  }
+  /* 2026-12-07 补：chip 在搜索页/标签区是可点的，原来没有任何悬停反馈，
+     用户不知道能点。色相统一用黛青（与 .btn-ink-ghost:hover 同源）。 */
+  .chip-ink:hover {
+    border-color: var(--color-indigo);
+    color: var(--color-text-primary);
+    background-color: rgba(46, 90, 107, 0.16);
+  }
+  .chip-ink:active {
+    transform: translateY(1px);
   }
   .chip-ink:hover {
     border-color: var(--color-indigo);
@@ -320,6 +335,12 @@
   --glass-orb-indigo: rgba(46, 90, 107, 0.42);
   --glass-orb-ochre: rgba(184, 115, 51, 0.34);
   --glass-orb-jade: rgba(74, 155, 127, 0.30);
+  /* 纸面墨卡：墨晕更淡（纸上留白本身就是呼吸感），描边用墨而不是白 */
+  --panel-ink-wash-a: rgba(46, 90, 107, 0.07);
+  --panel-ink-wash-b: rgba(184, 115, 51, 0.05);
+  --panel-ink-rim: rgba(26, 26, 26, 0.10);
+  --panel-ink-rim-hover: rgba(46, 90, 107, 0.38);
+  --panel-ink-hl: rgba(255, 255, 255, 0.55);
   --color-surface-elevated: #FFFFFF; /* 浮起卡片，纯白 */
 
   /* 纸面上的「墨」：边框、分隔线的基色。@theme 里给的是纸白（供深色主题），
@@ -476,13 +497,24 @@
    降不透明度 + 加亮顶边，才有"悬浮在内容之上"的玻璃感。
    :not(.bm-nav-overlay) 是为了不碰首页那条全透明的浮层导航。 */
 nav.bm-nav:not(.bm-nav-overlay) {
-  background-color: rgba(20, 21, 24, 0.62);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
-              0 1px 0 rgba(255, 255, 255, 0.04),
+  /* 2026-12-07 墨色晕染：底色不是一块平灰，而是从左上到右下压三条极淡的墨晕
+     （黛青 → 赭石 → 墨黑），配合模糊让顶栏像一纸洇开的墨，而不是塑料薄膜。 */
+  background-color: rgba(17, 18, 21, 0.52);
+  background-image:
+    /* 黛青墨团：从左端洇入，压在导航首屏可见区（不是吊在顶栏上方） */
+    radial-gradient(ellipse 34% 260% at 4% 46%, rgba(74, 122, 143, 0.55), rgba(46, 90, 107, 0.22) 42%, transparent 74%),
+    /* 赭石墨团：从右端洇入，与左侧冷暖对冲 */
+    radial-gradient(ellipse 30% 240% at 96% 40%, rgba(196, 133, 66, 0.40), rgba(140, 88, 40, 0.16) 46%, transparent 76%),
+    /* 中段留白一点的墨底，避免中间被两侧糊满 */
+    radial-gradient(ellipse 46% 120% at 50% 50%, rgba(10, 12, 16, 0.28), transparent 78%);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10),
+              0 1px 0 rgba(255, 255, 255, 0.03),
               0 8px 26px -20px rgba(0, 0, 0, 0.7);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
 .paper-light .bm-nav {

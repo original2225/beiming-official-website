@@ -2,6 +2,7 @@ package cn.beiming.search;
 
 import cn.beiming.community.CommunitySearchDocExporter;
 import cn.beiming.content.ContentSearchDocExporter;
+import cn.beiming.guide.GuideSearchDocExporter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,16 +34,19 @@ public class SiteSearchService {
     private final SearchIndex index;
     private final ContentSearchDocExporter content;
     private final CommunitySearchDocExporter community;
+    private final GuideSearchDocExporter guide;
 
     private final Object rebuildLock = new Object();
     private volatile String builtFingerprint = null;
 
     public SiteSearchService(SearchIndex index,
                              ContentSearchDocExporter content,
-                             CommunitySearchDocExporter community) {
+                             CommunitySearchDocExporter community,
+                             GuideSearchDocExporter guide) {
         this.index = index;
         this.content = content;
         this.community = community;
+        this.guide = guide;
     }
 
     /** 搜索。返回按类型分好组的结果，前端直接渲染。 */
@@ -62,7 +66,7 @@ public class SiteSearchService {
         List<SearchIndex.Hit> hits = index.search(q, Math.max(1, Math.min(limitPerType, 50)) * 4);
 
         // 按 scope 分组保序：内容 → 帖子 → 其它（以后接活动/更新日志就自然落进来）
-        List<String> order = List.of("content", "post", "activity", "changelog");
+        List<String> order = List.of("content", "guide", "post", "activity", "changelog");
         Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
         for (String scope : order) grouped.put(scope, new ArrayList<>());
 
@@ -121,6 +125,34 @@ public class SiteSearchService {
             payload.put("url", "/announcements/" + id);
 
             docs.add(new SearchDoc(id, str(row.get("title")), "content", extra, payload));
+        }
+
+        // 指南文章（2026-12-07 补）：此前只接了 content + community，
+        // 指南 37 篇压根不在索引里，搜「全物品」这类正文词一条都出不来。
+        for (Map<String, Object> row : guide.exportDocs()) {
+            String id = str(row.get("id"));
+            if (id == null) continue;
+            Map<String, String> extra = new LinkedHashMap<>();
+            putIfText(extra, "summary", row.get("summary"));
+            putIfText(extra, "body", row.get("body"));
+            // 分类名与标签名进 extra：搜「基础」「插件」这类分类词要能带出整类
+            putIfText(extra, "category", row.get("category"));
+            putIfText(extra, "tags", joinList(row.get("tags")));
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("id", id);
+            payload.put("kind", "guide");
+            payload.put("title", str(row.get("title")));
+            payload.put("slug", row.get("slug"));
+            payload.put("type", row.get("type"));
+            payload.put("summary", row.get("summary"));
+            payload.put("categoryName", row.get("category"));
+            payload.put("tags", row.get("tags"));
+            payload.put("updatedAt", row.get("updatedAt"));
+            // 前端路由是 /guides/:id，此处 id 就是 guideId
+            payload.put("url", "/guides/" + id);
+
+            docs.add(new SearchDoc(id, str(row.get("title")), "guide", extra, payload));
         }
 
         for (Map<String, Object> row : community.exportDocs()) {

@@ -78,6 +78,7 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
 /** 分组标题。后端 scope 是英文，展示用中文。 */
 const SCOPE_LABELS: Record<string, string> = {
   content: '站内内容',
+  guide: '指南文档',
   post: '社区帖子',
   activity: '活动',
   changelog: '更新日志',
@@ -164,8 +165,8 @@ export function SearchPage() {
             全站搜索
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-secondary">
-            一次检索站内内容与社区帖子，支持拼音（打 <code className="text-ochre">yq</code> 或{' '}
-            <code className="text-ochre">yaoqing</code> 都能找到「邀请」）与分类命中。资源与素材库体量大，请从对应栏目浏览。
+            检索范围包括站内公告与文章、指南文档、社区帖子。支持中文、拼音全拼与首字母缩写，
+            也可按分类名与标签检索。资源库与素材库体量较大，建议从对应栏目浏览。
           </p>
           <InkStroke className="mt-5" />
         </header>
@@ -189,7 +190,7 @@ export function SearchPage() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               aria-label="搜索关键词"
-              placeholder="输入关键词，回车搜索"
+              placeholder="输入关键词后按回车"
               className="h-11 w-full rounded-lg border border-rim bg-surface pl-9 pr-3 text-sm text-text-primary
                 placeholder:text-text-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60"
             />
@@ -204,7 +205,7 @@ export function SearchPage() {
           <div className="panel-ink p-6">
             <h2 className="font-display text-base text-text-primary">输入关键词开始搜索</h2>
             <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              搜索覆盖站内公开内容与社区帖子，支持中文、拼音与分类名。未命中时可以换一个更短的关键词，或按栏目浏览。
+               请输入关键词后按回车或点击「搜索」。若未命中，可尝试缩短关键词、换用同义词，或按下方栏目浏览。
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {COLUMN_LINKS.map((item) => (
@@ -274,7 +275,8 @@ export function SearchPage() {
           <div className="panel-ink p-6">
             <h2 className="font-display text-base text-text-primary">没有找到与「{q}」相关的内容</h2>
             <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-              可以换一个更短的关键词，或者按栏目浏览。支持拼音：打 <code className="text-ochre">yaoqing</code> 也能找到「邀请」。
+              未检索到包含该关键词的公开内容。可尝试缩短关键词、改用同义词，或通过下方栏目直接浏览。
+              站内功能页面（如邀请码、考勤、白名单申请）请在登录后从个人中心进入。
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {COLUMN_LINKS.map((item) => (
@@ -309,6 +311,9 @@ function renderHit(item: SearchHit) {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         {kind === 'content' && type && (
           <span className="shrink-0 text-xs text-ochre">{CONTENT_TYPE_LABELS[type] ?? type}</span>
+        )}
+        {kind === 'guide' && item.categoryName && (
+          <span className="shrink-0 text-xs text-ochre">{textOf(item.categoryName)}</span>
         )}
         {kind === 'post' && item.boardName && (
           <span className="shrink-0 text-xs text-ochre">{item.boardName}</span>

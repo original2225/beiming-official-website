@@ -215,14 +215,22 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
+                  aria-current={active ? 'page' : undefined}
+                  className={`group relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm
+                    transition-colors duration-150
                     focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
-                    ${active ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+                    ${active
+                      ? 'text-text-primary'
+                      : 'text-[#CFCABE] hover:text-text-primary hover:bg-ink/[0.06]'}`}
                 >
                   {item.label}
-                  {active && (
-                    <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
-                  )}
+                  {/* 悬停/当前项的下划线：未激活时靠 hover 出现，让「可点」这件事自己说出来
+                      （2026-12-07 花蝉报「鼠标移上去没有变化和提示」） */}
+                  <span
+                    className={`pointer-events-none absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full
+                      bg-ink transition-transform duration-150 origin-left
+                      ${active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'}`}
+                  />
                 </Link>
               )
             })}

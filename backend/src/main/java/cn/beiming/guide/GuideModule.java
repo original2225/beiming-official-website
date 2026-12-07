@@ -1557,6 +1557,35 @@ class GuideStore {
         return !Instant.parse(guide.visibleFrom).isAfter(now) && !Instant.parse(guide.visibleUntil).isBefore(now);
     }
 
+    /**
+     * 给 search 包导出可检索快照（2026-12-07）。
+     *
+     * <p>过滤口径与公开列表完全一致（{@link #isPublicVisible}）：未发布、非 PUBLIC、
+     * 分类停用/归档、不在可见期内的都不进索引。搜到点进去 403/404 比搜不到更糟。
+     *
+     * <p>只索引「文章」，不索引分类和标签本身 —— 但分类名和标签名进 extra，
+     * 这样搜「指南」「基础」这类分类词能带出整类文章（与 content 的处理一致）。
+     */
+    List<Map<String, Object>> indexDocs() {
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (GuideArticle guide : guides.values()) {
+            if (!isPublicVisible(guide)) continue;
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", guide.guideId);
+            row.put("title", guide.title);
+            row.put("slug", guide.slug);
+            row.put("type", guide.type);
+            row.put("summary", guide.summary);
+            row.put("body", guide.body);
+            Map<String, Object> category = categories.get(guide.categoryId);
+            row.put("category", category == null ? null : text(category.get("name")));
+            row.put("tags", guide.tags == null ? List.<String>of() : List.copyOf(guide.tags));
+            row.put("updatedAt", guide.updatedAt);
+            rows.add(row);
+        }
+        return rows;
+    }
+
     private List<GuideArticle> visibleGuides(HttpServletRequest request) {
         return guides.values().stream().filter(this::isPublicVisible).sorted(publicComparator(null)).toList();
     }
