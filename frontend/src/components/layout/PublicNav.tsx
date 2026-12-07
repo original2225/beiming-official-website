@@ -2,7 +2,7 @@
  * 公开页顶部导航
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
@@ -69,6 +69,50 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
   const [menuOpen, setMenuOpen] = useState(false)
   /** 移动端抽屉（2026-12-02）：六项在手机屏上要靠横滑才看得全，收进汉堡里。 */
   const [drawerOpen, setDrawerOpen] = useState(false)
+  /**
+   * 顶栏滚动态（2026-12-08）：滚过 48px 变矮（is-condensed），向下滚过 160px 收起（is-hidden），
+   * 一往上滚立刻放出来。
+   *
+   * 抄 beiming-ui 的 StickyHeader，但**不套它的组件壳**：nav 自己就是那条顶栏，
+   * 外面再包一层 div 会一起打坏 sticky 与 `backdrop-blur-xl` 建立的层叠上下文
+   * （下面那条 relative z-40 的注释讲了后果）。所以只把「passive scroll + rAF」搬进来，
+   * 改两个类名，DOM 结构一个字不动。
+   *
+   * 吸附偏移是 0：官网没有公告条，写 72px 会让 nav 悬在半空露一条白。
+   */
+  const [condensed, setCondensed] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const lastScrollY = useRef(0)
+
+  useEffect(() => {
+    if (!sticky) return
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // 减动效：只保留变矮，不收起
+      const onScroll = () => setCondensed(window.scrollY > 48)
+      onScroll()
+      window.addEventListener('scroll', onScroll, { passive: true })
+      return () => window.removeEventListener('scroll', onScroll)
+    }
+    let ticking = false
+    const apply = () => {
+      ticking = false
+      const y = window.scrollY
+      const goingDown = y > lastScrollY.current
+      if (goingDown && y > 160) setHidden(true)
+      else if (!goingDown || y <= 160) setHidden(false)
+      setCondensed(y > 48)
+      lastScrollY.current = y
+    }
+    const onScroll = () => {
+      if (ticking) return
+      ticking = true
+      requestAnimationFrame(apply)
+    }
+    lastScrollY.current = window.scrollY
+    apply()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [sticky])
 
   useEffect(() => {
     if (!isAuthenticated) { setAvatarUrl(null); setDisplayName(null); setMenuOpen(false); return undefined }
@@ -159,6 +203,8 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
           // 真实鼠标点「资源 → 资源下载」时命中的是 main，导航根本不触发，表现为「按钮点不了」
           // （2026-12-02 实测 elementFromPoint 返回 MAIN）。overlay 变体自带 fixed z-50 才没这问题。
           'bm-nav bg-ink-900/75 backdrop-blur-xl border-b border-ink/10',
+          condensed && 'is-condensed',
+          hidden && 'is-hidden',
           // position 只能有一个来源：三个变体互斥，别叠着写（同属性后写的类不一定赢）
           variant === 'overlay'
             ? 'fixed top-0 left-0 right-0 z-50 bm-nav-overlay'
