@@ -217,7 +217,7 @@ function AnnounceBlock() {
           <Link
             key={item.contentId}
             to={`/announcements/${item.contentId}`}
-            className="block panel-ink p-5 hover:border-indigo transition-all group"
+            className="block panel-ink p-5 hover:border-indigo group"
           >
             <h3 className="font-display text-sm text-text-primary group-hover:text-indigo transition-colors">{item.title}</h3>
             {item.publishedAt && (
@@ -276,7 +276,7 @@ function GuidesResourcesBlock() {
           <div className="grid grid-cols-2 gap-2">
             {resources?.items.map((r) => (
               <Link key={r.resourceId} to={`/resources/${r.resourceId}`}
-                className="block panel-ink p-3 hover:border-indigo transition-all text-center group">
+                className="block panel-ink p-3 hover:border-indigo text-center group">
                 <p className="font-display text-xs text-text-primary group-hover:text-indigo">{r.title}</p>
                 <p className="text-xs text-text-muted mt-1">{r.category}</p>
               </Link>

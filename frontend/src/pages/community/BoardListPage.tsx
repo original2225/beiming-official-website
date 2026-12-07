@@ -109,7 +109,7 @@ export function BoardListPage() {
               <Link
                 key={board.boardId}
                 to={ROUTES.BOARD.replace(':boardId', board.boardId)}
-                className="group flex flex-col gap-3 p-4 panel-glass rim-light border-l-4 border-l-indigo/30 hover:border-l-indigo transition-all"
+                className="group flex flex-col gap-3 p-4 panel-glass rim-light border-l-4 border-l-indigo/30 hover:border-l-indigo"
               >
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-indigo/15 text-indigo rounded-md">

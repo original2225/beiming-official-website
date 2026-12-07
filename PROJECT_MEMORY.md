@@ -1713,3 +1713,23 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **验收**：`ExamPage.test.tsx` 13/13；全量 54 文件 287 用例（`AdminSettingsPage` 并行偶发 1 红，单跑 3/3 绿，老问题）；`tsc -b` 干净；产物 `index-i-qmQ57o.js` 已在 18080 生效；线上实测三步状态 `待完成 · 2/4 项 / 已通过 / 待选方向 · 1/3 项`，清单默认 `aria-expanded=false`，点开出四项、可收起。
 
 **没做**：后端 `createSession` 仍强制 `applicationId`，通用测试还是要有那份申请才能开考 —— 前端文案不再提「先提交入服申请」，但流程解耦没做（牵动 onboarding 9 个契约用例）。通用卷题库仍只有 3 道可抽、无洗牌，等 20 道补题审过再动。
+
+## 2026-12-08 交互规约落地：禁 `transition: all` + 新增 `check-web-rules` 构建门禁
+
+**发端**：花蝉 00:51 让找美化官网的外部资源（博客 / GitHub / skill），00:54 要求把结论整理进知识库并**真正落到官网与 beiming-ui**。资源清单与取舍见知识库卡 `2026-12-08-0054-北冥官网美化的外部资源`。
+
+**新增**：`frontend/scripts/check-web-rules.mjs`，挂进 `npm run build`（`tsc -b → vite build → check-tokens → check-web-rules`），另加 `npm run lint:rules` 单跑。规则取 vercel-labs `web-design-guidelines` 里**源码层静态可判**的几条：
+- 硬失败：`transition: all` / `transition-property: all` / Tailwind `transition-all`；
+- 软提示（不阻断）：`outline-none` 且同文件无 `focus-visible`/`focus:ring` 替代、单条过渡 > 300ms。
+
+**修掉的 10 处**（全部 `transition-all`）：
+- `index.css` `.chip-ink`、`.btn-auth-light` → 列出真正要动的属性（border/color/background-color）；
+- `BoardCard` / `BoardListPage`（`panel-glass`）、`HomePage` 两张卡（`panel-ink`）、`PostCard`（`rim-light`）→ **直接删 `transition-all`**，因为这些类自带 160ms/0.15s 的 border-color+box-shadow 过渡，`transition-all` 反而把它们的过渡覆盖成 all；
+- `PostListPage` → `transition-[border-color,box-shadow,background-color]`（比 `rim-light` 多一个 hover 背景色）；
+- `CommunityModerationPage` 两处选中卡 → `transition-colors`。
+
+**判据（可复用）**：改这类问题先看元素上有没有 `panel-ink` / `panel-glass` / `rim-light` 这类自带 `transition` 的类。有就删 `transition-all`；没有才用 `transition-colors` / `transition-[...]` 手写。否则会把已经调好的曲线换掉。
+
+**验收**：`npm run build` 全过（tokens + web-rules 均 OK）；`vitest run` **55 文件 / 292 用例全绿**；web-rules 硬违规 0。
+
+**待办**：软提示 41 条待清——其中 20+ 是 `outline-none` 无焦点替代（集中在 `AdminExamsPage`、`AdminGuidesPage`、`AdminResourcesPage`、`AdminNotificationsPage` 等 admin 页），需逐页补 `focus-visible:ring`；`index.css:1536` 340ms、`index.css:1980` 420ms 两条过渡要确认是否刻意（428ms 是 beiming-ui 的入场拍，可能就是它）。

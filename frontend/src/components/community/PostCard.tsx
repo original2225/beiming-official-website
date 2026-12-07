@@ -13,7 +13,7 @@ export function PostCard({ post, compact }: PostCardProps) {
   return (
     <Link
       to={`/community/posts/${post.postId}`}
-      className="group flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo rim-light transition-all"
+      className="group flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo rim-light"
     >
       <Avatar name={post.authorName} size="md" />
       <div className="flex-1 min-w-0">

@@ -415,7 +415,12 @@
     font-size: 0.75rem;
     color: var(--color-text-secondary);
     cursor: pointer;
-    transition: all 0.15s ease;
+    /* 2026-12-08：原 transition: all —— 会把 border/背景/文字一起补间，
+       chip 上还有 transform:active，all 让按下位移也拖尾。只过渡这三样。 */
+    transition:
+      border-color 0.15s ease,
+      color 0.15s ease,
+      background-color 0.15s ease;
   }
   /* 2026-12-07 补：chip 在搜索页/标签区是可点的，原来没有任何悬停反馈，
      用户不知道能点。色相统一用黛青（与 .btn-ink-ghost:hover 同源）。 */
@@ -901,7 +906,10 @@ nav.bm-nav:not(.bm-nav-overlay) {
     background-color: #2E5A6B;
     color: #F7F5F0;
     cursor: pointer;
-    transition: all 0.15s ease;
+    /* 2026-12-08：只过渡 hover 真正改的两样（背景、描边）。 */
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
     box-shadow: 0 2px 8px rgba(46, 90, 107, 0.25);
   }
   .btn-auth-light:hover:not(:disabled) {

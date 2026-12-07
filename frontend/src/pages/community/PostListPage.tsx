@@ -66,7 +66,7 @@ function PostRow({
           navigate(href)
         }
       }}
-      className="flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo hover:bg-surface-elevated/80 rim-light transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo"
+      className="flex items-start gap-3 p-3 bg-surface-elevated border border-rim hover:border-indigo hover:bg-surface-elevated/80 rim-light transition-[border-color,box-shadow,background-color] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo"
     >
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">

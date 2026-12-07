@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/check-tokens.mjs",
+    "build": "tsc -b && vite build && node scripts/check-tokens.mjs && node scripts/check-web-rules.mjs",
+    "lint:rules": "node scripts/check-web-rules.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run"

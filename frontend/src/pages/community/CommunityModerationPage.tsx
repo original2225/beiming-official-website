@@ -292,7 +292,7 @@ export function CommunityModerationPage() {
                     setFeedback('')
                   }}
                   className={[
-                    'group w-full text-left p-4 border transition-all',
+                    'group w-full text-left p-4 border transition-colors',
                     selectedId === rowId(row)
                       ? 'border-ochre bg-surface-elevated'
                       : 'border-rim bg-surface-elevated hover:border-ochre/60',
@@ -570,7 +570,7 @@ function StatCard({
       type="button"
       onClick={onClick}
       className={[
-        'flex flex-col gap-3 p-5 border text-left transition-all',
+        'flex flex-col gap-3 p-5 border text-left transition-colors',
         active ? 'border-ochre bg-surface-elevated' : 'border-rim bg-surface-elevated hover:border-ochre/50',
       ].join(' ')}
     >
