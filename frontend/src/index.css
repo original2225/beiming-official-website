@@ -415,17 +415,27 @@
   }
 
   /* ── 描边（新）：透明底 + 主色边，比 ghost 更明确"能点" ── */
+  /* 2026-12-08 修正：原先照纸面写死 indigo #2E5A6B，放到首页深色 hero 上只有
+     1.51:1（灰瓦）/ 2.27:1（暗木），等于看不见。默认改走深底可读的 indigo-ink，
+     纸面由下方 .paper-light 覆盖回 indigo。 */
   .btn-ink-outline {
     padding: 0.5rem 1.25rem;
-    border: 1px solid rgba(46, 90, 107, 0.45);
+    border: 1px solid rgba(107, 168, 191, 0.5);
     background-color: transparent;
-    color: var(--color-indigo);
+    color: var(--color-indigo-ink);
   }
   .btn-ink-outline:hover {
+    border-color: var(--color-indigo-ink);
+    background-color: rgba(107, 168, 191, 0.12);
+  }
+  .paper-light .btn-ink-outline {
+    color: var(--color-indigo);
+    border-color: rgba(46, 90, 107, 0.45);
+  }
+  .paper-light .btn-ink-outline:hover {
     border-color: var(--color-indigo);
     background-color: rgba(46, 90, 107, 0.08);
   }
-  .paper-light .btn-ink-outline { color: var(--color-indigo); }
 
   /* ── 柔色（新）：主色 12% 底，有存在感又不抢主按钮 ── */
   .btn-ink-soft {
