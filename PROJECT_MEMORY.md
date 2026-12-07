@@ -1878,3 +1878,34 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - build 四步过、`lint:rules` 硬违规 0、57 文件 / 302 用例全绿。
 - 三断点 1440 / 768 / 375 横向溢出 **0**；截图 `.local-docs/audit-after-2026-12-08/motion-home-{1440,768,375}.png`。
 - 产物 `index-C1pZ2sht.js`，容器与宿主同名。
+
+## 2026-12-08 B5 功能五项 / B6 React 19.3
+
+### B5 — 五项里只有「通用卷」是本轮真做的
+
+先把五项逐条对到代码，**四项此前已落地**，没有重做：
+
+| 项 | 现状 | 出处 |
+|---|---|---|
+| 活动结果统计 `participantTotal`/`winnerTotal` | 已改成读报名表与奖励表现算（`ActivityResultRecord.view(int,int)` 四处调用点都传 store） | `61e9fe8`（12-06） |
+| 话题广场分页 | `page`/`pageSize`/`keyword`/`sort` 已接，`total` 是全站标签数 | `9c1f335`（12-06） |
+| 49620 收口 | 走 `(b)` 只读契约：`Actor.memberId` 从建档档案取，已建档用户可正常报名 `requiresMember` 活动 | `9b12514` 之后（12-06） |
+| `createSession` 强制 `applicationId` | `ExamModule.java:863` 就是 `validateRequiredString(body,"applicationId",1,120)` | 现存 |
+
+**通用卷（`2bd8286`）**——三步里第 ① 步（分值 5→10）12-06 已做，本轮补 ②③：
+
+- ② 灌题：`scripts/seed-exam-bank.py --seed <plan §3.6 的 JSON>`，20 道全进（`q-3229`~`q-3286`，12 判断 + 8 单选，`GENERAL`/`NORMAL`/`serverType=null`/`score=10`），失败 0。池子从「判断 3 / 单选 1」变成「判断 15 / 单选 9」，组合数 819。
+- ③ 洗牌：`selectQuestions(template)` → `selectQuestions(template, shuffleSeed)`，先 `Collections.shuffle(pool, new Random((seed+"|"+type).hashCode()))` 再 `subList(0,count)`。种子里子就是 `sessionId`，同一场重放必得同一套卷。
+- **编号不跳号**：`idSeq` 只在 `selected` 非空且 `failBeforeWrite` 通过之后才自增，失败路径与改前一致（原来 `++idSeq` 在 913 行也只走成功路径）。
+- 后端 **774 条全绿**、BUILD SUCCESS。
+
+### B5 未做的一项（触及停止条件）
+
+计划里的第 5 条「createSession 强制 applicationId」，代码现状**已经是强制**。知识库 12-06 的卡把它记成「目标流程只差这一处，三案待选」——意思是该不该改成可选还没定，而放宽必填等于**改 API 契约**。按停止条件停在这里，等花蝉定方向：保持强制 / 改成已建档可省 / 分轮次区别对待。
+
+### B6 — React 19.3（`aac49d6`）
+
+- `react` / `react-dom` 19.2.7 → **19.3.0**。
+- 兼容验证：`vitest` **57 文件 302 用例全绿**、build 四步过、`lint:rules` 硬违规 0。
+- 部署后实点：首页 h1「北冥」/ 6 个 section / 12 个 reveal 正常；指南详情「如何下载客户端并进入服务器」14 段正文正常；**控制台零错误**。
+- **ViewTransition 共享元素没接**：首页资源卡与指南卡都只渲染标题和分类，不渲染 `coverUrl`，没有可共享的图片元素。要接得先给卡片加封面（设计改动，等花蝉点头）。这与 B4-4 `MaskReveal` 没挂点是同一个原因。
