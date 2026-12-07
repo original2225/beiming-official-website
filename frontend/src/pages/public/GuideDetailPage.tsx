@@ -243,8 +243,8 @@ export function GuideDetailPage() {
 
   // 三栏：左目录、中正文、右页边注。没有目录时不留空列，页边注在 lg 以上直接顶到右边。
   const gridCols = hasToc
-    ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-9 xl:grid-cols-[176px_minmax(0,1fr)_172px]'
-    : 'lg:grid lg:grid-cols-1 lg:gap-9 xl:grid-cols-[minmax(0,1fr)_172px]'
+    ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[176px_minmax(0,1fr)_172px] xl:gap-12'
+    : 'lg:grid lg:grid-cols-1 lg:gap-10 xl:grid-cols-[minmax(0,1fr)_172px] xl:gap-12'
 
   return (
     <PageLayout variant="public">
@@ -357,7 +357,7 @@ export function GuideDetailPage() {
               </p>
             )}
 
-            <div className="text-text-secondary text-sm leading-relaxed">
+            <div className="max-w-[80ch] text-sm leading-[1.8] text-text-secondary">
               {body ? <Prose text={body} /> : '暂无内容'}
             </div>
 
@@ -404,7 +404,7 @@ export function GuideDetailPage() {
           <aside className="hidden xl:block">
             <div className="sticky top-24 space-y-8 border-l border-rim pl-4">
               <div>
-                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">信 息</p>
+                <p className="mb-2 text-[11px] font-medium tracking-[0.18em] text-text-secondary">信 息</p>
                 <NoteRow label="分 类">{data.category ?? '未分类'}</NoteRow>
                 <NoteRow label="更 新"><TimeDisplay iso={data.updatedAt} /></NoteRow>
                 {data.verifiedAt && (
@@ -426,7 +426,7 @@ export function GuideDetailPage() {
               </div>
 
               <div>
-                <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">本 页</p>
+                <p className="mb-2 text-[11px] font-medium tracking-[0.18em] text-text-secondary">本 页</p>
                 <ul className="space-y-2 text-[12px]">
                   {data.commandEntries.length > 0 && (
                     <li>
@@ -441,7 +441,7 @@ export function GuideDetailPage() {
 
               {data.tags?.length ? (
                 <div>
-                  <p className="mb-2 text-[10px] tracking-[0.18em] text-text-muted">标 签</p>
+                  <p className="mb-2 text-[11px] font-medium tracking-[0.18em] text-text-secondary">标 签</p>
                   <div className="flex flex-wrap gap-1.5">
                     {data.tags.map((tag) => (
                       <span key={tag} className="border border-rim px-1.5 py-0.5 text-[10px] text-text-muted">
@@ -453,7 +453,7 @@ export function GuideDetailPage() {
               ) : null}
 
               <div className="border-t border-rim/70 pt-3">
-                <p className="text-[10px] leading-relaxed text-text-muted">
+                <p className="text-[11px] leading-relaxed text-text-muted">
                   正文改动要走版本审核，只有管理员能编辑。有错就在页脚提一句。
                 </p>
               </div>
