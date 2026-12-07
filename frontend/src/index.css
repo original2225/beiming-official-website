@@ -153,15 +153,122 @@
 
 /* ── 水墨按钮 ── */
 @layer components {
-  .btn-ink {
+  /* 按钮骨架（2026-12-07 借 bei yi ui 的 Button 设计重做）
+   *
+   * 借来的六条：
+   *   1) 按下位移 1px（参 Linear），点击有实感，不是只变个色；
+   *   2) 点击水波从落点扩散（库里是 JS 取点击坐标，这里改成 CSS 从中心扩散，
+   *      零 JS、不改任何调用点，视觉上同一件事）；
+   *   3) 字重 500 + 紧字距，比常规后台的 400 更"利落"；
+   *   4) focus-visible 才给焦点环，鼠标点不出光圈；
+   *   5) 过渡只列会变的四个属性，不用 all（避免连布局属性一起插值）；
+   *   6) disabled 统一 opacity .5 + 不吃指针。
+   * 圆角仍走本站 --radius-md，不引入第二套半径。 */
+  .btn-ink,
+  .btn-ink-danger,
+  .btn-ink-ghost,
+  .btn-ink-outline,
+  .btn-ink-soft,
+  .btn-ink-solid,
+  .btn-ink-seal {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     font-family: var(--font-display);
-    padding: 0.5rem 1.25rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
     border-radius: var(--radius-md);
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease,
+      box-shadow 200ms ease,
+      transform 200ms ease;
+  }
+  .btn-ink:active,
+  .btn-ink-danger:active,
+  .btn-ink-ghost:active,
+  .btn-ink-outline:active,
+  .btn-ink-soft:active,
+  .btn-ink-solid:active,
+  .btn-ink-seal:active {
+    transform: translateY(1px);
+  }
+  .btn-ink:focus-visible,
+  .btn-ink-danger:focus-visible,
+  .btn-ink-ghost:focus-visible,
+  .btn-ink-outline:focus-visible,
+  .btn-ink-soft:focus-visible,
+  .btn-ink-solid:focus-visible,
+  .btn-ink-seal:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-rice-50), 0 0 0 4px var(--color-indigo);
+  }
+  .btn-ink:disabled,
+  .btn-ink-danger:disabled,
+  .btn-ink-ghost:disabled,
+  .btn-ink-outline:disabled,
+  .btn-ink-soft:disabled,
+  .btn-ink-solid:disabled,
+  .btn-ink-seal:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  /* 水波：从中心扩散一圈 currentColor，620ms 落幕后归零 */
+  .btn-ink::after,
+  .btn-ink-danger::after,
+  .btn-ink-ghost::after,
+  .btn-ink-outline::after,
+  .btn-ink-soft::after,
+  .btn-ink-solid::after,
+  .btn-ink-seal::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 220%;
+    aspect-ratio: 1;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0);
+    pointer-events: none;
+  }
+  .btn-ink:active::after,
+  .btn-ink-danger:active::after,
+  .btn-ink-ghost:active::after,
+  .btn-ink-outline:active::after,
+  .btn-ink-soft:active::after,
+  .btn-ink-solid:active::after,
+  .btn-ink-seal:active::after {
+    animation: ink-btn-ripple 620ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  }
+  @keyframes ink-btn-ripple {
+    from { transform: translate(-50%, -50%) scale(0); opacity: 0.45; }
+    to   { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn-ink::after,
+    .btn-ink-danger::after,
+    .btn-ink-ghost::after,
+    .btn-ink-outline::after,
+    .btn-ink-soft::after,
+    .btn-ink-solid::after,
+    .btn-ink-seal::after { animation: none !important; }
+  }
+
+  /* ── 主操作：实心黛青 ── */
+  .btn-ink {
+    padding: 0.5rem 1.25rem;
     border: 1px solid var(--color-indigo);
     background-color: var(--color-indigo);
     color: var(--color-rice-50);
-    cursor: pointer;
-    transition: all 0.15s ease;
     box-shadow: var(--shadow-paper);
   }
   .btn-ink:hover {
@@ -169,19 +276,15 @@
     border-color: var(--color-indigo-light);
   }
   .btn-ink:active {
-    transform: translateY(1px);
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
   }
 
+  /* ── 危险：朱砂实心 ── */
   .btn-ink-danger {
-    font-family: var(--font-display);
     padding: 0.5rem 1.25rem;
-    border-radius: var(--radius-md);
     border: 1px solid var(--color-cinnabar);
     background-color: var(--color-cinnabar);
     color: var(--color-rice-50);
-    cursor: pointer;
-    transition: all 0.15s ease;
     box-shadow: var(--shadow-paper);
   }
   .btn-ink-danger:hover {
@@ -189,15 +292,12 @@
     border-color: #C94A4A;
   }
 
+  /* ── 次要/幽灵：透明底 + 细边 ── */
   .btn-ink-ghost {
-    font-family: var(--font-display);
     padding: 0.5rem 1rem;
-    border-radius: var(--radius-md);
     border: 1px solid var(--color-rim);
     background-color: transparent;
     color: var(--color-text-secondary);
-    cursor: pointer;
-    transition: all 0.15s ease;
   }
   .btn-ink-ghost:hover {
     border-color: var(--color-indigo);
@@ -208,6 +308,58 @@
     border-color: var(--color-ochre);
     color: #E0A566; /* 深底亮版：4.77:1，见下方深色对比度说明 */
     background-color: rgba(184, 115, 51, 0.12);
+  }
+
+  /* ── 描边（新）：透明底 + 主色边，比 ghost 更明确"能点" ── */
+  .btn-ink-outline {
+    padding: 0.5rem 1.25rem;
+    border: 1px solid rgba(46, 90, 107, 0.45);
+    background-color: transparent;
+    color: var(--color-indigo);
+  }
+  .btn-ink-outline:hover {
+    border-color: var(--color-indigo);
+    background-color: rgba(46, 90, 107, 0.08);
+  }
+  .paper-light .btn-ink-outline { color: var(--color-indigo); }
+
+  /* ── 柔色（新）：主色 12% 底，有存在感又不抢主按钮 ── */
+  .btn-ink-soft {
+    padding: 0.5rem 1.25rem;
+    border: 1px solid transparent;
+    background-color: rgba(46, 90, 107, 0.14);
+    color: var(--color-indigo);
+  }
+  .btn-ink-soft:hover {
+    background-color: rgba(46, 90, 107, 0.22);
+  }
+
+  /* ── 墨底（新）：用正文色做底，全场对比最强，留给"确定"这类一次性的动作 ── */
+  .btn-ink-solid {
+    padding: 0.5rem 1.25rem;
+    border: 1px solid var(--color-text-primary);
+    background-color: var(--color-text-primary);
+    color: var(--color-surface-dark);
+  }
+  .btn-ink-solid:hover {
+    opacity: 0.88;
+  }
+
+  /* ── 印章（新）：朱砂底、微偏转、像盖上去的；只在"盖印/确认"语境用 ── */
+  .btn-ink-seal {
+    padding: 0.5rem 1.25rem;
+    border: 1px solid var(--color-cinnabar);
+    background-color: var(--color-cinnabar);
+    color: var(--color-rice-50);
+    letter-spacing: 0.08em;
+    transform: rotate(-2deg);
+    box-shadow: 0 2px 6px rgba(185, 58, 58, 0.35);
+  }
+  .btn-ink-seal:hover {
+    transform: rotate(0deg) scale(1.02);
+  }
+  .btn-ink-seal:active {
+    transform: rotate(0deg) scale(1.02) translateY(1px);
   }
 
   /* 水墨面板 */
