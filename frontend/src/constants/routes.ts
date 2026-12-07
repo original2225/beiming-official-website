@@ -19,6 +19,8 @@ export const ROUTES = {
   RESOURCE_DETAIL: '/resources/:id',
   SERVER_STATUS: '/status',
   MEMBERS: '/members',
+  /** 成员详情（2026-12-08）：名录卡片点进来，看某人的公开档案。 */
+  MEMBER_DETAIL: '/members/:memberId',
   MATERIALS: '/materials',
   ACTIVITIES: '/activities',
   ACTIVITY_DETAIL: '/activities/:id',

@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { StationMenuProvider } from '../../components/context-menu/StationMenu'
 
 const members = [
   {
@@ -36,9 +37,11 @@ import { MemberListPage } from './MemberListPage'
 
 function renderPage() {
   return render(
-    <MemoryRouter>
-      <MemberListPage />
-    </MemoryRouter>,
+    <StationMenuProvider>
+      <MemoryRouter>
+        <MemberListPage />
+      </MemoryRouter>
+    </StationMenuProvider>,
   )
 }
 

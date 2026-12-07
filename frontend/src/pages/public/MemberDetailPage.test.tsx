@@ -1,0 +1,97 @@
+/**
+ * 成员详情页 — 公开档案字段、里程碑/作品、不公开的 43213、网络错误重试。
+ *
+ * 后端字段口径：`minecraftId`（不是列表里的 `minecraftName`）、`group` 是对象、
+ * `bio` 是完整正文（列表里那份是 160 字截断版）。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+
+const detail = {
+  memberId: 'member-1',
+  displayName: '落影',
+  minecraftId: 'Steve',
+  group: { id: 'g-1', name: '建筑师' },
+  status: 'ACTIVE',
+  joinedAt: '2026-03-01T10:00:00Z',
+  bio: '喜欢红石和建筑，负责了出生点那一片。',
+  featuredWorkCount: 1,
+  milestoneCount: 1,
+  milestones: [
+    {
+      id: 'ms-1',
+      type: 'JOIN',
+      title: '加入北冥',
+      description: '第一座小屋盖在河边。',
+      happenedAt: '2026-03-02T08:00:00Z',
+    },
+  ],
+  workSnapshots: [
+    { id: 'w-1', type: 'BUILD', title: '河畔小居', summary: '整块红石灯控。' },
+  ],
+}
+
+const getMemberDetail = vi.fn(async (_id: string) => detail as unknown)
+
+vi.mock('../../api/modules/public', () => ({
+  getMemberDetail: (id: string) => getMemberDetail(id),
+}))
+
+import { MemberDetailPage } from './MemberDetailPage'
+
+function renderPage(memberId = 'member-1') {
+  return render(
+    <MemoryRouter initialEntries={[`/members/${memberId}`]}>
+      <Routes>
+        <Route path="/members/:memberId" element={<MemberDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('成员详情页', () => {
+  beforeEach(() => {
+    getMemberDetail.mockClear()
+    getMemberDetail.mockImplementation(async () => detail)
+  })
+
+  it('渲染名字、游戏 ID、组别、加入时间与完整简介', async () => {
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: '落影' })).toBeInTheDocument()
+    expect(screen.getByText('Steve')).toBeInTheDocument()
+    expect(screen.getAllByText('建筑师').length).toBeGreaterThan(0)
+    expect(screen.getByText('喜欢红石和建筑，负责了出生点那一片。')).toBeInTheDocument()
+    expect(getMemberDetail).toHaveBeenCalledWith('member-1')
+  })
+
+  it('渲染里程碑与作品，不只是计数', async () => {
+    renderPage()
+    expect(await screen.findByText('加入北冥')).toBeInTheDocument()
+    expect(screen.getByText('第一座小屋盖在河边。')).toBeInTheDocument()
+    expect(screen.getByText('河畔小居')).toBeInTheDocument()
+    expect(screen.getByText('整块红石灯控。')).toBeInTheDocument()
+  })
+
+  it('档案不公开（43213）时给一句人话，不甩错误码', async () => {
+    const { ApiError } = await import('../../types/api')
+    getMemberDetail.mockImplementation(async () => {
+      throw new ApiError(43213, 'profile not public')
+    })
+    renderPage()
+    expect(await screen.findByText(/没有公开/)).toBeInTheDocument()
+    expect(screen.queryByText(/43213/)).not.toBeInTheDocument()
+  })
+
+  it('网络错误时给重试按钮，点一下重新请求', async () => {
+    const { ApiError } = await import('../../types/api')
+    getMemberDetail.mockImplementationOnce(async () => {
+      throw new ApiError(0, '无法连接')
+    })
+    renderPage()
+    const retry = await screen.findByRole('button', { name: /重试/ })
+    fireEvent.click(retry)
+    await waitFor(() => expect(getMemberDetail).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('落影')).toBeInTheDocument()
+  })
+})

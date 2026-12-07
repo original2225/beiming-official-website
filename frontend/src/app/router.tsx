@@ -25,6 +25,7 @@ import { ResourceListPage } from '../pages/public/ResourceListPage'
 import { ResourceDetailPage } from '../pages/public/ResourceDetailPage'
 import { ServerStatusPage } from '../pages/public/ServerStatusPage'
 import { MemberListPage } from '../pages/public/MemberListPage'
+import { MemberDetailPage } from '../pages/public/MemberDetailPage'
 import { MaterialListPage } from '../pages/public/MaterialListPage'
 import { ActivityListPage } from '../pages/public/ActivityListPage'
 import { ActivityDetailPage } from '../pages/public/ActivityDetailPage'
@@ -186,7 +187,8 @@ export function AppRouter() {
       {shell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
       {shell(ROUTES.RESOURCE_DETAIL, <ResourceDetailPage />, direction)}
       {shell(ROUTES.SERVER_STATUS, <ServerStatusPage />, direction)}
-      {shell(ROUTES.MEMBERS, <MemberListPage />, direction)}
+      {shell(ROUTES.MEMBERS, ctx(<MemberListPage />), direction)}
+      {shell(ROUTES.MEMBER_DETAIL, ctx(<MemberDetailPage />), direction)}
       {shell(ROUTES.MATERIALS, <MaterialListPage />, direction)}
       {shell(ROUTES.ACTIVITIES, <ActivityListPage />, direction)}
       {shell(ROUTES.ACTIVITY_DETAIL, <ActivityDetailPage />, direction)}

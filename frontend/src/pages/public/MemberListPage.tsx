@@ -8,6 +8,7 @@
  * 错误态（带原因和重试）/ 加载态。公开页不要求登录，因此没有登录墙。
  */
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -19,6 +20,7 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
+import { memberPath, useMemberContextActions } from '../../hooks/useMemberContextActions'
 import { getMembers, getMemberGroups, type MemberGroupOption } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
 import type { MemberSummary } from '../../types/domain'
@@ -67,6 +69,11 @@ export function MemberListPage() {
   const [groups, setGroups] = useState<MemberGroupOption[]>([])
   const { page, pageSize, goTo, reset } = usePagination()
   const { data, loading, error, run } = useRequest<PageResult<MemberSummary>>()
+  const navigate = useNavigate()
+  const [notice, setNotice] = useState<string | null>(null)
+
+  // 右键落在哪个成员上 → 查看公开档案 / 复制链接（菜单本体归 StationMenu）
+  useMemberContextActions({ members: data?.items ?? [], navigate, onNotice: setNotice })
 
   // 组清单只拉一次；拿不到就整排标签不显示，成员列表照旧能用（降级不报错）。
   useEffect(() => {
@@ -123,6 +130,15 @@ export function MemberListPage() {
         )}
       </div>
       <InkStroke className="mb-6" />
+
+      {notice && (
+        <div
+          role="status"
+          className="mb-4 text-xs text-ochre border border-ochre/40 bg-ochre/5 px-3 py-1.5"
+        >
+          {notice}
+        </div>
+      )}
 
       {groups.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-4" role="group" aria-label="按成员组筛选">
@@ -238,7 +254,21 @@ export function MemberListPage() {
       {!loading && !error && data && data.items.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {data.items.map((member) => (
-            <div key={member.memberId} className="panel-ink p-4 flex gap-3 items-start">
+            <div
+              key={member.memberId}
+              role="link"
+              tabIndex={0}
+              data-member-id={member.memberId}
+              aria-label={`查看 ${member.displayName} 的公开档案`}
+              onClick={() => navigate(memberPath(member.memberId))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  navigate(memberPath(member.memberId))
+                }
+              }}
+              className="panel-ink p-4 flex gap-3 items-start cursor-pointer transition-colors hover:border-ochre/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre"
+            >
               <MemberAvatar member={member} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2 flex-wrap">
