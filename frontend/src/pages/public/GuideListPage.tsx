@@ -359,11 +359,11 @@ export function GuideListPage() {
                         key={g.guideId}
                         to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
                         state={{ title: g.title }}
-                        className={`group block border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
+                        className={`group block min-h-[5.75rem] border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
                           index === 0 ? 'border-t-0' : ''
                         }`}
                       >
-                        <div className="flex items-baseline justify-between gap-4">
+                        <div className="flex max-w-[44rem] items-baseline justify-between gap-4">
                           <div className="flex min-w-0 items-baseline gap-3">
                             {num && (
                               <span
@@ -395,11 +395,11 @@ export function GuideListPage() {
                           </div>
                         </div>
                         {g.summary && (
-                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
+                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} max-w-[44rem] leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
                             {leadSentence(g.summary)}
                           </p>
                         )}
-                        <div className={`mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-11' : ''}`}>
+                        <div className={`mt-1.5 flex max-w-[44rem] flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-11' : ''}`}>
                           <span className="sm:hidden">
                             <TimeDisplay iso={g.updatedAt} />
                           </span>
