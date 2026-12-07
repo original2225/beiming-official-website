@@ -1733,3 +1733,22 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **验收**：`npm run build` 全过（tokens + web-rules 均 OK）；`vitest run` **55 文件 / 292 用例全绿**；web-rules 硬违规 0。
 
 **待办**：软提示 41 条待清——其中 20+ 是 `outline-none` 无焦点替代（集中在 `AdminExamsPage`、`AdminGuidesPage`、`AdminResourcesPage`、`AdminNotificationsPage` 等 admin 页），需逐页补 `focus-visible:ring`；`index.css:1536` 340ms、`index.css:1980` 420ms 两条过渡要确认是否刻意（428ms 是 beiming-ui 的入场拍，可能就是它）。
+
+## 2026-12-08 视觉层大修：地基 + 七张门面页（花蝉 02:30 授权，AGENTS.md 第 41 条例外）
+
+**地基 `2b57037`**：`index.css` 顶部新增「视觉尺度」注释块（字号七级 / 间距四档 / 圆角四档 / 阴影两级，各带反例）；`@theme` 新增 `--text-h1..h4|body-lg|body|caption`、`--spacing-page|section|card|control`、`--shadow-1|2`、浅纸与风险色令牌；tsx 里 35 处硬编码 hex 收成令牌。token 只增不改名。
+
+**七页逐页交付（每页 build → docker build → force-recreate → 容器/宿主 index-*.js 同名 → 1440 截图 → 640/768/1440 无横向溢出）**
+
+| 页 | commit | 改了什么 |
+|---|---|---|
+| 首页 | `5f5b64e` | 主标题加半透明墨牌衬底、副标题改 `ochre-ink`、顶栏拆三栏（品牌/导航居中/账户）、`新手入门` 换同尺寸描边按钮；`PublicNav` 汉堡移到右侧 |
+| 指南列表 | `8132302` | 条目 `min-h-[5.75rem]` 对齐（1.4 无摘要不再矮）、内容带 44rem 收紧标题与日期间距 |
+| 指南详情 | `3e3b1ed` | 三栏栏距 lg40/xl48、正文 `max-w-[80ch]` + 行高 1.8（实测 622px ≈44 汉字/行）、页边注标签 10→11px 加 `font-medium` |
+| 登录/注册 | `eda0a65` | `auth-input-light` 描边 22%→34%、占位改 `paper-muted`、加极浅内阴影；提示副标题去灰；错误文字换 `--color-danger-paper`（4.4→5.6:1）。动效参数一个没动 |
+| 社区 | `b263f46` | 版块卡描边 8%→20%、统计条数字 18px 且赭色、加载骨架 4 块、稀疏态一句如实说明（库里 1 版块 1 帖，没灌假数据） |
+| 个人信息 | `6d952be` | `InfoRow` 改 `grid-cols-[6.5rem_1fr]`（实测所有值 x=1013 对齐）、卡片内距统一 24px；新增 `/me → /me/profile` 重定向（实测 200 落地） |
+
+**验收**：`npm run build` 四步全过；`vitest` **55 文件 / 292 用例全绿**；`lint:rules` 硬违规 0（软提示仍 41）；after 图在 `.local-docs/audit-after-2026-12-08/`，线上产物 `index-9ozNtRRh.js`。
+
+**已知未做**：`/register` 没有独立路由（注册是 AuthBook 第二页），本轮不动路由；指南 1.4「有关灵溪」仍无摘要（数据缺失，只用最小行高把高度对齐，没编摘要）；社区页仍是 1 版块 1 帖的真数据。
