@@ -93,7 +93,7 @@ function waitingLabel(iso?: string | null): string {
 function statusBadge(status?: WhitelistStatus) {
   if (!status) return null
   return (
-    <span className={`shrink-0 rounded-sm px-2 py-0.5 text-[11px] ${WHITELIST_STATUS_TONE[status]}`}>
+    <span className={`shrink-0 rounded-sm px-2 py-0.5 text-caption ${WHITELIST_STATUS_TONE[status]}`}>
       {WHITELIST_STATUS_LABELS[status]}
     </span>
   )

@@ -132,7 +132,7 @@ function actionErrorText(error: unknown): string {
 
 function ReportStatusBadge({ status }: { status: string }) {
   return (
-    <span className={`shrink-0 rounded-sm border px-2 py-0.5 text-[11px] ${STATUS_CLASS[status] ?? 'border-rim text-text-muted'}`}>
+    <span className={`shrink-0 rounded-sm border px-2 py-0.5 text-caption ${STATUS_CLASS[status] ?? 'border-rim text-text-muted'}`}>
       {statusLabel(status)}
     </span>
   )
@@ -539,7 +539,7 @@ export function AdminReportsPage() {
             </div>
 
             {truncated && (
-              <p className="mb-2 text-[11px] text-ochre">
+              <p className="mb-2 text-caption text-ochre">
                 只载入了最近 {reports.length} 条举报，更早的记录未取回。
               </p>
             )}
@@ -576,7 +576,7 @@ export function AdminReportsPage() {
                         ? ` · 作者 ${post.author.displayNameSnapshot}`
                         : ''}
                     </p>
-                    <p className="mt-1 text-[11px] text-text-muted">
+                    <p className="mt-1 text-caption text-text-muted">
                       举报人 {reporterName(report)}
                       {report.createdAt ? <> · <TimeDisplay iso={report.createdAt} /></> : null}
                     </p>
@@ -704,7 +704,7 @@ export function AdminReportsPage() {
                       </li>
                     ))}
                   </ol>
-                  <p className="mt-2 text-[11px] text-text-muted">
+                  <p className="mt-2 text-caption text-text-muted">
                     后端只保留最新受派人、最终结果与对应时间，没有逐步操作日志；这里按现有字段还原，缺失的时间点不做推测。
                   </p>
                 </div>
@@ -799,7 +799,7 @@ export function AdminReportsPage() {
                           </div>
                         </fieldset>
                         {!canHideOption && (
-                          <p className="mt-1 text-[11px] text-text-muted">
+                          <p className="mt-1 text-caption text-text-muted">
                             {canHideTarget
                               ? '该举报对象不是帖子或评论，无法执行隐藏，只能警告。'
                               : '隐藏内容需要管理员或服主权限，当前身份只能警告。'}

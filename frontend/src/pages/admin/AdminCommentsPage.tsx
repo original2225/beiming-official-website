@@ -198,7 +198,7 @@ export function AdminCommentsPage() {
                 <div className="flex items-center gap-2">
                   <span className="text-text-secondary">{row.authorName || row.authorId || '未知用户'}</span>
                   {row.status && (
-                    <span className="text-[0.65rem] border border-rim px-1.5 py-0.5">
+                    <span className="text-caption border border-rim px-1.5 py-0.5">
                       {STATUS_LABELS[row.status] ?? row.status}
                     </span>
                   )}
