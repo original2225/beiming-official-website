@@ -10,7 +10,7 @@
 
 import { useEffect, type ReactNode } from 'react'
 import { useAuthStore } from '../store/authStore'
-import { get, setTokenGetter, setUnauthorizedHandler } from '../api/client'
+import { get, setTokenGetter, setUnauthorizedHandler, abortPendingRequests } from '../api/client'
 import * as ep from '../api/endpoints'
 import { mapBackendUser, type BackendUserSummary } from '../api/modules/account'
 import { StationMenuProvider } from '../components/context-menu/StationMenu'
@@ -67,11 +67,47 @@ function SessionBootstrap() {
   return null
 }
 
+/**
+ * 点站内链接换页时，取消上一个页面还没回来的请求（2026-12-08）。
+ *
+ * <p>为什么挂 document 的 capture：React 的 onClick 挂在 root 容器上，document 更靠外，
+ * 先跑到这里 —— 此刻路由还没切、新页面的请求也还没发出去，取消的必然是旧页面的。
+ * 挂 bubble 阶段就晚了，导航已经发生，会连新页面的请求一起砍掉。
+ *
+ * <p>改路径（`/a` → `/b`）才取消；同路径只换 query（翻页、筛选）不算换页，请求留着。
+ */
+function NavRequestAbort() {
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0) return
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!anchor) return
+      if (anchor.target && anchor.target !== '_self') return
+      if (anchor.hasAttribute('download')) return
+      let url: URL
+      try {
+        url = new URL(anchor.href, window.location.href)
+      } catch {
+        return
+      }
+      if (url.origin !== window.location.origin) return
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return
+      abortPendingRequests()
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
+  return null
+}
+
 export function AppProviders({ children }: { children: ReactNode }) {
   // 站内右键菜单：只在带 data-ctx-scope 的内容区接管，输入框放行原生。
   return (
     <StationMenuProvider>
       <SessionBootstrap />
+      <NavRequestAbort />
       {children}
     </StationMenuProvider>
   )

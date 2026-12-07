@@ -28,6 +28,25 @@ export function setUnauthorizedHandler(fn: () => void) {
   unauthorizedHandler = fn
 }
 
+/**
+ * 在途请求登记：点站内链接换页时，把上一个页面还没回来的请求一起取消。
+ *
+ * <p>为什么要做：顶栏连点两下时，旧页面的请求不会因为组件卸载而停下。浏览器同域只有
+ * 6 个并发连接，两三个页面叠起来就把队列占满，后面的请求要排队等前一批超时（15s）——
+ * 表现就是「点了没反应、像卡死」。
+ *
+ * <p>为什么在「点击」时取消而不是「路由变化后」：路由变化时新页面的请求往往已经发出去了
+ * （子组件 effect 先于父组件跑），那时再一刀切会把刚发的请求也砍掉。点击发生在导航之前，
+ * 此刻在途的必然是旧页面的，取消它没有误伤。
+ */
+const inflight = new Set<AbortController>()
+
+/** 取消所有在途请求。 */
+export function abortPendingRequests() {
+  inflight.forEach((controller) => controller.abort('navigate'))
+  inflight.clear()
+}
+
 /** 构建完整请求 URL */
 export function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>): string {
   // 同源部署时 API_BASE_URL 是空串，而 new URL(path, '') 会抛 Invalid URL，
@@ -54,6 +73,8 @@ export async function request<T>(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT)
   const abortSignal = signal ?? controller.signal
+  // 调用方自带 signal 时不登记：那条请求的生死归调用方管（上传之类的长任务），别被导航顺带砍掉
+  if (!signal) inflight.add(controller)
 
   const url = buildUrl(path, params)
 
@@ -73,11 +94,11 @@ export async function request<T>(
     })
   } catch (e) {
     clearTimeout(timeoutId)
-    // fetch 只在「请求根本没发出去」时抛 TypeError：网络断了、跨域被 CORS 拦、
-    // 后端没起、DNS 解析失败。它拿不到状态码也拿不到响应体，如果原样往上抛，
-    // 页面只能显示一句兜底文案，用户和开发者都看不出到底哪里错了。
-    // 所以这里一律翻译成带原因的 ApiError。
-    if (e instanceof DOMException && e.name === 'AbortError') {
+    if (!signal) inflight.delete(controller)
+    // abort 有两个来源：超时、或者路由已经切走。前者要提示人重试，后者页面都不在了，别再往外弹错。
+    const aborted = controller.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')
+    if (aborted) {
+      if (!signal && controller.signal.reason === 'navigate') throw new ApiError(0, '请求已取消')
       throw new ApiError(0, '请求超时，请检查网络后重试')
     }
     throw new ApiError(
@@ -87,6 +108,7 @@ export async function request<T>(
   }
 
   clearTimeout(timeoutId)
+  if (!signal) inflight.delete(controller)
 
   // 非 2xx 也要读响应体：后端在 4xx/5xx 时同样返回 { code, message }，
   // 直接把状态码丢掉会让「邀请码已用尽」这类具体原因变成一句「请求失败」。
