@@ -96,15 +96,22 @@ function HeroSection() {
       {/* 中央再压一层：背景是灰瓦和深色木结构，金色副标题直接压上去会糊成一片（实测截图对比度不足）。 */}
       <div
         className="absolute inset-0"
-        style={{ background: 'radial-gradient(ellipse at 50% 45%, rgba(8, 12, 18, .58), transparent 64%)' }}
+        style={{ background: 'radial-gradient(ellipse 62% 52% at 50% 42%, rgba(8, 12, 18, .66), rgba(8, 12, 18, .30) 46%, transparent 76%)' }}
       />
       <div className="relative z-10 text-center w-full px-6 py-24">
-        {/* 标题底（2026-12-08）：背景是灰瓦与深色木构，书法字直接压上去两层细节互相抢。
-            加一块半透明墨牌把字托起来 —— 是纯色衬底，不是新图形，也不发光。 */}
+        {/* 标题底（2026-12-08 初版）曾被做成一块半透明矩形墨牌；同日花蝉看到截图后指出
+            「黑框太明显，与背景不协调」—— 灰瓦背景上出现硬边方块，比原来更抢眼。
+            现在改成：不加任何底形，用三层文字阴影把字从纹理里剥出来，
+            只把已经存在的中央压暗椭圆稍微加浓、放宽过渡，让它自然成大面积的暗，
+            看不出边界，也就没有「框」。 */}
         <h1 className="font-calligraphy text-7xl md:text-9xl text-rice-50 tracking-[0.2em]">
           <span
-            className="inline-block px-8 py-3 rounded-lg"
-            style={{ background: 'rgba(10, 14, 18, .48)', boxShadow: 'inset 0 1px 0 rgba(247, 245, 240, .10)' }}
+            className="inline-block pl-[0.2em]"
+            style={{
+              // 没有底形，只靠阴影把字从灰瓦纹理里剥出来：近距定形、中距压暗、远距柔化。
+              textShadow:
+                '0 1px 3px rgba(0, 0, 0, .70), 0 6px 26px rgba(0, 0, 0, .85), 0 0 70px rgba(0, 0, 0, .65)',
+            }}
           >
             北冥
           </span>
