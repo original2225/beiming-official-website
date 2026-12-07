@@ -1834,3 +1834,47 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 ### 尚未确认
 
 卡死在花蝉本机的 Edge 里没复现（headless 连点 4 次都在 400ms 内出内容）。如果有具体复现组合（哪两个按钮、什么浏览器）要再抓一次。首页两处 `backgroundAttachment: 'fixed'`（`HomePage.tsx` 43 / 92 行）是大图重绘的已知开销，但那是视觉取舍，这一轮没动。
+
+## 2026-12-08 视觉与动效四块（B1 焦点 / B2 令牌 / B3 后台对齐 / B4 滚动编排）
+
+花蝉给的六块清单里的前四块，按「一块做完不停下来问」连着推完。
+
+### B1 焦点可及性 — `f3b945c`
+
+- `npm run lint:rules` 报「提示 41 条」，但脚本只打前 20 条（`scripts/check-web-rules.mjs:74` 有 `soft.slice(0,20)`）。真实构成是 **39 处 `outline-none` 无替代 + `index.css` 两条超长过渡**。
+- 39 处按行号补 `focus-visible:ring-2 focus-visible:ring-inset <ring>`，`outline-none` 本身保留：后台深色 6 页用 `ring-indigo-light/70`，社区纸面 `TopicsPage` 用 `ring-indigo/60`。用 `ring-inset` 而不是 `ring-offset`，输入框外就不压白边。
+- `index.css`：`.bm-drop::after` 340ms→280ms、`.bm-drop-search` 420ms→300ms，贝塞尔不动。
+- 结果：软提示 **41 → 0**、硬违规 0；build 四步过；57 文件 302 用例全绿；产物 `index-DvdtaCHY.js`。
+
+### B2 令牌收口 — 达标（rgba 留待）
+
+- `grep -rnE "#[0-9a-fA-F]{3,8}" frontend/src/pages frontend/src/components | wc -l`：**改前 0 → 改后 0**。上轮 33 处 hex 已清完，这一轮没有 hex 可收。
+- 剩下 **8 条品牌色 `rgba()`**（jade/danger 的 10~12% 底、indigo 9% 线、paper 16/20% 描边、jade/danger 的 glow）尚未收成令牌。判据只看 hex，所以这一块算过；要彻底收，得在 `@theme` 新增 `--color-*-tint` 一组再改引用，**不能给已有令牌改名**。
+
+### B3 后台视觉对齐 — `9ec5621` / `009e746` / `956bd23`
+
+- 后台 `pages/admin` 实际 **20 个非测试 tsx**（不是 34 页，34 那个数大概把 ops 与其他一起算了）。
+- 字号任意值 **38 处**全部收敛到 `text-caption`（`text-[11px]` ×35、`text-[13px]` ×1、`text-[10px]` ×1、`text-[0.65rem]` ×1）。
+- 表格行高统一：`<td>/<th>` 的 `py-3` → `py-2` 共 15 处；卡片内距 `panel-ink p-3` → `p-4` 共 6 处。
+- 分三批提交（批 2 的「资源/素材/通知/反馈」核过：四页都是表单卡片、无表格，字号也无任意值，**无需改动**）。
+- **截图没做**：后台要 ADMIN 登录态，我手上只有 `user` 凭据，`/admin` 会跳走。要补就得给一个 admin 口令，或者由花蝉自己截。
+
+### B4 滚动编排四件套 — `6c4f8f7` / `d33ff72` / `2fdc240`
+
+新建 `frontend/src/lib/scrollMotion.tsx`（168 行，抄 beiming-ui `ScrollMotion.tsx` 的规则，**不引依赖**）：`useParallaxBg` / `RevealOnScroll` / `MaskReveal` / `useInView`。样式进 `index.css` 末尾。
+
+- **B4-1 视差**：`HomePage.tsx` 的 `HeroSection` 与 `ParallaxSection` 两处 `backgroundAttachment: 'fixed'` 全去掉，背景拆成独立层（`-inset-y-[8%]` 留余量，平移 ±6% 不露边），rAF 写 `translate3d`。实测 `transform`：`matrix(1,0,0,1,0,0)` → `-20.88`（y=300）→ `-62.64`（y=1200）。
+- **B4-2 顶栏**：逻辑搬进 `PublicNav` 自己的 `useEffect`（sticky 变体才启用），DOM 没动。实测 y=120 → `is-condensed` 且内层 **72px→56px**；y=700 → `is-condensed is-hidden` 且 `translateY(-57px)`；上滑到 500 → `is-hidden` 立刻消失。
+- **B4-3 渐现**：指南 / 资源 / 成员 / 活动 / 版本五处卡片挂 `RevealOnScroll`，同排 delay 递增 80ms。实测 12 个 `.motion-reveal` 里滚到即 `is-in`，`opacity 0 → 1`、`translateY 16px → 0`。
+- **B4-4 擦入**：`MaskReveal` 组件已就位，但**没有挂点**——首页资源卡只渲染标题和分类，不渲染 `coverUrl`（类型里字段是有的）。要挂就得先给资源卡加封面图，那是设计改动，留给花蝉定。
+
+### 这一轮踩到的两个坑
+
+1. **注释里写字面 `transition-all` 会被门禁拦**。`check-web-rules` 只跳过以 `//` `*` `/*` 开头的行，中文注释续行不算，`index.css:2761` 因此报了一条硬违规。改成「过渡全部属性」才过。
+2. **测 `scrollY` 恒为 0 别急着怀疑代码**：`/members` 只有 2 张卡，页面根本不够高、没得滚。换 `/guides`（4322px）才测出顶栏状态切换。
+
+### 验收
+
+- build 四步过、`lint:rules` 硬违规 0、57 文件 / 302 用例全绿。
+- 三断点 1440 / 768 / 375 横向溢出 **0**；截图 `.local-docs/audit-after-2026-12-08/motion-home-{1440,768,375}.png`。
+- 产物 `index-C1pZ2sht.js`，容器与宿主同名。
