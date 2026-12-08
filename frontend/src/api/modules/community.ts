@@ -27,7 +27,12 @@ export const getTopicPage = (params?: Record<string, string | number | undefined
 export const getTopics = async (params?: Record<string, string | number | undefined>) =>
   (await getTopicPage({ page: 1, pageSize: 100, ...params })).items
 
-export const getBoards = async () => (await get<PageResult<BoardView>>(ep.community.boards())).items
+/**
+ * 板块列表。`keyword` 真生效（名称 / slug 双匹配，忽略大小写）；
+ * ⚠ `sort` 只过白名单校验、后端实际排序仍写死 sortOrder，传了不会变序。
+ */
+export const getBoards = async (params?: Record<string, string | number | undefined>) =>
+  (await get<PageResult<BoardView>>(ep.community.boards(), { params })).items
 export const getBoard = (boardId: string) => get<BoardDetailView>(ep.community.board(boardId))
 
 // ── 帖子 ──

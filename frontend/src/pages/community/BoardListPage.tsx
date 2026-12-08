@@ -8,9 +8,9 @@
  * 详情失败时不影响整页。
  */
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Hash, LayoutGrid, Plus, Shield } from 'lucide-react'
+import { Hash, LayoutGrid, Plus, Search, Shield, X } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -23,10 +23,24 @@ import { usePermissions } from '../../hooks/usePermissions'
 import { toBoard, type CommunityBoard } from './communityAdapters'
 import { RevealOnScroll } from '../../lib/scrollMotion'
 
-async function loadBoards(): Promise<CommunityBoard[]> {
+/** 后端 publicBoards 的 sort 白名单。 */
+type BoardSort = 'sortOrder_asc' | 'lastPostAt_desc' | 'postCount_desc' | 'createdAt_desc'
+
+const BOARD_SORT_LABELS: Record<BoardSort, string> = {
+  sortOrder_asc: '默认顺序',
+  lastPostAt_desc: '最近活跃',
+  postCount_desc: '帖子最多',
+  createdAt_desc: '最新建立',
+}
+
+async function loadBoards(params: { keyword?: string; sort?: string }): Promise<CommunityBoard[]> {
   // 2026-12-03：列表接口已经带上「最新一帖」，这里不再对每个板块补一次详情请求。
   // 原来 N 个板块要发 1+N 个请求，板块越多首屏越慢，而且任何一个详情失败都得降级兜底。
-  const raw = await getBoards()
+  //
+  // 2026-12-08：`keyword`（名称 / slug 双匹配，忽略大小写）与四种 `sort`
+  // 现在都真生效 —— 后端 publicBoards 原来只校验 sort 白名单、排序写死 sortOrder，
+  // 当天一并改成按 sortKey 排，否则前端传了也是摆设。
+  const raw = await getBoards(params)
   return raw
     .map(toBoard)
     .filter((board): board is CommunityBoard => board !== null)
@@ -34,16 +48,27 @@ async function loadBoards(): Promise<CommunityBoard[]> {
 
 export function BoardListPage() {
   const { data, loading, error, run } = useRequest<CommunityBoard[]>()
+  const [keyword, setKeyword] = useState('')
+  const [keywordDraft, setKeywordDraft] = useState('')
+  const [sort, setSort] = useState<BoardSort>('sortOrder_asc')
 
   useEffect(() => {
-    run(loadBoards)
-  }, [run])
+    run(() => loadBoards({ keyword: keyword || undefined, sort }))
+  }, [run, keyword, sort])
 
   const boards = data ?? []
   const totalPosts = boards.reduce((sum, board) => sum + board.postCount, 0)
   // 管理台只对 HELPER+ 显示，普通成员看不到这个入口
   const { hasRole } = usePermissions()
   const canModerate = hasRole('HELPER')
+  // 建板块要 ADMIN/OWNER（后端 POST 只放这两档），和「管理台」（HELPER 就能进）分开。
+  const canCreateBoard = hasRole('ADMIN')
+
+  const submitKeyword = () => setKeyword(keywordDraft.trim())
+  const clearKeyword = () => {
+    setKeywordDraft('')
+    setKeyword('')
+  }
 
   return (
     <PageLayout variant="public">
@@ -60,6 +85,18 @@ export function BoardListPage() {
               >
                 <Shield size={14} />
                 管理台
+              </Link>
+            )}
+            {/* 建板块的入口：2026-12-08 花蝉问「社区的新建板块怎么还没实现」——
+                功能早在 /admin/boards，但社区页只挂了「管理台」（管帖子/评论），
+                管理员在这里找不到建板块的路径。ADMIN+ 才显示（后端 POST 只放 ADMIN/OWNER）。 */}
+            {canCreateBoard && (
+              <Link
+                to={ROUTES.ADMIN_BOARDS}
+                className="btn-ink-ghost text-xs inline-flex items-center gap-2"
+              >
+                <Plus size={14} />
+                新建板块
               </Link>
             )}
             <Link
@@ -80,6 +117,66 @@ export function BoardListPage() {
         }
       />
 
+      {/* 板块搜索：走后端 keyword（名称 / slug 双匹配）。板块多了才看得出用处，
+          但现在就摆上，比日后被人问「为什么社区不能搜」好。 */}
+      <form
+        className="mb-4 flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submitKeyword()
+        }}
+      >
+        <label htmlFor="board-keyword" className="sr-only">
+          搜索板块
+        </label>
+        <input
+          id="board-keyword"
+          type="search"
+          value={keywordDraft}
+          onChange={(event) => setKeywordDraft(event.target.value)}
+          placeholder="搜索板块名称"
+          maxLength={40}
+          className="h-8 w-56 rounded-sm border border-rim bg-transparent px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:border-indigo"
+        />
+        <button
+          type="submit"
+          className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-rim px-3 text-xs text-text-muted transition-colors hover:border-indigo hover:text-indigo"
+        >
+          <Search size={13} />
+          搜索
+        </button>
+        {keyword && (
+          <button
+            type="button"
+            onClick={clearKeyword}
+            className="inline-flex items-center gap-1 text-xs text-text-muted transition-colors hover:text-ochre"
+          >
+            <X size={12} />
+            清除
+          </button>
+        )}
+      </form>
+
+      {/* 排序：板块多起来才有意义（现在只有 1 个），但接口四种排序都真生效了，
+          摆出来让「能不能排」这件事可见。 */}
+      <div className="mb-4 flex flex-wrap items-center gap-1" role="group" aria-label="板块排序">
+        {(Object.keys(BOARD_SORT_LABELS) as BoardSort[]).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setSort(mode)}
+            aria-pressed={sort === mode}
+            className={`text-xs px-3 py-1 border transition-colors ${
+              sort === mode
+                ? 'border-indigo text-indigo bg-indigo/15'
+                : 'border-rim text-text-muted hover:text-text-secondary'
+            }`}
+          >
+            {BOARD_SORT_LABELS[mode]}
+          </button>
+        ))}
+      </div>
+
       {/* 骨架（2026-12-08）：原来只有一行「正在加载板块」，四列网格突然长出内容会跳一下。
           按真实卡片的骨相铺 4 块，加载完原位替换。 */}
       {loading && (
@@ -99,10 +196,23 @@ export function BoardListPage() {
       )}
 
       {!loading && error && (
-        <ErrorState message="板块加载失败，请稍后重试。" onRetry={() => run(loadBoards)} />
+        <ErrorState
+          message="板块加载失败，请稍后重试。"
+          onRetry={() => run(() => loadBoards({ keyword: keyword || undefined, sort }))}
+        />
       )}
 
-      {!loading && !error && boards.length === 0 && (
+      {!loading && !error && boards.length === 0 && (keyword ? (
+        <EmptyState
+          title="没有匹配的板块"
+          text={`没有名称或地址包含「${keyword}」的板块，换个词试试。`}
+          action={
+            <button type="button" onClick={clearKeyword} className="btn-ink-ghost text-xs mt-2">
+              清除搜索
+            </button>
+          }
+        />
+      ) : (
         <EmptyState
           title="暂无板块"
           text="社区尚未开放板块。"
@@ -116,7 +226,7 @@ export function BoardListPage() {
             </Link>
           }
         />
-      )}
+      ))}
 
       {!loading && !error && boards.length > 0 && (
         <>

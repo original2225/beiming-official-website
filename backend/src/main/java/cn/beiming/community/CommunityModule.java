@@ -914,15 +914,39 @@ class CommunityStore {
     Map<String, Object> publicBoards(Map<String, String> query) {
         int page = page(query);
         int pageSize = pageSize(query);
-        sort(query, Set.of("sortOrder_asc", "lastPostAt_desc", "postCount_desc", "createdAt_desc"), "sortOrder_asc");
+        String sortKey = sort(query, Set.of("sortOrder_asc", "lastPostAt_desc", "postCount_desc", "createdAt_desc"), "sortOrder_asc");
         String visibility = enumQuery(query, "visibility", VISIBILITIES);
         String keyword = lower(query.get("keyword"));
+        // 2026-12-08：原来只校验了 sort 白名单，排序却写死 sortOrder —— 前端传了也不会变序。
+        // `postCount` 不在 BoardRecord 上（是 boardView 每次现算的已发布帖数），
+        // 所以按帖数排要先单独数一遍，不能拿字段比。
+        Map<String, Integer> approvedCounts = null;
+        if ("postCount_desc".equals(sortKey)) {
+            approvedCounts = new java.util.HashMap<>();
+            for (PostRecord post : posts.values()) {
+                if (!"APPROVED".equals(post.status)) continue;
+                approvedCounts.merge(post.boardId, 1, Integer::sum);
+            }
+        }
+        final Map<String, Integer> counts = approvedCounts;
+        // 时间字段用「空串」当缺失值并反序：nulls 若排最前，没活跃的板块会顶到第一页。
+        java.util.Comparator<BoardRecord> order = switch (sortKey) {
+            case "lastPostAt_desc" -> java.util.Comparator
+                    .comparing((BoardRecord b) -> Objects.toString(b.lastPostAt, ""), java.util.Comparator.reverseOrder());
+            case "postCount_desc" -> java.util.Comparator
+                    .comparingInt((BoardRecord b) -> counts.getOrDefault(b.boardId, 0))
+                    .reversed()
+                    .thenComparingInt(b -> b.sortOrder);
+            case "createdAt_desc" -> java.util.Comparator
+                    .comparing((BoardRecord b) -> Objects.toString(b.createdAt, ""), java.util.Comparator.reverseOrder());
+            default -> java.util.Comparator.comparingInt((BoardRecord b) -> b.sortOrder);
+        };
         List<Map<String, Object>> rows = boards.values().stream()
                 .filter(board -> "ACTIVE".equals(board.status))
                 .filter(board -> visibility == null || visibility.equals(board.visibility))
                 .filter(board -> "PUBLIC".equals(board.visibility))
                 .filter(board -> keyword == null || board.name.toLowerCase().contains(keyword) || board.slug.toLowerCase().contains(keyword))
-                .sorted(Comparator.comparingInt(board -> board.sortOrder))
+                .sorted(order)
                 .map(this::boardView)
                 .toList();
         return pageRows(rows, page, pageSize);
