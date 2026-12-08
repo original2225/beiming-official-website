@@ -2582,7 +2582,8 @@ class AuthStore implements AuthSessionResolver {
         }
         return new AuthSessionResolver.ResolvedSession(
                 user.id, user.username, primaryRole(user.roles), List.copyOf(user.permissions),
-                user.minecraftBinding == null ? null : minecraftBindingMap(user.minecraftBinding));
+                user.minecraftBinding == null ? null : minecraftBindingMap(user.minecraftBinding),
+                user.displayName == null || user.displayName.isBlank() ? user.username : user.displayName);
     }
 
     /** 角色优先级 OWNER > ADMIN > HELPER > USER，与前端 mapBackendUser 保持一致 */

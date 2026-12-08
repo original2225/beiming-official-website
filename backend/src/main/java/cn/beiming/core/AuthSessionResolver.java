@@ -38,6 +38,16 @@ public interface AuthSessionResolver {
      * {@code 47012 exam handoff incompatible}（考试会话的 minecraftBinding 为空）。
      */
     record ResolvedSession(String userId, String username, String role, List<String> permissions,
-                           java.util.Map<String, Object> minecraftBinding) {
+                           java.util.Map<String, Object> minecraftBinding, String displayName) {
+
+        /**
+         * 兼容旧签名：五参构造把 displayName 缺省成 username。
+         * 只给测试与老调用方用；生产路径必须走六参，把 auth_users.display_name 带上，
+         * 否则下游（社区发帖等）拿不到真名，只能拿 userId 顶替 —— 帖子作者会显示成 usr_ 长串。
+         */
+        public ResolvedSession(String userId, String username, String role, List<String> permissions,
+                        java.util.Map<String, Object> minecraftBinding) {
+            this(userId, username, role, permissions, minecraftBinding, username);
+        }
     }
 }

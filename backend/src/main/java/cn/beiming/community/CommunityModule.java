@@ -3641,7 +3641,11 @@ class TestCommunityAuthProvider {
         if (resolved == null) return null;
         Set<String> roles = new LinkedHashSet<>();
         if (resolved.role() != null && !resolved.role().isBlank()) roles.add(resolved.role());
-        return new CommunityUser(resolved.userId(), resolved.userId(), roles, "ACTIVE", "REAL_SESSION");
+        // 用真名而不是 userId：displayNameSnapshot 会落库、会在帖子上显示，
+        // 拿 userId 顶替就会显示成 usr_ 长串（2026-12-09 花蝉反馈的「作者显示成测试账号」）。
+        String displayName = resolved.displayName() == null || resolved.displayName().isBlank()
+                ? resolved.userId() : resolved.displayName();
+        return new CommunityUser(resolved.userId(), displayName, roles, "ACTIVE", "REAL_SESSION");
     }
 
     private CommunityUser local(String userId, String displayName, Set<String> roles, String status) {
