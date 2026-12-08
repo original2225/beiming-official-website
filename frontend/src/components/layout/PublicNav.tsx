@@ -268,17 +268,26 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
             {examGate.show && (
               <Link
                 to={ROUTES.EXAM}
-                className={`relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm transition-colors
+                aria-current={isActive(ROUTES.EXAM) ? 'page' : undefined}
+                className={`group relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm
+                  transition-colors duration-150
                   focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
-                  ${isActive(ROUTES.EXAM) ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+                  ${isActive(ROUTES.EXAM)
+                    ? 'text-text-primary'
+                    : 'text-nav-muted hover:text-text-primary hover:bg-ink/[0.06]'}`}
               >
                 {examGate.reviewer ? '考核台' : '考核'}
                 {!examGate.reviewer && !examGate.passed && (
                   <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ochre" aria-hidden="true" />
                 )}
-                {isActive(ROUTES.EXAM) && (
-                  <span className="absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full bg-ink" />
-                )}
+                {/* 2026-12-08：原来这一项完全没有悬停下划线、hover 也不给底色，
+                    是顶栏里唯一「移上去没反应」的按钮（花蝉报「交互和顶栏其他按钮不一样」）。
+                    现在和 NAV_LINKS 用同一套：未激活靠 group-hover 出现，激活常亮。 */}
+                <span
+                  className={`pointer-events-none absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full
+                    bg-ink transition-transform duration-150 origin-left
+                    ${isActive(ROUTES.EXAM) ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'}`}
+                />
               </Link>
             )}
 
