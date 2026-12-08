@@ -2029,3 +2029,49 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 
 
+
+## 2026-12-08 18:0x 顶栏纸面主题修复 + 社区筛选与建板块入口
+
+花蝉报三件事：顶栏下方一段模糊边框难看、社区新建板块/话题功能有没有、筛选能不能加。
+
+**① 顶栏那条「模糊边框」= CSS 优先级 bug，不是阴影问题。**
+`.paper-light .bm-nav` 的选择器特异性是 (0,2,0)，被上面第 785 行
+`nav.bm-nav:not(.bm-nav-overlay)` 的 (0,2,1) 压住 —— **整块浅色玻璃规则从上线起
+就没生效过**。登录后顶栏一直是深色玻璃压在米色纸面上，底边 `blur(22px)` 把深色
+边缘晕开，就是那条发虚的边。同一块还把文字变量改成墨色，深底墨字对比度也差。
+
+两处修：选择器改成 `.paper-light nav.bm-nav:not(.bm-nav-overlay)`（与深色同档且
+更具体）；补 `--color-nav-muted: #4A4A4A`（全局 `#CFCABE` 是深色顶栏专用，
+浅底上实测 `rgb(207,202,190)`、对比度不到 2:1，整排导航像消失）。
+提交 `6c17d72`。
+
+判据：纸面下层 bg `rgba(247,245,240,0.62)`、导航链接 `rgb(74,74,74)`、
+纵向像素 234→232 平滑无断层。**未登录深色主题不受影响**。
+
+**② 新建板块**：功能一直在 `/admin/boards`（342 行、完整表单），
+社区页只挂「管理台」（→ `/community/moderation`，管帖子/评论），所以在那儿找不到。
+本轮给 ADMIN+ 在社区页补「新建板块」按钮直达 `/admin/boards`。
+`hasRole('ADMIN')` 是等级比较，OWNER 一样过，与后端 `POST` 只放 ADMIN/OWNER 对齐。
+
+**③ 筛选**：补的是后端**早已支持、前端从没用上**的参数。
+- 帖子列表：`type`（七种）、`keyword`（标题+正文）、排序 2 → 4 种
+  （最新 `createdAt_desc` / 最热 `likeCount_desc` / 最多浏览 `viewCount_desc` /
+  最近回复 `lastCommentAt_desc`）
+- 板块列表：`keyword`（名称/slug 双匹配）、四种排序
+- 筛选态全部写进 URL（`tag` / `type` / `q`），切条件把页码归 1；
+  空态分「没有匹配」与「还没有」两态，筛选态给「清除筛选」
+
+**顺带修真 bug**：后端 `publicBoards` 只校验 `sort` 白名单、排序写死 `sortOrder`
+（与活动模块 `8f8b22b` 同一个毛病）。改成按 `sortKey` 真排序；
+`postCount` 不在 `BoardRecord` 上（`boardView` 现算），`postCount_desc` 要先单独数一遍
+已发布帖。
+
+**判据（真容器，不是只看测试）**：库里造 QUESTION/GUIDE 两篇不同关键词的帖 →
+`type=QUESTION` 只回那篇、`keyword=zebra`/`penguin` 各自命中（验完已删）；
+`sort=bogus` → `400/40003`；浏览器点「问答」实发 `type=QUESTION`、
+点「帖子最多」实发 `sort=postCount_desc`。社区 6 文件 27 用例全绿，tsc exit 0。
+提交 `ca3512e`。
+
+**坑**：`community_posts` 直接 `delete` 后接口仍返回旧帖 —— 内存态优先，
+必须 `restart backend` 重新水合。「管理台」与「新建板块」是两个不同权限档
+（HELPER vs ADMIN），别合并。
