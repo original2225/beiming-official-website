@@ -7,7 +7,7 @@
  *   - 切到「举报队列」tab → 空态文案变「没有待处理的举报」
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const empty = { items: [], total: 0 }
