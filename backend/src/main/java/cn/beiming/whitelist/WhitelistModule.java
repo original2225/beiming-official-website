@@ -270,6 +270,20 @@ class WhitelistController {
         return ok(store.remove(actor, applicationId, bodyOrEmpty(body), request));
     }
 
+    /**
+     * 观察期人工判定（花蝉 2026-12-08 定）。
+     * <p>3 周观察期到期后，由协助者（HELPER）或更高角色判定「转正 / 淘汰」。
+     * <b>系统不会自动转正</b>——这一刀必须由人下。body：{@code {"result":"PASSED"|"FAILED","comment":"..."}}。
+     */
+    @PatchMapping("/admin/applications/{applicationId}/probation")
+    Map<String, Object> decideProbation(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String applicationId,
+                                        @RequestBody(required = false) Map<String, Object> body,
+                                        HttpServletRequest request) {
+        WhitelistUser actor = auth.requireAny(authorization, request, "HELPER", "ADMIN", "OWNER");
+        return ok(store.decideProbation(actor, applicationId, bodyOrEmpty(body), request));
+    }
+
     @PostMapping("/admin/applications/{applicationId}/reopen")
     Map<String, Object> reopen(@RequestHeader(value = "Authorization", required = false) String authorization,
                                @PathVariable String applicationId,
@@ -329,6 +343,20 @@ class WhitelistController {
 class WhitelistStore {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WhitelistStore.class);
     private static final String NOW = "2026-05-23T12:00:00Z";
+
+    /** 观察期长度：3 周（花蝉 2026-12-08 定）。到期后人工判定，不自动转正。 */
+    private static final java.time.Duration PROBATION_DURATION = java.time.Duration.ofDays(21);
+
+    /**
+     * 观察期专用的真实时钟。
+     * <p>本类的 {@link #NOW} 是固定的演示/测试时间（2026-05-23），只能给 seed 数据用。
+     * 观察期的「到期没到期」如果拿它算，永远算出「早就过期了」——所以这里单独取真实时间。
+     * 不动既有 {@code NOW} 的其它引用，避免把几十条测试的时间窗口一起打红。
+     * （2026-12-08 知识库：写死日期 + 与 now 比较 = 定时炸弹）
+     */
+    private static String nowIso() {
+        return java.time.Instant.now().toString();
+    }
     private static final Set<String> APPLICATION_STATUSES = Set.of("DRAFT", "PENDING_REVIEW", "UNDER_REVIEW", "NEEDS_SUPPLEMENT", "SUPPLEMENT_SUBMITTED", "APPROVAL_BLOCKED", "APPROVED", "REJECTED", "WITHDRAWN", "REMOVED", "REAPPLYING", "ARCHIVED");
     private static final Set<String> RESULTS = Set.of("PENDING", "NEEDS_SUPPLEMENT", "APPROVED", "REJECTED", "WITHDRAWN", "REMOVED");
     private static final Set<String> DIRECTIONS = Set.of("REDSTONE", "LATE_GAME", "BUILDING", "GENERAL");
@@ -511,6 +539,12 @@ class WhitelistStore {
         app.rejectedAt = stringValue(row.get("rejectedAt"));
         app.withdrawnAt = stringValue(row.get("withdrawnAt"));
         app.archivedAt = stringValue(row.get("archivedAt"));
+        // 观察期：少这两处就会「库里对、接口永远 NOT_STARTED」（知识库：加字段要动四处）
+        app.probationStartedAt = stringValue(row.get("probationStartedAt"));
+        app.probationResult = stringValue(row.get("probationResult"));
+        app.probationDecidedAt = stringValue(row.get("probationDecidedAt"));
+        app.probationDecidedBy = stringValue(row.get("probationDecidedBy"));
+        app.probationComment = stringValue(row.get("probationComment"));
         return app;
     }
 
@@ -685,6 +719,7 @@ class WhitelistStore {
         app.status = "APPROVED";
         app.result = "APPROVED";
         app.approvedAt = NOW;
+        app.probationStartedAt = nowIso();
         app.profileActivation = linkedMap("status", "ACTIVATED",
                 "memberId", activation == null ? "member-" + app.userId : activation.memberId(),
                 "profileStatus", activation == null ? "ACTIVE" : activation.profileStatus(),
@@ -1024,6 +1059,7 @@ class WhitelistStore {
                 app.status = "APPROVED";
                 app.result = "APPROVED";
                 app.approvedAt = NOW;
+                app.probationStartedAt = nowIso();
                 app.profileActivation = linkedMap("status", "ACTIVATED", "memberId", "member-" + app.userId,
                         "profileStatus", "ACTIVE", "calledAt", NOW, "failureCode", null, "failureReason", null);
                 app.attendanceHandoff = handoffView(app);
@@ -1054,6 +1090,7 @@ class WhitelistStore {
             app.status = "APPROVED";
             app.result = "APPROVED";
             app.approvedAt = NOW;
+            app.probationStartedAt = nowIso();
             app.profileActivation = linkedMap("status", activation.status(), "memberId", activation.memberId(),
                     "profileStatus", activation.profileStatus(), "calledAt", NOW, "failureCode", null, "failureReason", null);
             app.attendanceHandoff = handoffView(app);
@@ -1112,6 +1149,43 @@ class WhitelistStore {
         Map<String, Object> value = view(app, true);
         remember(actor.userId(), "reject:" + applicationId, body, value);
         persistence.persistApplicationWrite(request, actor.userId(), actorRole(actor), "whitelist.reject", "WHITELIST_REJECTED", before, app.status, "reject", idempotencyKey(body), canonical(body), whitelistPersistenceView(app), value, 200);
+        return value;
+    }
+
+    /**
+     * 观察期人工判定（花蝉 2026-12-08 定）。
+     * <p>只允许对「已通过审核、观察期已满 3 周」的申请判定——没到期就判等于绕过观察期。
+     * 允许重复判（改判），但要留痕。判定结果是 PASSED（转正）或 FAILED（淘汰）。
+     * 系统不自动转正，这一刀必须人下。
+     */
+    synchronized Map<String, Object> decideProbation(WhitelistUser actor, String applicationId, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        String result = string(body.get("result"));
+        if (!Set.of("PASSED", "FAILED").contains(result)) throw new WhitelistException(400, 40001, "invalid probation result");
+        String comment = string(body.get("comment"));
+        if (comment != null && comment.length() > 1000) throw new WhitelistException(400, 40001, "comment too long");
+        WhitelistApplicationRecord app = require(applicationId);
+        IdempotencyRecord existing = replay(actor.userId(), "probation:" + applicationId, body);
+        if (existing != null) return existing.value();
+        if (!"APPROVED".equals(app.status)) throw new WhitelistException(409, 44014, "state conflict");
+        // 必须真的到期了才能判。没满 3 周就判 = 观察期形同虚设。
+        Map<String, Object> probation = probationView(app);
+        if (!Set.of("DUE", "PASSED", "FAILED").contains(String.valueOf(probation.get("stage")))) {
+            throw new WhitelistException(409, 44015, "probation not due yet");
+        }
+        failBeforeWrite(request);
+        String before = app.probationResult == null ? "PENDING" : app.probationResult;
+        app.probationResult = result;
+        app.probationDecidedAt = nowIso();
+        app.probationDecidedBy = actor.userId();
+        app.probationComment = comment;
+        app.updatedAt = NOW;
+        audit(actor, app.applicationId, "WHITELIST_PROBATION_" + result, "MEDIUM", before, result, "probation decision");
+        Map<String, Object> value = view(app, true);
+        remember(actor.userId(), "probation:" + applicationId, body, value);
+        persistence.persistApplicationWrite(request, actor.userId(), actorRole(actor), "whitelist.probation",
+                "WHITELIST_PROBATION_" + result, before, result, "probation decision",
+                idempotencyKey(body), canonical(body), whitelistPersistenceView(app), value, 200);
         return value;
     }
 
@@ -1316,7 +1390,8 @@ class WhitelistStore {
                 "approvedAt", app.approvedAt,
                 "rejectedAt", app.rejectedAt,
                 "withdrawnAt", app.withdrawnAt,
-                "archivedAt", app.archivedAt);
+                "archivedAt", app.archivedAt,
+                "probation", probationView(app));
         if (admin) {
             row.put("internalNote", app.internalNote);
             row.put("removalReason", app.removalReason);
@@ -1325,6 +1400,59 @@ class WhitelistStore {
             if (app.attendanceHandoff != null) row.put("attendanceInitializationStatus", app.attendanceHandoff.get("initializationStatus"));
         }
         return row;
+    }
+
+    /**
+     * 观察期视图（花蝉 2026-12-08 定的业务规则）。
+     * <p>3 周观察期：审核通过后自动开始，到期后由协助者人工判定「转正 / 淘汰」，
+     * <b>系统不自动转正</b>——所以这里只算出「现在处于哪个阶段」，从不下结论。
+     *
+     * <p>阶段是【时间算出来的】，不落库：
+     * <ul>
+     *   <li>{@code NOT_STARTED}：还没通过审核，或老数据没有起点</li>
+     *   <li>{@code ON_PROBATION}：观察中，{@code daysLeft} 还有几天到期</li>
+     *   <li>{@code DUE}：已满 3 周，等协助者判定（{@code daysOverdue} 超期几天）</li>
+     *   <li>{@code PASSED}：已判转正</li>
+     *   <li>{@code FAILED}：已判淘汰</li>
+     * </ul>
+     * 为什么不存阶段列：进程停机几天没人扫，存的状态就停在旧值（知识库
+     * 「到期判定不能做成定时任务」）。读取时用 now() 与起点比较永远是准的。
+     */
+    private Map<String, Object> probationView(WhitelistApplicationRecord app) {
+        String stage;
+        Long daysLeft = null;
+        Long daysOverdue = null;
+        String dueAt = null;
+        if (app.probationResult != null) {
+            // 已经人工判过了，判定结果优先于时间计算。
+            stage = app.probationResult;
+        } else if (app.probationStartedAt != null && !app.probationStartedAt.isBlank()) {
+            java.time.Instant start = java.time.Instant.parse(app.probationStartedAt);
+            java.time.Instant due = start.plus(PROBATION_DURATION);
+            java.time.Instant now = java.time.Instant.now();
+            dueAt = due.toString();
+            if (now.isBefore(due)) {
+                stage = "ON_PROBATION";
+                // 向上取整：还剩 3 天半显示 4 天，避免「明明还有一会儿却显示 0 天」
+                long seconds = java.time.Duration.between(now, due).getSeconds();
+                daysLeft = (seconds + 86399) / 86400;
+            } else {
+                stage = "DUE";
+                daysOverdue = java.time.Duration.between(due, now).toDays();
+            }
+        } else {
+            stage = "NOT_STARTED";
+        }
+        return linkedMap(
+                "stage", stage,
+                "startedAt", app.probationStartedAt,
+                "dueAt", dueAt,
+                "daysLeft", daysLeft,
+                "daysOverdue", daysOverdue,
+                "result", app.probationResult,
+                "decidedAt", app.probationDecidedAt,
+                "decidedBy", app.probationDecidedBy,
+                "comment", app.probationComment);
     }
 
     private Map<String, Object> resultView(WhitelistApplicationRecord app) {
@@ -1440,6 +1568,7 @@ class WhitelistStore {
         app.submittedAt = NOW;
         app.reviewedAt = NOW;
         app.approvedAt = NOW;
+        app.probationStartedAt = nowIso();
         app.reviewerUserId = actor.userId();
         app.reviewerDisplayNameSnapshot = actor.displayName();
         app.reviewComment = stringOrDefault(body.get("reviewComment"), "管理员后台直接录入");
@@ -1877,6 +2006,13 @@ class WhitelistApplicationRecord {
     String rejectedAt;
     String withdrawnAt;
     String archivedAt;
+    /** 观察期起点（审核通过那一刻写一次）。3 周后到期，由协助者人工判定，系统不自动转正。 */
+    String probationStartedAt;
+    /** 人工判定结果：null=未判定 / PASSED=转正 / FAILED=淘汰。 */
+    String probationResult;
+    String probationDecidedAt;
+    String probationDecidedBy;
+    String probationComment;
 }
 
 class WhitelistException extends RuntimeException {

@@ -76,7 +76,14 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
                        supplement_request::text AS supplement_request, profile_activation::text AS profile_activation,
                        attendance_handoff::text AS attendance_handoff, notification_status, notification_failure::text AS notification_failure,
                        removed_at, removed_by, removal_reason, reapply_required, next_exam_attempt_type,
-                       created_at, updated_at, submitted_at, reviewed_at, approved_at, rejected_at, withdrawn_at, archived_at
+                       created_at, updated_at, submitted_at, reviewed_at, approved_at, rejected_at, withdrawn_at, archived_at,
+                       -- 观察期时间列必须转成 ISO-8601：PG 的 timestamptz 直接 toString 是
+                       -- "2026-11-16 15:38:23.833869"（空格分隔、无时区），Java 的 Instant.parse 只吃
+                       -- "2026-11-16T15:38:23.833869Z"，直接喂会 DateTimeParseException → 整个接口 500。
+                       to_char(probation_started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS probation_started_at,
+                       probation_result,
+                       to_char(probation_decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS probation_decided_at,
+                       probation_decided_by, probation_comment
                   FROM whitelist_applications
                  ORDER BY created_at
                 """);
@@ -122,6 +129,11 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
             app.put("rejectedAt", stringOf(row.get("rejected_at")));
             app.put("withdrawnAt", stringOf(row.get("withdrawn_at")));
             app.put("archivedAt", stringOf(row.get("archived_at")));
+            app.put("probationStartedAt", stringOf(row.get("probation_started_at")));
+            app.put("probationResult", row.get("probation_result"));
+            app.put("probationDecidedAt", stringOf(row.get("probation_decided_at")));
+            app.put("probationDecidedBy", row.get("probation_decided_by"));
+            app.put("probationComment", row.get("probation_comment"));
             applications.add(app);
         }
         return applications;
@@ -156,8 +168,8 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
 
     private void upsertApplication(Map<String, Object> app) {
         jdbc.update("""
-                INSERT INTO whitelist_applications(id, application_id, exam_session_id, onboarding_application_id, exam_handoff_version, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, server_type, qq_group_nickname, attempt_type, status, result, materials_payload, score_summary, exam_passed_at, reviewer_user_id, reviewer_display_name_snapshot, review_comment, internal_note, supplement_request, profile_activation, attendance_handoff, notification_status, notification_failure, removed_at, removed_by, removal_reason, reapply_required, next_exam_attempt_type, created_at, updated_at, submitted_at, reviewed_at, approved_at, rejected_at, withdrawn_at, archived_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO whitelist_applications(id, application_id, exam_session_id, onboarding_application_id, exam_handoff_version, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, server_type, qq_group_nickname, attempt_type, status, result, materials_payload, score_summary, exam_passed_at, reviewer_user_id, reviewer_display_name_snapshot, review_comment, internal_note, supplement_request, profile_activation, attendance_handoff, notification_status, notification_failure, removed_at, removed_by, removal_reason, reapply_required, next_exam_attempt_type, created_at, updated_at, submitted_at, reviewed_at, approved_at, rejected_at, withdrawn_at, archived_at, probation_started_at, probation_result, probation_decided_at, probation_decided_by, probation_comment)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (application_id) DO UPDATE SET
                     status = EXCLUDED.status,
                     result = EXCLUDED.result,
@@ -184,7 +196,12 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
                     approved_at = EXCLUDED.approved_at,
                     rejected_at = EXCLUDED.rejected_at,
                     withdrawn_at = EXCLUDED.withdrawn_at,
-                    archived_at = EXCLUDED.archived_at
+                    archived_at = EXCLUDED.archived_at,
+                    probation_started_at = EXCLUDED.probation_started_at,
+                    probation_result = EXCLUDED.probation_result,
+                    probation_decided_at = EXCLUDED.probation_decided_at,
+                    probation_decided_by = EXCLUDED.probation_decided_by,
+                    probation_comment = EXCLUDED.probation_comment
                 """, UUID.randomUUID(), text(app, "applicationId"), text(app, "examSessionId"), text(app, "onboardingApplicationId"),
                 intValue(app.get("examHandoffVersion"), 1), intValue(app.get("onboardingHandoffVersion"), 1), text(app, "userId"), text(app, "displayNameSnapshot"),
                 json(app.get("minecraftBindingSnapshot")), text(app, "reviewDirection"), text(app, "serverType"), text(app, "qqGroupNickname"), text(app, "attemptType"), text(app, "status"), text(app, "result"),
@@ -192,7 +209,9 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
                 text(app, "reviewComment"), text(app, "internalNote"), json(app.get("supplementRequest")), json(app.get("profileActivation")), json(app.get("attendanceHandoff")),
                 text(app, "notificationStatus"), json(app.get("notificationFailure")), ts(text(app, "removedAt")), text(app, "removedBy"), text(app, "removalReason"),
                 Boolean.TRUE.equals(app.get("reapplyRequired")), text(app, "nextExamAttemptType"), ts(text(app, "createdAt")), ts(text(app, "updatedAt")),
-                ts(text(app, "submittedAt")), ts(text(app, "reviewedAt")), ts(text(app, "approvedAt")), ts(text(app, "rejectedAt")), ts(text(app, "withdrawnAt")), ts(text(app, "archivedAt")));
+                ts(text(app, "submittedAt")), ts(text(app, "reviewedAt")), ts(text(app, "approvedAt")), ts(text(app, "rejectedAt")), ts(text(app, "withdrawnAt")), ts(text(app, "archivedAt")),
+                ts(text(app, "probationStartedAt")), text(app, "probationResult"),
+                ts(text(app, "probationDecidedAt")), text(app, "probationDecidedBy"), text(app, "probationComment"));
     }
 
     private void insertStateEvent(HttpServletRequest request, String actorUserId, String applicationId, String action, String beforeStatus, String afterStatus, String reason, Map<String, Object> payload) {
@@ -287,8 +306,22 @@ public class WhitelistPostgresPersistence implements WhitelistPersistence {
         return row;
     }
 
+    /**
+     * 字符串 → OffsetDateTime。必须兜住两种格式：
+     *   - 本服务自己写的 ISO：{@code 2026-12-04T19:03:22.760Z}
+     *   - psql / 早期 seed 写的：{@code 2026-05-23 12:00:00.0}（空格分隔、无时区）
+     * 只认前者会让「读回整行再写回」的路径（观察期判定、归档、状态流转）在遇到历史行时 500。
+     * 知识库 2026-11-29：psql 直插的行必炸，接口自己写的行不炸，表现像「偶发 500」。
+     */
     private OffsetDateTime ts(String value) {
-        return value == null || value.isBlank() || "null".equals(value) ? null : OffsetDateTime.parse(value);
+        if (value == null || value.isBlank() || "null".equals(value)) return null;
+        try {
+            return OffsetDateTime.parse(value);
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // 老格式：空格分隔、无时区，按 UTC 解释（这类值本来就是按 UTC 写进去的）
+            return java.time.LocalDateTime.parse(value.trim().replace(' ', 'T'))
+                    .atOffset(java.time.ZoneOffset.UTC);
+        }
     }
 
     private int intValue(Object value, int fallback) {

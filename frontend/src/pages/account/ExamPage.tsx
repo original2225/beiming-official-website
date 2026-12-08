@@ -42,6 +42,7 @@ import { notify } from '../../notify/notifyStore'
 import { describeApiError } from '../../api/errorMessages'
 import { EXAM_STATUS_LABELS, EXAM_STATUS_TONE } from '../../constants/admission'
 import { ApiError } from '../../types/api'
+import type { WhitelistProbationView } from '../../types/view-models'
 import type {
   ExamAnswerView,
   ExamQuestionView,
@@ -342,7 +343,7 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
   const [examNotice, setExamNotice] = useState('')
 
   // 进度链要两份数据：当前入服申请 + 最近一场考核（花蝉 2026-12-05 要的六态）。
-  const [application, setApplication] = useState<{ applicationId?: string; status?: string } | null>(null)
+  const [application, setApplication] = useState<{ applicationId?: string; status?: string; probation?: WhitelistProbationView | null } | null>(null)
   const [applicationChecked, setApplicationChecked] = useState(false)
   const [recentSession, setRecentSession] = useState<ExamSessionView | null>(null)
   /**
@@ -903,6 +904,57 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
           </div>
         )}
       </section>
+
+      {/* ── 观察期卡（花蝉 2026-12-08 定的业务规则）：审核通过后的 3 周观察期。
+           阶段由后端按时间算（stage），前端只管按 stage 显示，不自己算日期。
+           只在「已通过审核」后才出现 —— 没通过的人不该看到这张卡。 ── */}
+      {whitelistGranted && application?.probation && application.probation.stage !== 'NOT_STARTED' && (
+        <section className="panel-ink mb-4 overflow-hidden">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink/20 px-5 py-3.5">
+            <h2 className="font-display text-sm text-indigo">观察期</h2>
+            <span className="text-[11px] text-text-muted">通过审核后 3 周，到期由协助者判定是否转正</span>
+          </div>
+          <div className="px-5 py-4">
+            {application.probation.stage === 'ON_PROBATION' && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <p className="text-[13px] text-text-secondary">
+                  你正在观察期内，还有{' '}
+                  <span className="font-display text-lg text-ochre">{application.probation.daysLeft}</span>{' '}
+                  天到期。
+                </p>
+                {application.probation.dueAt && (
+                  <p className="text-[12px] text-text-muted">
+                    到期日 <TimeDisplay iso={application.probation.dueAt} />
+                  </p>
+                )}
+              </div>
+            )}
+            {application.probation.stage === 'DUE' && (
+              <p className="text-[13px] leading-7 text-text-secondary">
+                观察期已满
+                {application.probation.daysOverdue ? `（超期 ${application.probation.daysOverdue} 天）` : ''}
+                ，正在等协助者判定是否转正。系统不会自动转正，这一刀由人下。
+              </p>
+            )}
+            {application.probation.stage === 'PASSED' && (
+              <p className="text-[13px] leading-7 text-jade">
+                观察期已结束，你已转正。
+                {application.probation.decidedAt && (
+                  <span className="text-text-muted">
+                    {' '}（<TimeDisplay iso={application.probation.decidedAt} /> 判定）
+                  </span>
+                )}
+              </p>
+            )}
+            {application.probation.stage === 'FAILED' && (
+              <p className="text-[13px] leading-7 text-cinnabar">
+                观察期未通过，本次准入资格已失效。如需再次申请，请联系协助者。
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* 行动卡：深墨底承托「现在能不能点」，与纸面卡拉开层级 */}
       <section className="mb-4 overflow-hidden rounded-lg bg-indigo px-6 py-5 text-rice-50">
         {!currentChecked && <p className="text-xs text-rice-50/70">正在检查是否有进行中的考试…</p>}

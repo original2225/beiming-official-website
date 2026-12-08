@@ -237,8 +237,26 @@ export interface WhitelistApplicationView {
   approvedAt?: string | null
   rejectedAt?: string | null
   withdrawnAt?: string | null
+  /** 3 周观察期（后端按时间派生，不落库）：审核通过后自动开始，到期人工判定转正/淘汰 */
+  probation?: WhitelistProbationView | null
   /** 仅管理员详情接口返回 */
   internalNote?: string | null
+}
+
+/** 观察期视图：stage 是后端用「现在 vs 起点」算出来的，前端不要再自己算时间 */
+export interface WhitelistProbationView {
+  /** NOT_STARTED 未开始 / ON_PROBATION 观察中 / DUE 已到期待判定 / PASSED 已转正 / FAILED 已淘汰 */
+  stage: 'NOT_STARTED' | 'ON_PROBATION' | 'DUE' | 'PASSED' | 'FAILED' | string
+  startedAt?: string | null
+  dueAt?: string | null
+  /** 观察中还剩几天（向上取整），仅 ON_PROBATION 有 */
+  daysLeft?: number | null
+  /** 已到期几天，仅 DUE 有 */
+  daysOverdue?: number | null
+  result?: 'PASSED' | 'FAILED' | null
+  decidedAt?: string | null
+  decidedBy?: string | null
+  comment?: string | null
 }
 
 export interface AdminTodoView {
