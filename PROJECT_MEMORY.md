@@ -1911,3 +1911,43 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - **共享元素过渡早就接了，本轮没碰**（2026-12-08 复核，此前这里的结论写错了）：`components/common/TransitionLink.tsx` 用 `document.startViewTransition` + `flushSync(navigate)` 自己包了一跳，配套 `viewTransitionName` 四处——`GuideListPage:380` / `GuideDetailPage:279`（`guide-title-*`）、`AnnouncementListPage:123` / `AnnouncementDetailPage:101`（`ann-title-*`）。这条路 2026-11-30 就铺好、12-01 验过。
 - **不要再引入 React 19.3 的 `<ViewTransition>`**：它需要 data router + `startTransition` 才出 enter/exit 语义，而官网用的是 `<BrowserRouter><Routes>`——跟 v7 `Link viewTransition` 静默失效是同一个原因。两套并存只会打架。
 - 真正缺的只有**图片**：`GuideSummary` 没有 `coverUrl`，`cn/beiming/guide/` 里 grep `cover|image|thumb|banner|asset` 零结果——指南列表要加缩略图得给后端加字段（**改 API 契约**），而 37 篇正文目前也还没配本地图。所以封面 + `MaskReveal` 擦入这一对都先挂着，等配图真有了再一起做。
+
+## 2026-12-08 通用卷洗牌真机验收（B5 补验）
+
+上一节说「774 条全绿」只能证明没弄坏旧行为，这一节是真开卷。结论：**洗牌生效**，但顺带查出两个既有问题。
+
+### 三张卷的对比
+
+| 场次 | 卷面 | 题目 | 说明 |
+|---|---|---|---|
+| `exam-3289`（helper） | 3 题 30 分 | q-3009 / q-3015 / q-3012 | 全老题，**旧 jar** |
+| `exam-3291`（owner） | 3 题 30 分 | q-3009 / q-3015 / q-3012 | 全老题，**旧 jar**，与上一张完全相同 |
+| `exam-3293`（admin） | 3 题 30 分 | q-3009 / **q-3250** / **q-3283** | **新 jar**，2 道新题 |
+
+同一模板 `tpl-3213`、同样 3 题 30 分，换新 jar 后题目组合变了且抽到新灌的题——这就是洗牌真的在跑的判据。
+
+### 踩的坑：`docker compose build backend` 根本不编译
+
+`backend/Dockerfile` 只有 `COPY target/unified-backend-service-0.1.0-SNAPSHOT.jar`，没有 mvn 阶段。所以改完 Java 直接 `docker compose build backend` 是把**旧 jar 又拷了一遍**（build 秒完成、镜像 hash 变、代码没变）。
+
+正确顺序：`mvn package -DskipTests` → `docker compose build backend` → `up -d --force-recreate backend`。
+
+第一张第二张卷抽到一模一样的题，就是因为这个——不是洗牌没生效，是容器里跑的还是旧 jar。
+
+### 发现一（严重，未修）：模板阈值从库读回丢了，通用卷 10 分就过
+
+- 库里 `tpl-3213` 是 `pass_score=18` / `objective_pass_score=12`（SQL 确认）。
+- 但开出来的场次 `passScore=0` / `objectivePassScore=0`，于是 `objective >= passScore` 恒真：`exam-3289` 只拿 10 分就判 **PASSED**。
+- 根因在 `ExamModule.templateFromRow()`（≈731 行）：`row.get("passScore") instanceof Number ? … : 0` —— row 的 key 与数据库列名（`pass_score`）对不上，取不到就兜底成 0；创建场次时 `session.passScore = template.passScore`（937 行）把这个 0 写进每一张卷。
+- 后果：**通用卷等于没有门槛**，乱答也能进下一轮。
+- 归属：既有问题，不是这一轮引入的；本轮只记录、没动（它要改持久化层的 row 构造，属另一件事）。
+
+### 发现二（中，未修）：applicationId 重启后重新编号
+
+`"app-" + (++idSeq)` 的 `idSeq` 是内存态，后端一重启就从 1 重数。实测 helper / owner / admin 三个人拿到的都是 `app-2001`。当前靠 `userId` 区分没出事，但 `applicationId` 本该唯一——要么持久化序号，要么改成带 userId 的复合键。
+
+### 验收口径
+
+- 洗牌：同一模板不同场次出不同题 ✓，新题能抽中 ✓（q-3250 / q-3283），卷面 30 分 ✓。
+- 确定性：seed = sessionId，同一场重放必得同一套（未单独复验，靠代码保证）。
+- 残留数据：helper 的 `exam-3289`、owner 的 `exam-3291` 都已交卷（PASSED，因阈值 bug），admin 的 `exam-3293` 还是 `IN_PROGRESS`。
