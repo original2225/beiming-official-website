@@ -803,7 +803,13 @@ nav.bm-nav:not(.bm-nav-overlay) {
   border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
-.paper-light .bm-nav {
+/* ⚠ 选择器必须是 `.paper-light nav.bm-nav:not(.bm-nav-overlay)`：
+   上面第 785 行深色顶栏那条是 `nav.bm-nav:not(.bm-nav-overlay)`（0,2,1），
+   原来这里写 `.paper-light .bm-nav`（0,2,0），优先级低一档，**整块规则从来没生效过** ——
+   登录后纸面主题的顶栏一直是深色玻璃 + 0 8px 26px 黑投影，
+   压在米色纸面上晕出一条发虚的边（花蝉 2026-12-08 报「顶栏下方这段模糊边框不好看」）。
+   同时它把文字变量改成墨色，深底配墨字，对比度也差。改成同元素更具体的选择器才压得住。 */
+.paper-light nav.bm-nav:not(.bm-nav-overlay) {
   /* 2026-12-07 玻璃化：底色降透明度让 backdrop-filter 透出来，
      底下叠水墨三色色斑 + 颗粒。文字仍是墨色（白字在浅玻璃上必然看不清）。 */
   background-color: rgba(247, 245, 240, 0.62);
@@ -822,6 +828,11 @@ nav.bm-nav:not(.bm-nav-overlay) {
   --color-text-secondary: #4A4A4A;
   --color-text-muted: #5A5A5A;
   --color-ink: #1A1A1A;
+  /* 2026-12-08：导航未选中项用的是 --color-nav-muted，全局值 #CFCABE 是**深色顶栏**专用的
+     （浅米灰压在墨底上刚好）。纸面顶栏换成浅底后，这层浅米灰和纸面几乎同色，
+     实测链接 color 是 rgb(207,202,190)、对比度不到 2:1，整排导航像消失了。
+     这里跟着 text-muted 一起压深。 */
+  --color-nav-muted: #4A4A4A;
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   backdrop-filter: blur(20px) saturate(150%);
   border-bottom-color: rgba(255, 255, 255, 0.5);
