@@ -30,7 +30,7 @@ export interface RotatingNote {
   text: string
 }
 
-const DOC_SERVER_RULES =
+export const DOC_SERVER_RULES =
   'https://docs.beiming.games/1-%E5%9F%BA%E6%9C%AC%E4%BF%A1%E6%81%AF/1.2-%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%AE%88%E5%88%99.html'
 const DOC_SURVIVAL_RULES =
   'https://docs.beiming.games/2-%E5%8E%9F%E7%89%88%E7%BE%A4%E7%BB%84%E6%9C%8D/2.2-%E7%94%9F%E7%94%B5%E6%9C%8D%E6%9C%8D%E8%A7%84.html'

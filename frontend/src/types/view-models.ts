@@ -125,9 +125,39 @@ export interface RankingView {
   position?: number
 }
 
+/** 入服流程单步。后端 `OnboardingModule.steps()` 每条都带转跳地址，前端照着渲染即可。 */
+export interface OnboardingStepView {
+  key?: string
+  status?: string
+  title?: string
+  required?: boolean
+  completedAt?: string | null
+  /** 锁住的真实原因（"Confirm rules first" / "Exam not passed yet"），中文由前端翻。 */
+  blockReason?: string | null
+  targetRoute?: string
+  targetApi?: string
+}
+
 export interface OnboardingProgressView {
   currentStep?: string
   status?: string
+  /** 未登记时为 null —— 判「能不能保存方向」就靠它，别再靠 status 猜。 */
+  applicationId?: string | null
+  steps?: OnboardingStepView[]
+  reviewDirection?: string | null
+  /** 已选服型。onboarding 接口不返回它，从申请记录里带出来时才用（老接口可能没有）。 */
+  serverType?: string | null
+  rules?: { ruleContentId?: string; ruleVersion?: string; ruleTitle?: string; guideRoute?: string }
+  nextAction?: { step?: string; label?: string; targetRoute?: string; targetApi?: string }
+  blockedReason?: string | null
+  /** 确认资料这一步要展示的快照：显示名 + 绑定的游戏内身份。 */
+  displayNameSnapshot?: string | null
+  minecraftBindingSnapshot?: {
+    minecraftId?: string | null
+    minecraftUuid?: string | null
+    verifiedAt?: string | null
+    source?: string | null
+  } | null
 }
 
 export interface NextActionView {

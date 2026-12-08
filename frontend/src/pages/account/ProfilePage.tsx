@@ -41,7 +41,10 @@ const DIRECTION_LABEL: Record<string, string> = {
   GENERAL: '通用',
   REDSTONE: '红石',
   BUILDING: '建筑',
-  LATE_GAME: '后期',
+  // 2026-12-08 花蝉定：生电四个方向是红石/建筑/后勤/见习。
+  // LATE_GAME 这个后端枚举值不变（题库模板叫「生电服准入考核·后勤向」），
+  // 只把显示名从「后期」改成「后勤」。
+  LATE_GAME: '后勤',
   TRAINEE: '见习',
 }
 
