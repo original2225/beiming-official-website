@@ -11,7 +11,6 @@ import { AuthBook } from '../../components/auth/AuthBook'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { useRequest } from '../../hooks/useRequest'
-import { RevealOnScroll, useParallaxBg } from '../../lib/scrollMotion'
 import { useAuthStore } from '../../store/authStore'
 import * as pub from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
@@ -35,22 +34,15 @@ function ParallaxSection({
   id?: string
 }) {
   const isGradient = bgImage.includes('gradient') || bgImage.startsWith('url(')
-  // 视差由 rAF 写 translate3d，不再用 background-attachment: fixed
-  // （iOS Safari 无视它、移动端等于没有，而且每帧重绘整屏大图）。
-  const { wrapRef, bgRef } = useParallaxBg(6, -6)
   return (
     <section
-      ref={wrapRef}
       id={id}
-      className={`relative min-h-screen flex items-center overflow-hidden ${className}`}
+      className={`relative min-h-screen flex items-center bg-fixed bg-cover bg-center ${className}`}
+      style={{
+        backgroundImage: isGradient ? bgImage : `url(${bgImage})`,
+        backgroundAttachment: 'fixed',
+      }}
     >
-      {/* 背景单独一层：上下各留 8% 余量，平移 ±6% 才不露边。前景仍留在 z-10。 */}
-      <div
-        ref={bgRef}
-        aria-hidden="true"
-        className="motion-parallax-bg absolute inset-x-0 -inset-y-[8%] bg-cover bg-center"
-        style={{ backgroundImage: isGradient ? bgImage : `url(${bgImage})` }}
-      />
       <div className="absolute inset-0 bg-ink-900/50" />
       <div className="relative z-10 max-w-6xl mx-auto px-6 w-full py-24">
         {children}
@@ -66,7 +58,6 @@ function ParallaxSection({
 function HeroSection() {
   const { data, run } = useRequest<ServerStatusSummary>()
   const [copied, setCopied] = useState(false)
-  const { wrapRef, bgRef } = useParallaxBg(6, -6)
 
   useEffect(() => { run(() => pub.getServerOverview()) }, [run])
 
@@ -95,16 +86,12 @@ function HeroSection() {
 
   return (
     <section
-      ref={wrapRef}
-      className="relative min-h-screen flex items-center justify-center overflow-hidden"
+      className="relative min-h-screen flex items-center justify-center bg-cover bg-center"
+      style={{
+        backgroundImage: `url(${img('heroBg')})`,
+        backgroundAttachment: 'fixed',
+      }}
     >
-      {/* 视差背景层，做法与上面 ParallaxSection 同一套（替换 bg-fixed）。 */}
-      <div
-        ref={bgRef}
-        aria-hidden="true"
-        className="motion-parallax-bg absolute inset-x-0 -inset-y-[8%] bg-cover bg-center"
-        style={{ backgroundImage: `url(${img('heroBg')})` }}
-      />
       <div className="absolute inset-0 bg-gradient-to-b from-ink-900/70 via-ink-900/40 to-ink-900/70" />
       {/* 中央再压一层：背景是灰瓦和深色木结构，金色副标题直接压上去会糊成一片（实测截图对比度不足）。 */}
       <div
@@ -282,14 +269,12 @@ function GuidesResourcesBlock() {
           {gLoading && <LoadingState />}
           {!gLoading && !guides?.items?.length && <EmptyState text="暂无指南" />}
           <div className="flex flex-col gap-2">
-            {guides?.items.map((g, i) => (
-              <RevealOnScroll key={g.guideId} delay={i * 80}>
-                <Link to={`/guides/${g.guideId}`}
-                  className="block border-l-2 border-ink-600/30 pl-4 py-2 hover:border-indigo transition-colors group rounded-r-md">
-                  <span className="text-sm text-text-secondary group-hover:text-text-primary">{g.title}</span>
-                  <span className="text-xs text-text-muted ml-2">{g.category}</span>
-                </Link>
-              </RevealOnScroll>
+            {guides?.items.map((g) => (
+              <Link key={g.guideId} to={`/guides/${g.guideId}`}
+                className="border-l-2 border-ink-600/30 pl-4 py-2 hover:border-indigo transition-colors group rounded-r-md">
+                <span className="text-sm text-text-secondary group-hover:text-text-primary">{g.title}</span>
+                <span className="text-xs text-text-muted ml-2">{g.category}</span>
+              </Link>
             ))}
           </div>
         </div>
@@ -305,14 +290,12 @@ function GuidesResourcesBlock() {
           {rLoading && <LoadingState />}
           {!rLoading && !resources?.items?.length && <EmptyState text="暂无资源" />}
           <div className="grid grid-cols-2 gap-2">
-            {resources?.items.map((r, i) => (
-              <RevealOnScroll key={r.resourceId} delay={i * 80}>
-                <Link to={`/resources/${r.resourceId}`}
-                  className="block panel-ink p-3 hover:border-indigo text-center group">
-                  <p className="font-display text-xs text-text-primary group-hover:text-indigo">{r.title}</p>
-                  <p className="text-xs text-text-muted mt-1">{r.category}</p>
-                </Link>
-              </RevealOnScroll>
+            {resources?.items.map((r) => (
+              <Link key={r.resourceId} to={`/resources/${r.resourceId}`}
+                className="block panel-ink p-3 hover:border-indigo text-center group">
+                <p className="font-display text-xs text-text-primary group-hover:text-indigo">{r.title}</p>
+                <p className="text-xs text-text-muted mt-1">{r.category}</p>
+              </Link>
             ))}
           </div>
         </div>
@@ -339,16 +322,14 @@ function MembersBlock() {
       {loading && <LoadingState />}
       {!loading && !data?.items.length && <EmptyState text="暂无成员" />}
       <div className="flex flex-wrap justify-center gap-4 max-w-4xl mx-auto">
-        {data?.items.map((m, i) => (
-          <RevealOnScroll key={m.memberId} delay={i * 80} className="w-32 text-center">
-            <div className="w-full">
-              <div className="w-16 h-16 mx-auto rounded-full border border-indigo bg-surface-light flex items-center justify-center mb-2">
-                <span className="font-display text-2xl text-indigo">{m.displayName[0]}</span>
-              </div>
-              <p className="font-display text-xs text-text-primary truncate">{m.displayName}</p>
-              {m.minecraftName && <p className="text-xs text-indigo truncate">{m.minecraftName}</p>}
+        {data?.items.map((m) => (
+          <div key={m.memberId} className="w-32 text-center">
+            <div className="w-16 h-16 mx-auto rounded-full border border-indigo bg-surface-light flex items-center justify-center mb-2">
+              <span className="font-display text-2xl text-indigo">{m.displayName[0]}</span>
             </div>
-          </RevealOnScroll>
+            <p className="font-display text-xs text-text-primary truncate">{m.displayName}</p>
+            {m.minecraftName && <p className="text-xs text-indigo truncate">{m.minecraftName}</p>}
+          </div>
         ))}
       </div>
     </ParallaxSection>
@@ -376,14 +357,12 @@ function ActivityChangelogBlock() {
           </div>
           {aLoading && <LoadingState />}
           {!aLoading && !activities?.items?.length && <EmptyState text="暂无活动" />}
-          {activities?.items.map((a, i) => (
-            <RevealOnScroll key={a.activityId} delay={i * 80}>
-              <Link to={`/activities/${a.activityId}`}
-                className="flex items-center justify-between border-l-2 border-ink-600/30 pl-4 py-2 mb-1 hover:border-indigo transition-colors rounded-r-md">
-                <span className="text-sm text-text-secondary">{a.title}</span>
-                {a.registrationOpen && <span className="text-xs text-jade">报名中</span>}
-              </Link>
-            </RevealOnScroll>
+          {activities?.items.map((a) => (
+            <Link key={a.activityId} to={`/activities/${a.activityId}`}
+              className="flex items-center justify-between border-l-2 border-ink-600/30 pl-4 py-2 mb-1 hover:border-indigo transition-colors rounded-r-md">
+              <span className="text-sm text-text-secondary">{a.title}</span>
+              {a.registrationOpen && <span className="text-xs text-jade">报名中</span>}
+            </Link>
           ))}
         </div>
 
@@ -394,14 +373,12 @@ function ActivityChangelogBlock() {
           </div>
           {cLoading && <LoadingState />}
           {!cLoading && !changelogs?.items?.length && <EmptyState text="暂无更新" />}
-          {changelogs?.items?.map((c, i) => (
-            <RevealOnScroll key={c.releaseId} delay={i * 80}>
-              <Link to={`/changelog/${c.releaseId}`}
-                className="flex items-center gap-3 border-l-2 border-ink-600/30 pl-4 py-2 mb-1 hover:border-indigo transition-colors rounded-r-md">
-                <span className="font-display text-sm text-ochre">{c.versionName}</span>
-                <span className="text-sm text-text-secondary">{c.title}</span>
-              </Link>
-            </RevealOnScroll>
+          {changelogs?.items?.map((c) => (
+            <Link key={c.releaseId} to={`/changelog/${c.releaseId}`}
+              className="flex items-center gap-3 border-l-2 border-ink-600/30 pl-4 py-2 mb-1 hover:border-indigo transition-colors rounded-r-md">
+              <span className="font-display text-sm text-ochre">{c.versionName}</span>
+              <span className="text-sm text-text-secondary">{c.title}</span>
+            </Link>
           ))}
         </div>
       </div>
