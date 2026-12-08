@@ -2143,3 +2143,70 @@ OWNER/ADMIN 一样能过）。提交 `3d10d92`。
 
 **注意**：拆包只治「首次进后台下载慢」，治不了「SPA 内切页卡」—— 后者本机实测
 9ms。若花蝉说的是切页卡，得先问清他访问的是哪台机器/哪个地址。
+
+## 2026-12-08 19:0x 入服流程页重写：修 application not found + 四方向定稿
+
+### ① 「点保存显示 application not found」的根因是顺序错，不是网络错
+
+真机复现：
+```
+PATCH /api/v1/onboarding/me/direction {"reviewDirection":"REDSTONE","serverType":"SURVIVAL"}
+→ {"code":43800,"message":"application not found"}
+```
+后端 `OnboardingModule.direction()` 第一行 `requireCurrent(user)` 找不到申请记录就抛
+`404 43800`。而旧版前端**无论走到哪一步都摆着「保存选择」**，点下去必然 400。
+
+旧版还有第二个问题：**错误用 `text-jade`（绿色）渲染**，报错看着像成功。
+
+修法：按后端 `steps` 链只渲染当前该做的那一件事 —— 没到那一步就没有那个按钮。
+六种 phase：start / profile / rules / exam / direction / done。
+
+### ② 类型层丢数据：`OnboardingProgressView` 只声明了两个字段
+
+`/onboarding/me/progress` 实际返回 25 个字段（`applicationId` / `steps` / `rules` /
+`nextAction` / `displayNameSnapshot` / `minecraftBindingSnapshot` …），前端类型却只有
+`currentStep` + `status`。**这就是为什么页面只能靠 status 猜、只能硬渲染一个按钮。**
+补全类型后 `steps` 链才用得起来 —— 后端早就把「每步的 targetRoute 和 blockReason」
+给了，前端一条都没接。
+
+### ③ 四个方向：LATE_GAME 一直就是「后勤」，标签写错了
+
+花蝉 2026-12-08 定：生电服只有 红石 / 建筑 / 后勤 / 见习 四个方向。
+
+**后端枚举不用动**：`LATE_GAME` 的题库模板名本来就叫「生电服准入考核·后勤向」，
+库里有 14 道题。所以改的只是前端显示名（「后期（全物品、伪和平等）」→「后勤」），
+三处要一起改：`OnboardingPage.tsx`、`ProfilePage.tsx`、`AdminExamsPage.tsx`
+（后者 REDSTONE 原写作「生电」，一并改「红石」）。
+
+`GENERAL` 不再是生电服可选项 —— 它是整合包服走的，选整合包时前端自动提交。
+
+职责（花蝉口述，别改写成更「专业」的说法）：
+红石=设计优化维修机器 / 建筑=长期规划与建造 / 后勤=备货建造实装机器配套工程 /
+见习=最低准入门槛，没生电基础想跟着学的新手。
+
+**3 周观察期**：所有玩家审核通过后都有 3 周观察期，期满按实际表现判断是否转正。
+目前只是页面文案，**后端没有这个机制**（没有 probation 字段、没有到期判定）。
+
+### ④ 后端的 `rules.guideRoute` 是假地址
+
+返回 `/rules`，前端没有这个路由 —— 直接 `<Link to>` 就是点一下 404。
+（知识库《后台补三页》targetRoute 那条同款坑。）
+改用 `constants/rulesContent.ts` 里的 `DOC_SERVER_RULES`（已 export），
+与登录页「入服须知」同源，别在页面里另写一份。
+
+### ⑤ 视觉：与考核台同一套「二加一」骨架
+
+左栏竖引导线（圆点 + 竖线 + 步骤名 + 一行状态），右栏只放当前步。
+**左栏不能加卡片/边框/浅底** —— 花蝉 2026-12-06 定稿明确写「没有卡片、没有边框」。
+五段与右栏五个 phase 一一对应，名字必须相同（上一版左栏「确认资料与守则」、
+右栏「确认个人资料」，自己跟自己打架）。
+
+通用卷允许在登记前就考（历史数据里有这种人），所以「已通过」可能早于前面步骤
+出现 —— 标「已通过（可提前考）」，否则看着像流程错乱。
+
+### ⑥ 遗留（不在本轮，只报不改）
+
+`onboarding_applications` 表**没有 `server_type` 列** —— 服型只活在内存
+`ApplicationRecord` 里，`OnboardingPostgresPersistence` 的 INSERT 18 列里也没有它。
+容器重启后服型丢失，会退化成按 MODPACK 处理。治本要加列 + 迁移 + 读写路径，
+属改后端契约。知识库《按服型分卷》卡里 exam 表那轮（V19）只补了 exam 侧。
