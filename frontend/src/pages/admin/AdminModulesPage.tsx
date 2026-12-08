@@ -20,6 +20,7 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { getAdminModules } from '../../api/modules/admin'
 import type { AdminModuleListResponse, AdminModuleSummary } from '../../types/view-models'
+import { MODULE_KEY_LABELS, MODULE_STATUS_LABELS, STORAGE_MODE_LABELS, labelOf } from '../../constants/adminLabels'
 
 function statusTone(status?: string): string {
   if (status === 'AVAILABLE') return 'text-emerald-400'
@@ -78,19 +79,35 @@ export function AdminModulesPage() {
                   className="panel-ink block p-4 transition-colors hover:border-ink/25"
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-display text-sm text-text-primary">{module.name}</span>
-                    <span className={`text-caption ${statusTone(module.status)}`}>{module.status}</span>
+                    <span className="font-display text-sm text-text-primary">
+                      {MODULE_KEY_LABELS[module.moduleKey] ?? module.name}
+                    </span>
+                    <span className={`text-caption ${statusTone(module.status)}`}>
+                      {labelOf(MODULE_STATUS_LABELS, module.status)}
+                    </span>
                   </div>
                   <p className="mt-1 text-caption text-text-muted">{module.moduleKey}</p>
                   {module.description && (
-                    <p className="mt-2 line-clamp-2 text-xs text-text-secondary">{module.description}</p>
+                    <p className="mt-2 line-clamp-2 text-xs text-text-secondary">
+                      {/* 后端 21 个模块的 description 全是 "X management entry." 这种
+                          模板英文，没有信息量。识别出模板就按中文名重写一句，
+                          真给了别的描述（比如以后填了实际职责）就照原文显示。 */}
+                      {/ management entry\.?$/i.test(module.description)
+                        ? `${MODULE_KEY_LABELS[module.moduleKey] ?? module.name} 管理入口。`
+                        : module.description}
+                    </p>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
                     <span className={module.implemented ? 'text-text-secondary' : 'text-red-400'}>
                       {module.implemented ? '已实现' : '未实现'}
                     </span>
                     {health?.storageMode && (
-                      <span className={storageTone(health.storageMode)}>{health.storageMode}</span>
+                      <span
+                        className={storageTone(health.storageMode)}
+                        title={health.storageMode}
+                      >
+                        {labelOf(STORAGE_MODE_LABELS, health.storageMode)}
+                      </span>
                     )}
                     {health?.degraded && <span className="text-amber-400">降级</span>}
                     {(module.badgeCount ?? 0) > 0 && (
@@ -103,7 +120,7 @@ export function AdminModulesPage() {
           </div>
           <p className="mt-6 flex items-center gap-1.5 text-caption text-text-muted">
             <Boxes size={12} />
-            `IN_MEMORY` 表示这份数据没落库，容器重启就没了。
+            标「内存态」的模块，数据没落库，容器重启就没了。
           </p>
         </>
       ))}

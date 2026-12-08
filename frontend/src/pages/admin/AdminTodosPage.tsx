@@ -19,6 +19,7 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { getAdminTodos } from '../../api/modules/admin'
+import { TODO_TYPE_LABELS, TODO_SOURCE_LABELS, MODULE_KEY_LABELS, labelOf } from '../../constants/adminLabels'
 import { ROUTES } from '../../constants/routes'
 import type { AdminTodoView } from '../../types/view-models'
 
@@ -145,9 +146,13 @@ export function AdminTodosPage() {
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${style.dot}`} aria-hidden />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="font-display text-sm text-text-primary">{todo.title}</span>
+                        <span className="font-display text-sm text-text-primary">
+                          {TODO_SOURCE_LABELS[todo.sourceType ?? '']?.title ?? todo.title}
+                        </span>
                         <span className={`text-caption ${style.text}`}>{style.label}</span>
-                        <span className="text-caption text-text-muted">{todo.sourceModule}</span>
+                        <span className="text-caption text-text-muted">
+                          {labelOf(MODULE_KEY_LABELS, todo.sourceModule)}
+                        </span>
                         {todo.readOnly && (
                           <span className="rounded-sm bg-ink-700 px-1.5 py-0.5 text-caption text-text-muted">
                             只读
@@ -155,10 +160,14 @@ export function AdminTodosPage() {
                         )}
                       </div>
                       {todo.summary && (
-                        <p className="mt-1 text-xs text-text-secondary">{todo.summary}</p>
+                        <p className="mt-1 text-xs text-text-secondary">
+                          {TODO_SOURCE_LABELS[todo.sourceType ?? '']?.summary ?? todo.summary}
+                        </p>
                       )}
                       <p className="mt-1 text-caption text-text-muted">
-                        {todo.sourceType}
+                        <span title={todo.sourceType ?? undefined}>
+                          {labelOf(TODO_TYPE_LABELS, todo.sourceType)}
+                        </span>
                         {todo.targetApi ? ` · ${todo.targetApi}` : ''}
                       </p>
                     </div>

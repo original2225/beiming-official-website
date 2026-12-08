@@ -11,6 +11,7 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { getAdminOverview } from '../../api/modules/admin'
 import type { AdminOverviewView } from '../../types/view-models'
+import { MODULE_KEY_LABELS, MODULE_STATUS_LABELS, METRIC_LABELS, EXECUTOR_STATUS_LABELS, labelOf } from '../../constants/adminLabels'
 
 /** 指标值：后端给 number | null；null 表示源模块降级、当前聚合值不可用，不能画成 0。 */
 function metricText(value: number | null | undefined, unit?: string) {
@@ -68,7 +69,7 @@ export function AdminOverviewPage() {
                       {metricText(m.value, m.unit)}
                     </p>
                     <p className="mt-1 truncate text-caption text-text-muted" title={m.label}>
-                      {m.label}
+                      {METRIC_LABELS[m.metricKey] ?? m.label}
                     </p>
                   </div>
                 ))}
@@ -86,13 +87,15 @@ export function AdminOverviewPage() {
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                   {modules.map((m) => (
                     <div key={m.moduleKey} className="flex items-center justify-between rounded-md border border-ink/10 px-3 py-2">
-                      <span className="truncate text-sm text-text-primary">{m.name}</span>
+                      <span className="truncate text-sm text-text-primary">
+                        {MODULE_KEY_LABELS[m.moduleKey] ?? m.name}
+                      </span>
                       <span className={`ml-2 shrink-0 text-caption ${
                         m.status === 'AVAILABLE' ? 'text-emerald-400'
                           : m.status === 'DEGRADED' ? 'text-amber-400'
                             : 'text-text-muted'
                       }`}>
-                        {m.status}
+                        {labelOf(MODULE_STATUS_LABELS, m.status)}
                       </span>
                     </div>
                   ))}
@@ -102,7 +105,7 @@ export function AdminOverviewPage() {
 
           {overview.externalExecutorStatus && (
             <p className="mt-6 text-caption text-text-muted">
-              外部执行器：{overview.externalExecutorStatus}
+              外部执行器：{labelOf(EXECUTOR_STATUS_LABELS, overview.externalExecutorStatus)}
               {overview.generatedAt ? ` · 生成于 ${overview.generatedAt}` : ''}
             </p>
           )}

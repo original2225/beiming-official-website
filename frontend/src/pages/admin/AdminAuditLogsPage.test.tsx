@@ -56,10 +56,14 @@ describe('操作日志页', () => {
   it('渲染成功与失败两条并给出统计', async () => {
     renderPage()
     await waitFor(() => {
-      expect(screen.getByText('ACTIVITY_RESULT_PUBLISHED')).toBeTruthy()
+      // 2026-12-08 中文化：已知动作码译成中文，原码挂 title。
+      expect(screen.getByText('发布活动结果')).toBeTruthy()
     }, { timeout: 5000 })
     const body = document.body.textContent ?? ''
+    // 未收录的动作码原样显示（宁可露英文也别翻错）—— AUTH_LOGIN_FAILED 就不在表里。
     expect(body).toContain('AUTH_LOGIN_FAILED')
+    // 中文文案之外，原码必须还能查到：排查是按英文码搜的。
+    expect(screen.getByTitle('ACTIVITY_RESULT_PUBLISHED')).toBeTruthy()
     expect(body).toContain('审计总数')
     expect(body).toContain('成功')
     expect(body).toContain('失败')
@@ -68,13 +72,13 @@ describe('操作日志页', () => {
   it('按结果筛选成 FAILED 后只剩失败那条', async () => {
     renderPage()
     await waitFor(() => {
-      expect(screen.getByText('ACTIVITY_RESULT_PUBLISHED')).toBeTruthy()
+      expect(screen.getByText('发布活动结果')).toBeTruthy()
     }, { timeout: 5000 })
     const select = screen.getByLabelText('结果') as HTMLSelectElement
     select.value = 'FAILED'
     select.dispatchEvent(new Event('change', { bubbles: true }))
     await waitFor(() => {
-      expect(screen.queryByText('ACTIVITY_RESULT_PUBLISHED')).toBeNull()
+      expect(screen.queryByText('发布活动结果')).toBeNull()
     })
     expect(screen.getByText('AUTH_LOGIN_FAILED')).toBeTruthy()
   })

@@ -60,7 +60,8 @@ const renderPage = () =>
 
 const waitList = async () => {
   await waitFor(() => {
-    expect(screen.getByText('Admin invitation risk')).toBeTruthy()
+    // 2026-12-08 中文化：AUTH_INVITATION_RISK 的英文种子标题译成中文。
+    expect(screen.getByText('邀请码存在风险')).toBeTruthy()
   }, { timeout: 5000 })
 }
 
@@ -74,7 +75,10 @@ describe('待办中心', () => {
   it('渲染全部待办与按严重度的计数', async () => {
     renderPage()
     await waitList()
+    // 这条 mock 数据没给 sourceType，映射查不到 → 必须原样显示后端 title，
+    // 不能吞成空白也不能瞎翻（这条同时钉住「查不到就原样返回」的兜底）。
     expect(screen.getByText('Community report pending review')).toBeTruthy()
+    // 这条 sourceType 也空，但 title 本身就是中文，原样显示
     expect(screen.getByText('用户索引待刷新')).toBeTruthy()
     // 统计格里的数字：总数 3、严重 1、高 1、中 1
     expect(document.body.textContent).toContain('全部待办')
@@ -100,6 +104,6 @@ describe('待办中心', () => {
     await waitFor(() => {
       expect(screen.queryByText('Community report pending review')).toBeNull()
     })
-    expect(screen.getByText('Admin invitation risk')).toBeTruthy()
+    expect(screen.getByText('邀请码存在风险')).toBeTruthy()
   })
 })

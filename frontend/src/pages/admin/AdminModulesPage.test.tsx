@@ -47,11 +47,15 @@ describe('模块状态页', () => {
       </MemoryRouter>,
     )
     await waitFor(() => {
-      expect(screen.getByText('Auth')).toBeTruthy()
+      // 2026-12-08 中文化：卡片名走 MODULE_KEY_LABELS，Auth → 账号认证。
+      expect(screen.getByText('账号认证')).toBeTruthy()
     }, { timeout: 5000 })
     const body = document.body.textContent ?? ''
-    expect(body).toContain('IN_MEMORY')
-    expect(body).toContain('POSTGRESQL')
+    // 界面文案是中文，但**后端原码必须还留着**（挂 title）：不粉饰这条底线不变。
+    expect(body).toContain('内存态')
+    expect(body).toContain('已落库')
+    expect(screen.getByTitle('IN_MEMORY')).toBeTruthy()
+    expect(screen.getByTitle('POSTGRESQL')).toBeTruthy()
     expect(body).toContain('降级')
     expect(body).toContain('待办 1')
   })
@@ -63,7 +67,7 @@ describe('模块状态页', () => {
       </MemoryRouter>,
     )
     await waitFor(() => {
-      expect(screen.getByText('Auth')).toBeTruthy()
+      expect(screen.getByText('账号认证')).toBeTruthy()
     }, { timeout: 5000 })
     const links = Array.from(document.querySelectorAll('a')).map((a) => a.getAttribute('href'))
     expect(links).toContain('/admin/modules/AUTH')

@@ -18,6 +18,7 @@ import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
+import { INVITE_TYPE_LABELS, labelOf } from '../../constants/adminLabels'
 import { usePagination } from '../../hooks/usePagination'
 import {
   getAdminInvitations,
@@ -411,7 +412,9 @@ export function AdminInvitationsPage() {
           <DataTable
             columns={[
               { key: 'codePrefix', header: '前缀', render: (row: InvitationRow) => row.codePrefix },
-              { key: 'type', header: '类型', render: (row: InvitationRow) => row.type },
+              { key: 'type', header: '类型', render: (row: InvitationRow) => (
+                <span title={row.type}>{labelOf(INVITE_TYPE_LABELS, row.type)}</span>
+              ) },
               {
                 key: 'status',
                 header: '状态',

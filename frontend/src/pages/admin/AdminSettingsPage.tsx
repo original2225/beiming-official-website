@@ -18,6 +18,7 @@ import { LoadingState } from '../../components/feedback/LoadingState'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
+import { SETTING_DESC_LABELS, MODULE_KEY_LABELS } from '../../constants/adminLabels'
 import { useRequest } from '../../hooks/useRequest'
 import { getAdminSettings, updateAdminSettings } from '../../api/modules/admin'
 import type { AdminLayoutView, AdminSettingsPatch, AdminSettingsView } from '../../types/view-models'
@@ -26,6 +27,9 @@ const DASHBOARD_CARD_LABELS: Record<string, string> = {
   todos: '待办',
   metrics: '指标',
   health: '健康',
+  system: '系统',
+  activity: '活动',
+  modules: '模块状态',
 }
 
 /** 高影响模块：勾掉它们需要 OWNER。 */
@@ -170,9 +174,11 @@ export function AdminSettingsPage() {
                       <div className="min-w-[220px] flex-1">
                         <p className="font-mono text-xs text-text-primary">{item.key}</p>
                         <p className="mt-0.5 text-caption text-text-muted">
-                          {item.description ?? '—'}
+                          <span title={item.description ?? undefined}>
+                            {SETTING_DESC_LABELS[item.key] ?? item.description ?? '—'}
+                          </span>
                           {item.highImpact ? ' · 高影响（需 OWNER）' : ''}
-                          {item.updatedBy ? ` · 最后由 ${item.updatedBy}` : ''}
+                          {item.updatedBy ? ` · 最后由 ${item.updatedBy === 'system' ? '系统' : item.updatedBy}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -230,7 +236,6 @@ export function AdminSettingsPage() {
                     aria-label={`卡片 ${label}`}
                   />
                   {label}
-                  <span className="text-text-muted">({key})</span>
                 </label>
               ))}
               {cards
@@ -246,8 +251,8 @@ export function AdminSettingsPage() {
           <section className="panel-ink p-4">
             <h2 className="mb-1 font-display text-sm text-ochre">隐藏模块</h2>
             <p className="mb-3 text-caption text-text-muted">
-              勾上 = 从导航隐藏。AUTH 与 ADMIN 属高影响，只有 OWNER 能提交；全部隐藏会回 409。
-              当前 {hidden.length} / {moduleOrder.length} 个被隐藏。
+              勾上 = 从导航隐藏。账号认证（AUTH）与后台（ADMIN）属高影响，只有 OWNER 能提交；
+              全部隐藏会回 409。当前 {hidden.length} / {moduleOrder.length} 个被隐藏。
             </p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs md:grid-cols-4">
               {moduleOrder.map((key) => (
@@ -256,9 +261,14 @@ export function AdminSettingsPage() {
                     type="checkbox"
                     checked={hidden.includes(key)}
                     onChange={() => setHidden((prev) => toggle(prev, key))}
-                    aria-label={`隐藏 ${key}`}
+                    aria-label={`隐藏 ${MODULE_KEY_LABELS[key] ?? key}`}
                   />
-                  <span className={HIGH_IMPACT_MODULES.has(key) ? 'text-amber-400' : ''}>{key}</span>
+                  <span
+                    className={HIGH_IMPACT_MODULES.has(key) ? 'text-amber-400' : ''}
+                    title={key}
+                  >
+                    {MODULE_KEY_LABELS[key] ?? key}
+                  </span>
                 </label>
               ))}
             </div>

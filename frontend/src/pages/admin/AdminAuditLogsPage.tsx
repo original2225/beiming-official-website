@@ -18,6 +18,14 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { getAdminAuditLogs } from '../../api/modules/admin'
 import type { AdminAuditLogPage } from '../../types/view-models'
+import {
+  AUDIT_RESULT_LABELS,
+  RISK_LEVEL_LABELS,
+  AUDIT_TARGET_LABELS,
+  AUDIT_ACTION_LABELS,
+  ROLE_LABELS,
+  labelOf,
+} from '../../constants/adminLabels'
 
 const RISK_TONE: Record<string, string> = {
   LOW: 'text-text-muted',
@@ -157,20 +165,26 @@ export function AdminAuditLogsPage() {
                         <td className="py-2 pr-3 whitespace-nowrap">
                           {log.createdAt ? <TimeDisplay iso={log.createdAt} /> : '—'}
                         </td>
-                        <td className="py-2 pr-3 font-mono text-caption">{log.action ?? '—'}</td>
+                        <td className="py-2 pr-3 text-caption">
+                          {/* 动作码译成中文，原码挂 title —— 排查问题是按
+                              `ADMIN_SETTINGS_UPDATED` 这类串去搜索的，别丢。 */}
+                          <span title={log.action ?? undefined}>
+                            {labelOf(AUDIT_ACTION_LABELS, log.action)}
+                          </span>
+                        </td>
                         <td className="py-2 pr-3">
-                          {log.targetType ?? '—'}
+                          {labelOf(AUDIT_TARGET_LABELS, log.targetType)}
                           {log.targetId ? ` · ${log.targetId}` : ''}
                         </td>
                         <td className="py-2 pr-3">
                           {log.actorDisplayName ?? log.actorUserId ?? '—'}
-                          {log.actorRole ? `（${log.actorRole}）` : ''}
+                          {log.actorRole ? `（${labelOf(ROLE_LABELS, log.actorRole)}）` : ''}
                         </td>
                         <td className={`py-2 pr-3 ${RESULT_TONE[log.result ?? ''] ?? 'text-text-muted'}`}>
-                          {log.result ?? '—'}
+                          {labelOf(AUDIT_RESULT_LABELS, log.result)}
                         </td>
                         <td className={`py-2 pr-3 ${RISK_TONE[log.riskLevel ?? ''] ?? 'text-text-muted'}`}>
-                          {log.riskLevel ?? '—'}
+                          {labelOf(RISK_LEVEL_LABELS, log.riskLevel)}
                         </td>
                         <td className="py-2 text-right">
                           <button

@@ -26,17 +26,38 @@ import type { AdminNotificationPage, AdminNotificationView } from '../../types/v
 
 const PAGE_SIZE = 20
 
-/** 来源模块 → 中文。未知模块原样显示，不猜。 */
+/** 来源模块 → 中文。这是 `sourceModule`，和上面的 type 是两回事；未知模块原样显示，不猜。 */
 const SOURCE_LABELS: Record<string, string> = {
   COMMUNITY: '社区',
   WHITELIST: '白名单',
   EXAM: '考试',
   CONTENT: '内容',
+  GUIDE: '指南',
+  RESOURCE: '资源',
+  MATERIAL: '素材',
+  ACTIVITY: '活动',
+  ATTENDANCE: '考勤',
   SYSTEM: '系统',
 }
 
-/** 类型 → 中文。后端 type 是自由字符串，这里只覆盖已知的。 */
+/**
+ * 类型 → 中文。**后端 type 只有十个合法值**（`notification_messages_type_check`：
+ * SYSTEM / AUDIT / WHITELIST / EXAM / CONTENT / RESOURCE / ATTENDANCE /
+ * COMMUNITY / ACTIVITY / OPS），细分语义放在 `sourceModule`，别新造细分 type。
+ */
 const TYPE_LABELS: Record<string, string> = {
+  SYSTEM: '系统通知',
+  AUDIT: '审核通知',
+  WHITELIST: '白名单通知',
+  EXAM: '考核通知',
+  CONTENT: '内容通知',
+  RESOURCE: '资源通知',
+  ATTENDANCE: '考勤通知',
+  COMMUNITY: '社区通知',
+  ACTIVITY: '活动通知',
+  OPS: '运维通知',
+  // 存量数据里可能残留这几个细分值（2026-12-05 那批被 CHECK 拒掉前写进去的），
+  // 展示上给个中文兜底，避免露英文。
   COMMUNITY_REPORT: '新举报提醒',
   COMMUNITY_REPORT_RESULT: '举报处理回执',
   COMMUNITY_WARNING: '违规警告',

@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store/authStore'
 import { getMyProfile, logout as logoutApi } from '../../api/modules/account'
 import { AuthBook } from '../auth/AuthBook'
 import { useExamGate } from '../../hooks/useExamGate'
+import { usePermissions } from '../../hooks/usePermissions'
 import { cn } from '../../utils/cn'
 
 /**
@@ -59,6 +60,9 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
   const location = useLocation()
   const navigate = useNavigate()
   const { isAuthenticated, user, clearAuth } = useAuthStore()
+  // HELPER 及以上才能进后台（与 router.tsx 里 /admin 的 requiredRole 同口径）
+  const { hasRole } = usePermissions()
+  const canEnterAdmin = hasRole('HELPER')
   // 登录 / 注册是同一本活页册子的两页（花蝉 2026-11-28 定的）
   const [authOpen, setAuthOpen] = useState(false)
   const [authPage, setAuthPage] = useState<'login' | 'register'>('login')
@@ -444,6 +448,22 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
                       </dl>
 
                       <div className="border-t border-ink/10 py-1">
+                        {/* 后台入口（2026-12-08）：此前全站只有「邀请码页底部」
+                            和搜索页两条路能摸到 /admin，花蝉问「后台是不是只能从
+                            邀请码管理进」。账号菜单是用户找后台的第一直觉位置，
+                            按 HELPER+ 显示（与 router.tsx 的 requiredRole 一致）。 */}
+                        {canEnterAdmin && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => { setMenuOpen(false); navigate(ROUTES.ADMIN) }}
+                            className="w-full text-left px-4 py-2 text-xs text-ochre
+                              hover:bg-ink/10 transition-colors flex items-center justify-between"
+                          >
+                            后台管理
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           role="menuitem"
