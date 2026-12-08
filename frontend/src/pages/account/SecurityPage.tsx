@@ -7,7 +7,6 @@ import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
-import { useRequest } from '../../hooks/useRequest'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
 import { changePassword, bindMinecraft, unbindMinecraft } from '../../api/modules/account'
 import { ApiError } from '../../types/api'
@@ -22,7 +21,6 @@ const PLATFORMS = [
 
 export function SecurityPage() {
   const user = useCurrentUser()
-  const { run } = useRequest<unknown>()
 
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
@@ -32,10 +30,22 @@ export function SecurityPage() {
   const [mcPlatform, setMcPlatform] = useState<(typeof PLATFORMS)[number]['value']>('MOJANG')
   const [mcMsg, setMcMsg] = useState('')
   const [mcOk, setMcOk] = useState(false)
+  const [busy, setBusy] = useState(false)
 
+  // 直接调 API 而非 useRequest().run：run 内部 catch 吞掉异常、不 rethrow，
+  // 会让下面这些 try/catch 永远进不了 catch —— 改密码/绑定失败还提示「已修改/绑定成功」（假成功）。
   const handlePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    try { await run(() => changePassword({ oldPassword: oldPwd, newPassword: newPwd })); setPwdMsg('密码已修改') } catch (e) { setPwdMsg(e instanceof ApiError ? e.message : '修改失败') }
+    if (busy) return
+    setBusy(true)
+    try {
+      await changePassword({ oldPassword: oldPwd, newPassword: newPwd })
+      setPwdMsg('密码已修改')
+    } catch (e) {
+      setPwdMsg(e instanceof ApiError ? e.message : '修改失败')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const handleBind = async () => {
@@ -44,20 +54,32 @@ export function SecurityPage() {
       setMcMsg('游戏昵称需 3-16 位，只能用字母、数字、下划线')
       return
     }
+    if (busy) return
+    setBusy(true)
     try {
-      const res = await run(() => bindMinecraft({ minecraftName: mcName.trim(), minecraftPlatform: mcPlatform }))
-      void res
+      await bindMinecraft({ minecraftName: mcName.trim(), minecraftPlatform: mcPlatform })
       setMcMsg('绑定成功')
       setMcOk(true)
       setMcName('')
     } catch (e) {
       // 带上后端具体原因（43102 = 该平台查不到这个名字）
       setMcMsg(e instanceof ApiError ? e.message : '绑定失败')
+    } finally {
+      setBusy(false)
     }
   }
 
   const handleUnbind = async () => {
-    try { await run(() => unbindMinecraft()); setMcMsg('已解绑') } catch (e) { setMcMsg(e instanceof ApiError ? e.message : '解绑失败') }
+    if (busy) return
+    setBusy(true)
+    try {
+      await unbindMinecraft()
+      setMcMsg('已解绑')
+    } catch (e) {
+      setMcMsg(e instanceof ApiError ? e.message : '解绑失败')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
