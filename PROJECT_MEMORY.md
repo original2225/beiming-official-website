@@ -1908,4 +1908,6 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - `react` / `react-dom` 19.2.7 → **19.3.0**。
 - 兼容验证：`vitest` **57 文件 302 用例全绿**、build 四步过、`lint:rules` 硬违规 0。
 - 部署后实点：首页 h1「北冥」/ 6 个 section / 12 个 reveal 正常；指南详情「如何下载客户端并进入服务器」14 段正文正常；**控制台零错误**。
-- **ViewTransition 共享元素没接**：首页资源卡与指南卡都只渲染标题和分类，不渲染 `coverUrl`，没有可共享的图片元素。要接得先给卡片加封面（设计改动，等花蝉点头）。这与 B4-4 `MaskReveal` 没挂点是同一个原因。
+- **共享元素过渡早就接了，本轮没碰**（2026-12-08 复核，此前这里的结论写错了）：`components/common/TransitionLink.tsx` 用 `document.startViewTransition` + `flushSync(navigate)` 自己包了一跳，配套 `viewTransitionName` 四处——`GuideListPage:380` / `GuideDetailPage:279`（`guide-title-*`）、`AnnouncementListPage:123` / `AnnouncementDetailPage:101`（`ann-title-*`）。这条路 2026-11-30 就铺好、12-01 验过。
+- **不要再引入 React 19.3 的 `<ViewTransition>`**：它需要 data router + `startTransition` 才出 enter/exit 语义，而官网用的是 `<BrowserRouter><Routes>`——跟 v7 `Link viewTransition` 静默失效是同一个原因。两套并存只会打架。
+- 真正缺的只有**图片**：`GuideSummary` 没有 `coverUrl`，`cn/beiming/guide/` 里 grep `cover|image|thumb|banner|asset` 零结果——指南列表要加缩略图得给后端加字段（**改 API 契约**），而 37 篇正文目前也还没配本地图。所以封面 + `MaskReveal` 擦入这一对都先挂着，等配图真有了再一起做。
