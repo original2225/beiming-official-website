@@ -138,7 +138,7 @@ describe('ExamPage 双视图', () => {
 
     // 2026-12-06 起三卡（当前阶段 / 成绩概览 / 重考）已撤，改成「二加一」：
     // 左栏三步引导线 + 右栏当前步。空态要验的是「结构还在、没有假成绩」。
-    expect(await screen.findByText('准入考核')).toBeTruthy()
+    expect(await screen.findByText('考籍登记表')).toBeTruthy()
     expect(screen.getAllByText('准入登记').length).toBeGreaterThan(0)
     expect(screen.getAllByText('通用测试').length).toBeGreaterThan(0)
     expect(screen.getAllByText('服务器分流').length).toBeGreaterThan(0)
@@ -169,7 +169,7 @@ describe('ExamPage 双视图', () => {
     expect(screen.queryByText('注册记录')).toBeNull()
     expect(screen.queryByText('丙午-0001')).toBeNull()
     // 考核本体还在：三步引导线与开始入口不能因为独立页被砍掉
-    expect(await screen.findByText('准入考核')).toBeTruthy()
+    expect(await screen.findByText('考籍登记表')).toBeTruthy()
     expect(screen.getAllByText('准入登记').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
   })
@@ -329,7 +329,8 @@ describe('ExamPage 双视图', () => {
     })
     render(<MemoryRouter><ExamPage /></MemoryRouter>)
 
-    expect(await screen.findByText('第 1 步 / 共 3 步')).toBeTruthy()
+    // 停在第 1 步：登记表出来、当前步标题是「准入登记」
+    expect(await screen.findByText('考籍登记表')).toBeTruthy()
     // 清单默认不展开（花蝉 2026-12-06：点开才显示），所以清单项此刻不在页面上
     expect(screen.queryByText('阅读并确认服务器守则')).toBeNull()
     // 点开当前步，清单才出来

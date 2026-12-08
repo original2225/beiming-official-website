@@ -492,6 +492,11 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
   /** 当前步：第一个没完成的。全做完了就停在最后一步。 */
   const currentStepIndex = Math.max(0, steps.findIndex((step) => !step.done))
 
+  /** 考籍条用：已走完几步 / 报考方向（服型已知才说得准，否则写「未选」）。 */
+  const doneStepCount = steps.filter((step) => step.done).length
+  const directionLabel =
+    serverType === 'MODPACK' ? '整合包服' : serverType === 'SURVIVAL' ? '原版生电服' : '未选'
+
   /**
    * 右侧那一段说明：先讲「这一步现在是什么状态」，再讲这一步本身要做什么。
    * 待阅卷 / 补交 / 未通过 / 已放行 这几种是考核记录上的状态，不是步骤状态，
@@ -719,83 +724,129 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
       </section>
       )}
 
-      {/* 二加一（花蝉 2026-12-06 定的）：左栏竖向引导线，点开才展开该步清单；右栏只放当前步。
-          旧的六段进度条 + 三卡 + 参数条已撤 —— 信息密度高但每块都浅，玩家看不出「现在该做什么」。 */}
-      <section className="panel-ink relative mb-3 overflow-hidden p-5">
+      {/* ── 考籍条（甲·考试系统的档案条）：四格横排，一眼看清「报什么方向、走到第几步、什么状态、考了几场」。
+          花蝉 2026-12-08 定：考核台取乙（档案册）的骨架，掺甲的考籍条 + 单栏只放当前一步。 ── */}
+      <section className="mb-3 overflow-hidden rounded-lg border border-ink/15 bg-paper-bg">
+        <dl className="grid grid-cols-2 sm:grid-cols-4">
+          {([
+            ['报考方向', directionLabel],
+            ['已完成', applicationChecked ? `${doneStepCount} / ${steps.length} 步` : '读取中'],
+            ['当前状态', currentSession ? '考试进行中' : (steps[currentStepIndex]?.hint ?? '—')],
+            ['考核场次', data?.total ? `${data.total} 场` : '尚无'],
+          ] as const).map(([k, v], i) => (
+            <div
+              key={k}
+              className={[
+                'px-4 py-3',
+                i % 2 === 1 ? 'border-l border-ink/10' : '',
+                i >= 2 ? 'border-t border-ink/10 sm:border-t-0' : '',
+                i === 2 ? 'sm:border-l sm:border-ink/10' : '',
+              ].join(' ')}
+            >
+              <dt className="text-[10px] tracking-[0.16em] text-text-muted">{k}</dt>
+              <dd className="mt-1 font-display text-[15px] text-text-primary">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* ── 考籍登记表（乙·档案册）：整张表格，左列三步、右列当前步。
+           表格线 + 朱砂印 + 汉字序号，都是「档案」的语言，不是「面板」。 ── */}
+      <section className="panel-ink relative mb-3 overflow-hidden">
+        {/* 朱砂印：压成手盖的样子 —— 边不是规整方框，靠不对称圆角 + 双层描边 + 内阴影做出「印泥压进纸」的感觉。
+            纯 border 方框看着像贴图（2026-12-08 视觉评审指出）。 */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -right-1 -bottom-7 select-none font-display text-[104px] leading-none text-ink/[0.035]"
+          className="pointer-events-none absolute right-4 top-3 flex h-12 w-12 rotate-[-8deg] select-none flex-col items-center justify-center font-display leading-none"
+          style={{
+            borderRadius: '38% 22% 34% 26% / 30% 36% 24% 34%',
+            border: '2px solid color-mix(in srgb, var(--color-cinnabar) 55%, transparent)',
+            boxShadow:
+              'inset 0 0 0 1px color-mix(in srgb, var(--color-cinnabar) 28%, transparent), inset 0 2px 4px color-mix(in srgb, var(--color-cinnabar) 18%, transparent)',
+            color: 'color-mix(in srgb, var(--color-cinnabar) 72%, transparent)',
+          }}
         >
-          考
+          <span className="text-[13px] tracking-[0.02em]">考籍</span>
         </span>
 
-        <div className="mb-5 flex items-baseline justify-between gap-3">
-          <h2 className="font-display text-sm text-indigo">准入考核</h2>
-          {applicationChecked ? (
-            <span className="text-xs text-text-muted">
-              {/* 有卷在手时右栏整块讲这场考试，角标也得跟着走，否则「第 1 步」和「进行中的考核」并排看着打架 */}
-              {currentSession
-                ? '考试进行中'
-                : `第 ${Math.min(currentStepIndex + 1, steps.length)} 步 / 共 ${steps.length} 步`}
-            </span>
-          ) : null}
+        <div className="border-b border-ink/20 px-5 py-3.5">
+          <h2 className="font-display text-sm text-indigo">考籍登记表</h2>
+          <p className="mt-0.5 text-[11px] text-text-muted">
+            北冥 · 准入考核
+            {applicationChecked ? ` · 第 ${Math.min(currentStepIndex + 1, steps.length)} 步 / 共 ${steps.length} 步` : ''}
+          </p>
         </div>
 
         {!applicationChecked ? (
           <LoadingState text="正在读取考核进度…" />
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[240px_1fr] lg:gap-10">
-            {/* 左：竖向引导线。清单默认不展开，点步骤名才展开（再点收起）。 */}
-            <ol className="relative">
+          <div className="grid lg:grid-cols-[264px_1fr]">
+            {/* 左列：三步，表格线分隔，点开才展开清单。
+                ⚠ 纸面主题带纹理，结构线必须用【不透明】色 —— ink/25 是半透明，
+                  纸纹会从线里透出来，线看着发虚（知识库 2026-12-04 实测）。 */}
+            <ol
+              className="divide-y border-b lg:border-b-0 lg:border-r"
+              style={{
+                borderColor: '#CFC7B7',
+                ['--tw-divide-color' as string]: '#CFC7B7',
+              }}
+            >
               {steps.map((step, index) => {
                 const isOpen = openIndex === index
                 const done = step.done
                 const current = index === currentStepIndex && !done
+                const numerals = ['一', '二', '三']
                 return (
-                  <li
-                    key={step.key}
-                    className={`relative pl-6 ${index === steps.length - 1 ? '' : 'pb-6'}`}
-                  >
-                    {/* 竖线：最后一项不画，避免尾巴垂下去 */}
-                    {index !== steps.length - 1 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-[5px] top-[18px] bottom-0 w-px bg-ink/15"
-                      />
-                    )}
-                    <span
-                      aria-hidden="true"
-                      className={`absolute left-0 top-[6px] h-[11px] w-[11px] rounded-full border-2 ${
-                        done
-                          ? 'border-jade bg-jade'
-                          : current
-                            ? 'border-ochre bg-ochre ring-4 ring-ochre/15'
-                            : 'border-ink/20 bg-surface'
-                      }`}
-                    />
+                  <li key={step.key}>
                     <button
                       type="button"
                       onClick={() => setOpenStep(isOpen ? -1 : index)}
                       aria-expanded={isOpen}
-                      className="block w-full text-left"
+                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.025]"
                     >
-                      <span
-                        className={`font-display text-[14px] ${
-                          current ? 'font-semibold text-text-primary' : done ? 'text-text-secondary' : 'text-text-muted'
-                        }`}
-                      >
-                        {step.label}
+                      {/* 汉字序号始终可见；完成时在右上角压一枚小勾，而不是把序号换成勾
+                          （2026-12-08 视觉评审：序号被勾盖掉，左列就看不出「第几步」）。 */}
+                      <span className="relative mt-[1px] shrink-0">
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-6 w-6 items-center justify-center rounded-sm border font-display text-[12px] ${
+                            done
+                              ? 'border-jade/45 bg-jade/[0.07] text-jade'
+                              : current
+                                ? 'border-ochre/60 bg-ochre/12 text-ochre'
+                                : 'border-ink/25 text-text-muted'
+                          }`}
+                        >
+                          {numerals[index]}
+                        </span>
+                        {done && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -right-1.5 -top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-jade text-[9px] leading-none text-white"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </span>
-                      <span className="mt-1 block text-[11px] text-text-muted">
-                        {step.hint}
-                        {step.items.length > 1
-                          ? ` · ${step.items.filter((item) => item.done).length} / ${step.items.length} 项`
-                          : ''}
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block font-display text-[13.5px] ${
+                            current ? 'font-semibold text-text-primary' : done ? 'text-text-secondary' : 'text-text-muted'
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-5 text-text-muted">
+                          {step.hint}
+                          {step.items.length > 1
+                            ? ` · ${step.items.filter((item) => item.done).length} / ${step.items.length} 项`
+                            : ''}
+                        </span>
                       </span>
                     </button>
 
                     {isOpen && (
-                      <ul className="mt-3 rounded-r-md border-l-2 border-ochre/30 bg-ink/[0.03] px-4 py-3">
+                      <ul className="mx-4 mb-3 space-y-1.5 rounded-sm border-l-2 border-ochre/30 bg-ink/[0.03] px-3.5 py-2.5">
                         {step.items.map((item) => (
                           <li key={item.key} className="flex items-start gap-2.5 text-[12px] leading-6">
                             <span
@@ -809,7 +860,7 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
                             </span>
                           </li>
                         ))}
-                        <li className="mt-2.5">
+                        <li className="pt-1">
                           <button
                             type="button"
                             onClick={() => setOpenStep(-1)}
@@ -825,20 +876,21 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
               })}
             </ol>
 
-            {/* 右：当前步的说明与唯一主操作。
-                有卷在手时整块换成「这场考试」，否则会出现「标题写准入登记、正文说卷子在你手上」的自相矛盾。 */}
-            <div>
+            {/* 右列：只放当前这一步。有卷在手时整块换成「这场考试」的说明。 */}
+            <div className="p-5">
               <p className="font-display text-[11px] tracking-[0.18em] text-ochre">
-                {currentSession ? '进行中的考核' : `第 ${Math.min(currentStepIndex + 1, steps.length)} 步`}
+                {currentSession ? '这场考试' : `第 ${Math.min(currentStepIndex + 1, steps.length)} 步 · 当前办理`}
               </p>
               <h3 className="mt-2 font-display text-xl text-indigo">
-                {currentSession
-                  ? (currentSession.title ?? currentSession.direction ?? '准入考核')
-                  : (steps[currentStepIndex]?.label ?? '准入考核')}
+                {/* 有卷在手时不再复述卷名（行动卡已讲过窗口与按钮），这里只说「你在答哪一步」，
+                    否则同一个卷名会在页面上出现三次。 */}
+                {steps[currentStepIndex]?.label ?? '准入考核'}
               </h3>
 
-              <p className="mt-4 text-[13px] leading-8 text-text-secondary">
-                {stageNote}
+              <p className="mt-3.5 text-[13px] leading-8 text-text-secondary">
+                {currentSession
+                  ? '这一步的卷子已经发到你手上，窗口在下面。交卷后自动判分，需要人工复核的题目由评审员批阅。'
+                  : stageNote}
               </p>
 
               {paper && (
@@ -847,17 +899,6 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
                   {paper.passScore != null ? ` · 及格 ${paper.passScore} 分` : ''} · 共 {paperQuestions.length} 题
                 </p>
               )}
-
-              {/* 主操作只留一个。按钮在下面的行动卡里，这里不重复。 */}
-              <p className="mt-5 text-[12px] leading-7 text-text-muted">
-                {currentSession
-                  ? '交卷后不能修改，没作答的题按 0 分计。中途离开、断线都不暂停计时。'
-                  : currentStepIndex === 0
-                    ? '完成后，通用测试入口立即开放。'
-                    : currentStepIndex === 1
-                      ? '通用测试为客观题，全对即可通过，不占用评审资源。'
-                      : '两服的条件不同，具体以你在「选择服型与方向」时选的为准。'}
-              </p>
             </div>
           </div>
         )}
@@ -891,14 +932,17 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
 
         {currentSession && !paper && (
           <div className="flex flex-wrap items-center justify-between gap-4">
+            {/* 2026-12-08：原来这里又写一遍「进行中的考核 + 卷名」，与上方考籍登记表右栏
+                的标题完全重复。行动卡只留「什么时候开始/截止 + 按钮」，标题交给上面那张表。 */}
             <div className="min-w-0">
-              <p className="text-[11px] tracking-[0.18em] text-rice-50/60">进行中的考核</p>
+              <p className="text-[11px] tracking-[0.18em] text-rice-50/60">答题窗口</p>
               <p className="mt-1.5 font-display text-lg">
-                {currentSession.title ?? currentSession.direction ?? '准入考核'}
+                开始于 <TimeDisplay iso={currentSession.createdAt} />
               </p>
               <p className="mt-1 text-xs text-rice-50/75">
-                开始于 <TimeDisplay iso={currentSession.createdAt} />
-                {currentSession.expiresAt ? <> · 截止 <TimeDisplay iso={currentSession.expiresAt} /></> : null}
+                {currentSession.expiresAt
+                  ? <>截止 <TimeDisplay iso={currentSession.expiresAt} /> · 到点自动收卷</>
+                  : '不限时，交卷为止'}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
