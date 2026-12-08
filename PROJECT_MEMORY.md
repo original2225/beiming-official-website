@@ -2017,4 +2017,14 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 验收：返回后 0.2 / 0.4 / 0.7 / 1.2 / 2.0 / 3.0 秒采样全部 `1800`，无中间值。
 
+### 补上：指南详情左侧目录跟随当前章节
+
+长文（16 节、页高 7391）读到中后段时左目录看不出自己在哪。`scrollMotion.tsx` 加
+`useActiveAnchor(ids, offset=140)`：按文档顺序扫章节 id，取最后一个滚过判定线的，
+一次 rAF 结束，不用 IntersectionObserver（这里要的是「视口上方最近」，不是「谁进来了」）。
+
+两个细节：一章都没过线时高亮第一节（那说明还在标题/摘要段，目录全空像坏了）；
+判定线 140px 同时容得下顶栏 72 与 56 两种高度。
+
+
 
