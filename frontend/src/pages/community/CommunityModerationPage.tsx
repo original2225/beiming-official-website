@@ -11,7 +11,7 @@
  * 两者共用同一套接口，处理完都会刷新。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import {
 import { PageLayout } from '../../components/layout/PageLayout'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { EmptyState } from '../../components/feedback/EmptyState'
+import { QuickFillChips } from '../../components/community/QuickFillChips'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ROUTES } from '../../constants/routes'
 import { usePermissions } from '../../hooks/usePermissions'
@@ -53,6 +54,22 @@ import {
 } from '../../api/modules/admin'
 
 type Tab = 'posts' | 'reports' | 'comments' | 'history'
+
+/** 处理说明（进审计，成员看不到）的常用短语 —— 点一下填入，最后可自己写。 */
+const NOTE_PRESETS = [
+  '内容符合社区规范',
+  '与本板块主题不符',
+  '重复发帖，合并处理',
+  '含不当内容，按服规处理',
+]
+
+/** 作者可见的审核意见 / 退回理由常用短语。 */
+const PUBLIC_REASON_PRESETS = [
+  '内容符合社区规范，通过审核。',
+  '请补充帖子正文的细节，说明具体问题或过程。',
+  '与本板块主题不符，请改到对应板块发布。',
+  '标题或正文含不当内容，请修改后重新提交。',
+]
 
 const TABS: { key: Tab; label: string; icon: typeof FileText; hint: string }[] = [
   { key: 'posts', label: '待审帖子', icon: FileText, hint: '新发布的帖子需要过一遍' },
@@ -137,6 +154,8 @@ export function CommunityModerationPage() {
 
   const [note, setNote] = useState('')
   const [publicReason, setPublicReason] = useState('')
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const publicReasonRef = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState('')
   const [feedback, setFeedback] = useState('')
 
@@ -356,7 +375,17 @@ export function CommunityModerationPage() {
                 <div className="flex flex-col gap-4 border-t border-rim pt-4">
                   <label className="flex flex-col gap-2">
                     <span className="text-xs text-text-muted">处理说明（进审计，成员看不到）</span>
+                    <QuickFillChips
+                      options={NOTE_PRESETS}
+                      value={note}
+                      onPick={(next) => setNote(next)}
+                      onCustom={() => {
+                        setNote('')
+                        noteRef.current?.focus()
+                      }}
+                    />
                     <textarea
+                      ref={noteRef}
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
                       rows={3}
@@ -369,7 +398,17 @@ export function CommunityModerationPage() {
                       <span className="text-xs text-text-muted">
                         {tab === 'posts' ? '退回理由（作者可见）' : '审核意见（作者可见）'}
                       </span>
+                      <QuickFillChips
+                        options={PUBLIC_REASON_PRESETS}
+                        value={publicReason}
+                        onPick={(next) => setPublicReason(next)}
+                        onCustom={() => {
+                          setPublicReason('')
+                          publicReasonRef.current?.focus()
+                        }}
+                      />
                       <textarea
+                        ref={publicReasonRef}
                         value={publicReason}
                         onChange={(event) => setPublicReason(event.target.value)}
                         rows={3}
