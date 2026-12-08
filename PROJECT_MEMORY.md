@@ -2075,3 +2075,71 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 **坑**：`community_posts` 直接 `delete` 后接口仍返回旧帖 —— 内存态优先，
 必须 `restart backend` 重新水合。「管理台」与「新建板块」是两个不同权限档
 （HELPER vs ADMIN），别合并。
+
+## 2026-12-08 18:4x 后台入口补齐 + 后台界面上半中文化
+
+花蝉问三件事：后台是不是只能从邀请码管理进、其他模块英文看不懂、点左侧模块按钮卡顿。
+
+### ① 后台入口确实缺失（已修）
+
+顶栏账户下拉、账号中心侧栏都没有「后台管理」。全站只有两处能摸到 `/admin`：
+`pages/account/InvitationsPage.tsx:290` 的「前往邀请码管理」链接，和搜索页
+`SearchPage.tsx:46` 的一条搜索结果。**所以「只能从邀请码进」是事实，不是错觉。**
+
+修法：`PublicNav.tsx` 账户下拉补「后台管理」，按 `hasRole('HELPER')` 显示
+（与 `router.tsx` `/admin` 的 `requiredRole` 同口径；`hasRole` 是等级比较，
+OWNER/ADMIN 一样能过）。提交 `3d10d92`。
+
+### ② 后台英文收口：先分清两类来源
+
+新建 `frontend/src/constants/adminLabels.ts`，集中放映射表。
+
+| 类型 | 例子 | 治法 |
+|---|---|---|
+| 前端漏映射（后端枚举原值直接渲染） | `AVAILABLE`、`IN_MEMORY`、`SUCCESS`、`READ_ONLY` | 补映射层，前端就能解决 |
+| 后端 seed 本身是英文 | 模块 `name`「Auth」、`description`「Auth management entry.」、21 个概览指标 `label`、20 条待办英文 `title`、设置项 `description` | 前端按 key 覆盖；**治本要改后端 seed**（留后续） |
+
+**关键分寸：中文显示 + 原码挂 `title`。**
+`IN_MEMORY`→「内存态」、`ADMIN_SETTINGS_UPDATED`→「修改后台设置」，但原码必须
+留在 `title` 上 —— 排查是按英文码搜的，仓库里也有测试钉这件事。
+
+**别把 `type` 和 `sourceModule` 搞混。** 通知的 `type` 只有十个合法值
+（`SYSTEM/AUDIT/WHITELIST/EXAM/CONTENT/RESOURCE/ATTENDANCE/COMMUNITY/ACTIVITY/OPS`，
+有 CHECK 约束），`GUIDE` 是 `sourceModule` 不是 type。本轮差点给 type 加
+`GUIDE: '指南通知'`，那是造非法值。
+
+覆盖范围（按接口实际值域铺满，不是估的）：
+模块状态（名/状态/存储/描述）、操作日志（动作码/目标/角色/结果/风险）、
+待办（20 种 sourceType）、通知投递（type 十值 + sourceModule）、
+后台设置（描述/模块分组/卡片名/「最后由 system」）、概览（21 个指标 + 执行器状态）、
+邀请码（类型列）。
+
+### ③ 测试：实现变了要改断言，不能删断言
+
+中文化让 3 个测试文件 7 条用例超时（`waitFor` 里找旧英文文案找不着，5s 后超时；
+报错是 `Test timed out in 5000ms` 而不是断言失败，容易误判成死循环）。
+
+处理口径（与知识库「实现完了断言没跟上」一致 —— 改断言、不动实现）：
+- `AdminModulesPage`：从「body 含 `IN_MEMORY`」改成「body 含「内存态」
+  **+ `getByTitle('IN_MEMORY')` 命中**」。比原来更强：既钉中文可读，又钉原码没丢。
+- `AdminAuditLogsPage`：已知动作码断言中文、原码用 `getByTitle` 验；未收录的
+  `AUTH_LOGIN_FAILED` 仍断言原样显示。
+- `AdminTodosPage`：有映射的断言中文；**mock 里没 `sourceType` 的那条仍断言
+  英文原文** —— 钉住「查不到就原样返回」的兜底，别为了过测试给 mock 补字段。
+
+### ④ 卡顿：本机复现不出来，但查到两个可疑点
+
+实测（1440×900，缓存禁用）：DCL 43ms、FCP 76ms、点侧栏切页 9ms、
+连点 5 个模块 long task 为空、逐个模块 API 8–62ms；
+**4 倍 CPU 降速下重测六个模块，long task 仍全为空**。
+
+两个可疑点：
+1. **Google Fonts 的 CSS 972ms** —— `index.html` 引 `fonts.googleapis.com`，
+   国内常超时。已按「`media=print` + `onload` 切回」处理成不阻塞首屏，
+   但 `preload as=style` 仍会真去拉那 211KB。
+2. **34 个 admin 页面全部静态 import，打进同一个 629KB 主包** —— admin 代码
+   11,001 行，占全站 28,189 行的 **39%**，一行懒加载都没有。
+   `router.tsx` 第 58–77 行全是 `import { AdminXxxPage }`。
+
+**注意**：拆包只治「首次进后台下载慢」，治不了「SPA 内切页卡」—— 后者本机实测
+9ms。若花蝉说的是切页卡，得先问清他访问的是哪台机器/哪个地址。
