@@ -64,8 +64,9 @@ class ResourceModule {
     }
 
     @Bean
-    TestResourceAuthProvider resourceAuthProvider() {
-        return new TestResourceAuthProvider();
+    TestResourceAuthProvider resourceAuthProvider(
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        return new TestResourceAuthProvider(sessionResolver);
     }
 
     @Bean
@@ -1871,6 +1872,17 @@ record AuthUser(String id, Set<String> roles, String memberStatus) {
 }
 
 class TestResourceAuthProvider {
+
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    TestResourceAuthProvider() {
+        this(null);
+    }
+
+    TestResourceAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     AuthUser requireAuthenticated(String authorization) {
         if (authorization == null || authorization.isBlank()) throw new ApiException(401, 41000, "not logged in");
         String token = authorization.replace("Bearer ", "");
@@ -1889,8 +1901,30 @@ class TestResourceAuthProvider {
             case "profile-timeout-token" -> new AuthUser("profile-timeout", Set.of("USER"), "PROFILE_TIMEOUT");
             case "profile-bad-token" -> new AuthUser("profile-bad", Set.of("USER"), "PROFILE_BAD");
             case "disabled-token" -> throw new ApiException(502, 46600, "auth unavailable");
-            default -> new AuthUser("user", Set.of("USER"), null);
+            default -> resolveRealSessionOrDefault(token);
         };
+    }
+
+    /**
+     * 真实登录 token（{@code ses_...}）不在桩名单里，必须走会话解析。
+     * 真实用户一律视为 ACTIVE 会员档案（{@code requireMember} 的第二道门才不会被误拦）；
+     * 解析不到才退回 USER（memberStatus=null，与历史 default 完全一致）。
+     */
+    private AuthUser resolveRealSessionOrDefault(String token) {
+        if (sessionResolver != null) {
+            cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+            if (resolver != null) {
+                cn.beiming.core.AuthSessionResolver.ResolvedSession resolved =
+                        resolver.resolve("Bearer " + token);
+                if (resolved != null) {
+                    Set<String> roles = new LinkedHashSet<>();
+                    if (resolved.role() != null && !resolved.role().isBlank()) roles.add(resolved.role());
+                    if (roles.isEmpty()) roles.add("USER");
+                    return new AuthUser(resolved.userId(), roles, "ACTIVE");
+                }
+            }
+        }
+        return new AuthUser("user", Set.of("USER"), null);
     }
 
     AuthUser requireAny(String authorization, String... roles) {

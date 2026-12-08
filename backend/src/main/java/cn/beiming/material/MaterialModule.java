@@ -60,8 +60,9 @@ class MaterialModule {
     }
 
     @Bean
-    TestMaterialAuthProvider materialAuthProvider() {
-        return new TestMaterialAuthProvider();
+    TestMaterialAuthProvider materialAuthProvider(
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        return new TestMaterialAuthProvider(sessionResolver);
     }
 }
 
@@ -1527,6 +1528,17 @@ record AuthUser(String id, Set<String> roles, String profileMode) {
 }
 
 class TestMaterialAuthProvider {
+
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+
+    TestMaterialAuthProvider() {
+        this(null);
+    }
+
+    TestMaterialAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this.sessionResolver = sessionResolver;
+    }
+
     AuthUser requireAuthenticated(String authorization) {
         AuthUser trustedActor = trustedGatewayActor();
         if (trustedActor != null) return trustedActor;
@@ -1545,8 +1557,30 @@ class TestMaterialAuthProvider {
             case "profile-timeout-token" -> new AuthUser("member", Set.of("USER"), "TIMEOUT");
             case "profile-bad-token" -> new AuthUser("member", Set.of("USER"), "BAD");
             case "suspended-member-token" -> new AuthUser("member", Set.of("USER"), "SUSPENDED");
-            default -> new AuthUser("user", Set.of("USER"), "NONE");
+            default -> resolveRealSessionOrDefault(token);
         };
+    }
+
+    /**
+     * 真实登录 token（{@code ses_...}）不在上面 switch 的桩名单里，必须走会话解析，
+     * 否则真实 ADMIN/HELPER 登录会被当成 USER → admin/items 一律 403 42001。
+     * 解析不到（会话过期/伪造）才退回 USER，保持历史「未知 token 当 USER」的行为不变。
+     */
+    private AuthUser resolveRealSessionOrDefault(String token) {
+        if (sessionResolver != null) {
+            cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+            if (resolver != null) {
+                cn.beiming.core.AuthSessionResolver.ResolvedSession resolved =
+                        resolver.resolve("Bearer " + token);
+                if (resolved != null) {
+                    Set<String> roles = new LinkedHashSet<>();
+                    if (resolved.role() != null && !resolved.role().isBlank()) roles.add(resolved.role());
+                    if (roles.isEmpty()) roles.add("USER");
+                    return new AuthUser(resolved.userId(), roles, "ACTIVE");
+                }
+            }
+        }
+        return new AuthUser("user", Set.of("USER"), "NONE");
     }
 
     AuthUser requireAny(String authorization, String... roles) {
