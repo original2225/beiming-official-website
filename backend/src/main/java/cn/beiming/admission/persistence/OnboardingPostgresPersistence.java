@@ -113,8 +113,8 @@ public class OnboardingPostgresPersistence implements OnboardingPersistence {
 
     private void upsertApplication(Map<String, Object> application) {
         jdbc.update("""
-                INSERT INTO onboarding_applications(id, application_id, user_id, display_name_snapshot, auth_status_snapshot, minecraft_binding_snapshot, status, previous_status, review_direction, profile_confirmation, rule_confirmation, blocked_reason, blocked_by, blocked_at, notification_status, created_at, updated_at, completed_at, cancelled_at)
-                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO onboarding_applications(id, application_id, user_id, display_name_snapshot, auth_status_snapshot, minecraft_binding_snapshot, status, previous_status, review_direction, server_type, profile_confirmation, rule_confirmation, blocked_reason, blocked_by, blocked_at, notification_status, created_at, updated_at, completed_at, cancelled_at)
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (application_id) DO UPDATE SET
                     user_id = EXCLUDED.user_id,
                     display_name_snapshot = EXCLUDED.display_name_snapshot,
@@ -123,6 +123,7 @@ public class OnboardingPostgresPersistence implements OnboardingPersistence {
                     status = EXCLUDED.status,
                     previous_status = EXCLUDED.previous_status,
                     review_direction = EXCLUDED.review_direction,
+                    server_type = EXCLUDED.server_type,
                     profile_confirmation = EXCLUDED.profile_confirmation,
                     rule_confirmation = EXCLUDED.rule_confirmation,
                     blocked_reason = EXCLUDED.blocked_reason,
@@ -134,7 +135,8 @@ public class OnboardingPostgresPersistence implements OnboardingPersistence {
                     cancelled_at = EXCLUDED.cancelled_at
                 """, UUID.randomUUID(), text(application, "applicationId"), text(application, "userId"), text(application, "displayNameSnapshot"),
                 textOrDefault(application, "authStatusSnapshot", "ACTIVE"), json(application.get("minecraftBindingSnapshot")), text(application, "status"),
-                text(application, "previousStatus"), text(application, "reviewDirection"), json(application.get("profileConfirmation")),
+                text(application, "previousStatus"), text(application, "reviewDirection"), text(application, "serverType"),
+                json(application.get("profileConfirmation")),
                 json(application.get("ruleConfirmation")), text(application, "blockedReason"), text(application, "blockedBy"),
                 ts(text(application, "blockedAt")), text(application, "notificationStatus"), ts(text(application, "createdAt")),
                 ts(text(application, "updatedAt")), ts(text(application, "completedAt")), ts(text(application, "cancelledAt")));
@@ -248,5 +250,76 @@ public class OnboardingPostgresPersistence implements OnboardingPersistence {
     private String textOrDefault(Map<String, Object> source, String key, String fallback) {
         String value = text(source, key);
         return value == null ? fallback : value;
+    }
+
+    /**
+     * 读回全部入服申请。key 用 camelCase，和 applicationView 同构，
+     * 这样 OnboardingModule 的 applicationFromRow 能一一对上，不用两套命名。
+     *
+     * 三条必须记住的（知识库「四条链路」）：
+     *   1. jsonb 列读回来是 String，必须 readJson 解回 List/Map（否则下游直接当字符串用）
+     *   2. 时间列必须统一转 ISO-8601 字符串，不能直接 toString 把 Timestamp 塞进内存
+     *   3. server_type 是 V39 新加的列，历史行是 NULL —— 交给上层决定兜底值
+     */
+    @Override
+    public List<Map<String, Object>> loadApplications() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT application_id, user_id, display_name_snapshot, auth_status_snapshot,
+                       minecraft_binding_snapshot::text AS minecraft_binding_snapshot,
+                       status, previous_status, review_direction, server_type,
+                       profile_confirmation::text AS profile_confirmation,
+                       rule_confirmation::text AS rule_confirmation,
+                       blocked_reason, blocked_by, blocked_at, notification_status,
+                       created_at, updated_at, completed_at, cancelled_at
+                  FROM onboarding_applications
+                 ORDER BY created_at
+                """);
+        List<Map<String, Object>> applications = new java.util.ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> app = new java.util.LinkedHashMap<>();
+            app.put("applicationId", row.get("application_id"));
+            app.put("userId", row.get("user_id"));
+            app.put("displayNameSnapshot", row.get("display_name_snapshot"));
+            app.put("authStatusSnapshot", row.get("auth_status_snapshot"));
+            app.put("minecraftBindingSnapshot", readJson(row.get("minecraft_binding_snapshot")));
+            app.put("status", row.get("status"));
+            app.put("previousStatus", row.get("previous_status"));
+            app.put("reviewDirection", row.get("review_direction"));
+            // V39 之前的历史行没有服型；给 null，由 OnboardingModule 按 MODPACK 兜底
+            // （与 direction() 里「缺省按 MODPACK」同一口径）。
+            app.put("serverType", row.get("server_type"));
+            app.put("profileConfirmation", readJson(row.get("profile_confirmation")));
+            app.put("ruleConfirmation", readJson(row.get("rule_confirmation")));
+            app.put("blockedReason", row.get("blocked_reason"));
+            app.put("blockedBy", row.get("blocked_by"));
+            app.put("blockedAt", isoTime(row.get("blocked_at")));
+            app.put("notificationStatus", row.get("notification_status"));
+            app.put("createdAt", isoTime(row.get("created_at")));
+            app.put("updatedAt", isoTime(row.get("updated_at")));
+            app.put("completedAt", isoTime(row.get("completed_at")));
+            app.put("cancelledAt", isoTime(row.get("cancelled_at")));
+            applications.add(app);
+        }
+        return applications;
+    }
+
+    /** jsonb 列读回来是字符串，解回 Map；空值给空 Map，别让下游 NPE。 */
+    private Object readJson(Object raw) {
+        if (raw == null) return Map.of();
+        try {
+            return objectMapper.readValue(raw.toString(), Object.class);
+        } catch (Exception exception) {
+            return Map.of();
+        }
+    }
+
+    /** 时间列统一转 ISO-8601 字符串；直接 toString 会把 JDBC Timestamp 的怪格式带进内存。 */
+    private String isoTime(Object value) {
+        if (value == null) return null;
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant().toString();
+        if (value instanceof OffsetDateTime offsetDateTime) return offsetDateTime.toInstant().toString();
+        if (value instanceof java.time.ZonedDateTime zonedDateTime) return zonedDateTime.toInstant().toString();
+        if (value instanceof java.time.LocalDateTime localDateTime) return localDateTime.toInstant(java.time.ZoneOffset.UTC).toString();
+        return value.toString();
     }
 }

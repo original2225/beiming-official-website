@@ -385,6 +385,12 @@ class OnboardingStore {
     }
 
     void seed() {
+        // 2026-12-08：先读回，再决定要不要写种子。
+        // 顺序反了就是「seed 先把表 DELETE 掉，再读回读到刚写的种子」—— 知识库 2026-12-05 记过
+        // 这个坑（exam_sessions 因此一夜清空、idSeq 归零撞主键）。
+        if (loadPersistedApplications()) {
+            return;
+        }
         ApplicationRecord inProgress = newRecord("app-in-progress", "seed-in-progress", "Seed Player", minecraft("SeedSteve", "uuid-seed"));
         inProgress.profileConfirmation = profileConfirmation(inProgress.displayName, "SeedSteve", "uuid-seed");
         inProgress.ruleConfirmation = ruleConfirmation();
@@ -805,6 +811,7 @@ class OnboardingStore {
             view.put("currentStep", currentStep(null, source));
             view.put("steps", steps(null, source, rule));
             view.put("reviewDirection", null);
+            view.put("serverType", null);
             view.put("ruleConfirmation", null);
             // 前端「确认规则」要发送 ruleContentId + ruleVersion，此前接口完全不输出这两个值，
             // 用户无法完成该步骤（只能靠前端硬编码猜）。
@@ -834,6 +841,9 @@ class OnboardingStore {
         view.put("currentStep", currentStep(app, source));
         view.put("steps", steps(app, source, rule));
         view.put("reviewDirection", app.reviewDirection);
+        // 服型必须出现在 view 里：persistApplicationWrite 写的就是这份 view，
+        // 少这一行 → 库里 server_type 永远是 null（2026-12-08 实测踩过）。
+        view.put("serverType", app.serverType);
         view.put("ruleConfirmation", app.ruleConfirmation);
         view.put("rules", ruleView(rule));
         view.put("profileConfirmation", app.profileConfirmation);
@@ -1049,6 +1059,78 @@ class OnboardingStore {
     private void put(ApplicationRecord app) {
         applications.put(app.applicationId, app);
         currentByUser.put(app.userId, app.applicationId);
+    }
+
+    /**
+     * 从库里读回入服申请（2026-12-08 补）。
+     *
+     * 之前这张表只有写没有读：`persistApplicationWrite` 一路 INSERT/UPDATE，
+     * 但启动时 `applications` 是空 ConcurrentHashMap，加上 `persistence.seed()`
+     * 每次启动都 `DELETE FROM onboarding_applications` —— 入服申请每次重启全清，
+     * 服型/方向/确认记录一起没。玩家选了原版生电服，重启后系统当他是整合包，
+     * 方向考核拿错卷，且没有任何报错。
+     *
+     * 三个必须同时做的（少一个就「读了但不对」）：
+     *   1. 按 createdAt 升序回填，后写覆盖前写 —— 同一人有多条时留下最新那条
+     *   2. 终态（COMPLETED / CANCELLED）的不进 currentByUser，否则再申请会被判「已有进行中的申请」
+     *   3. idSeq 不用推：applicationId 自 2026-12-08 起改随机后缀，不再依赖序号
+     *
+     * @return 有没有读回任何数据（true 表示库里已有真实状态，别再写种子）
+     */
+    private boolean loadPersistedApplications() {
+        List<Map<String, Object>> rows;
+        try {
+            rows = persistence.loadApplications();
+        } catch (RuntimeException ignored) {
+            // 内存模式（Noop 返回空集合）或启动早期表还没建好，都当作没有存量
+            return false;
+        }
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        for (Map<String, Object> row : rows) {
+            ApplicationRecord app = new ApplicationRecord();
+            app.applicationId = str(row.get("applicationId"));
+            app.userId = str(row.get("userId"));
+            app.displayName = str(row.get("displayNameSnapshot"));
+            app.minecraftBinding = asMap(row.get("minecraftBindingSnapshot"));
+            app.status = str(row.get("status"));
+            app.previousStatus = str(row.get("previousStatus"));
+            app.reviewDirection = str(row.get("reviewDirection"));
+            // 历史行没这一列（V39 之前）时给 null，direction() 那边缺省按 MODPACK 兜底
+            app.serverType = str(row.get("serverType"));
+            app.profileConfirmation = asMap(row.get("profileConfirmation"));
+            app.ruleConfirmation = asMap(row.get("ruleConfirmation"));
+            app.blockedReason = str(row.get("blockedReason"));
+            app.blockedBy = str(row.get("blockedBy"));
+            app.blockedAt = str(row.get("blockedAt"));
+            app.notificationStatus = str(row.get("notificationStatus"));
+            app.createdAt = str(row.get("createdAt"));
+            app.updatedAt = str(row.get("updatedAt"));
+            app.completedAt = str(row.get("completedAt"));
+            app.cancelledAt = str(row.get("cancelledAt"));
+            if (app.applicationId == null) continue;
+            applications.put(app.applicationId, app);
+        }
+        // 索引按时间升序重建：同一用户有多条时，后写的（更新的）覆盖前面的。
+        currentByUser.clear();
+        List<ApplicationRecord> ordered = new ArrayList<>(applications.values());
+        ordered.sort(Comparator.comparing(a -> a.createdAt == null ? "" : a.createdAt));
+        for (ApplicationRecord app : ordered) {
+            if (app.userId == null) continue;
+            if ("COMPLETED".equals(app.status) || "CANCELLED".equals(app.status)) continue;
+            currentByUser.put(app.userId, app.applicationId);
+        }
+        return true;
+    }
+
+    private static String str(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object value) {
+        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
     private ApplicationRecord newRecord(String id, String userId, String displayName, Map<String, Object> binding) {

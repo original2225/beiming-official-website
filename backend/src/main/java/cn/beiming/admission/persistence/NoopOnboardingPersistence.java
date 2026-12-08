@@ -10,6 +10,12 @@ public class NoopOnboardingPersistence implements OnboardingPersistence {
     public void seed(List<Map<String, Object>> applications, List<Map<String, Object>> audits) {
     }
 
+    /** 内存模式没有存量可读，返回空集合 —— 让 seed() 照旧写种子，行为与以前一致。 */
+    @Override
+    public List<Map<String, Object>> loadApplications() {
+        return List.of();
+    }
+
     @Override
     public Map<String, Object> replay(String actorUserId, String scope, String idempotencyKey, String fingerprint) {
         return null;

@@ -9,7 +9,7 @@
     "lint:rules": "node scripts/check-web-rules.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run --no-file-parallelism"
   },
   "dependencies": {
     "lucide-react": "^1.23.0",
