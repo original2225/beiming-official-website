@@ -16,6 +16,7 @@ import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { TagChip } from '../../components/community/TagChip'
+import { TopicHighlightTextarea, extractTopics } from '../../components/community/TopicHighlightTextarea'
 import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
@@ -141,12 +142,24 @@ export function NewPostPage() {
       let postId = draftPostId
 
       if (!postId) {
+        // 正文里写的 #话题 自动并入帖子标签：手选的话题在前（优先保留），
+        // 正文抽取的补在后面，去重后最多 8 个（后端 looseStringList 硬上限）。
+        const bodyTopics = extractTopics(body)
+        const mergedTags: string[] = []
+        const seen = new Set<string>()
+        for (const tag of [...tags, ...bodyTopics]) {
+          const key = tag.trim().toLowerCase()
+          if (!key || seen.has(key)) continue
+          seen.add(key)
+          mergedTags.push(tag.trim())
+          if (mergedTags.length >= 8) break
+        }
         const created = await createPost({
           boardId,
           type: 'DISCUSSION',
           title: title.trim(),
           body: body.trim(),
-          tags,
+          tags: mergedTags,
           idempotencyKey: newIdempotencyKey(),
         })
         postId = readPostId(created) ?? ''
@@ -405,18 +418,17 @@ export function NewPostPage() {
                   <span className="text-xs text-text-muted">图片 5 MB 内，视频每天最多 200 MB</span>
                 </div>
                 {uploadError && <span className="text-xs text-cinnabar">{uploadError}</span>}
-                <textarea
+                <TopicHighlightTextarea
                   value={body}
-                  onChange={(event) => {
-                    setBody(event.target.value)
+                  onChange={(next) => {
+                    setBody(next)
                     clearError('body')
                   }}
-                  placeholder="支持 Markdown 格式，请输入正文。"
-                  aria-label="帖子正文"
+                  placeholder="支持 Markdown 格式，正文里写 #话题 会自动生成话题。"
+                  ariaLabel="帖子正文"
                   rows={14}
                   maxLength={BODY_MAX}
                   disabled={Boolean(draftPostId)}
-                  className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full resize-y"
                 />
                 <span className="text-xs text-text-muted self-end">
                   {body.length} / {BODY_MAX}
