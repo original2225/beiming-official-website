@@ -1986,7 +1986,7 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 - `scrollMotion.tsx` 的 `useInView` 加 `instant`：挂载那一刻元素已经和视口相交 → 直达终态、不补间。原因是「首页 Hero 不能挂 reveal」的坑（一进来就在视口会闪），加了这个标志后列表页可以放心挂。
 - CSS 加 `.motion-reveal.is-instant{transition-duration:0s;transition-delay:0s}` + mask 同款。
-- 挂点：指南列表（36 条，同排错开 60ms）、公告列表、活动列表、成员卡（每行 3 张）、资源卡（整体 reveal + **真封面**交给 `MaskReveal` 擦入，占位块不擦）。
+- 挂点：指南列表（36 条，同排错开 60ms）、公告列表、活动列表、成员卡（每行 3 张）、资源卡（整体 reveal + **真封面**交给 `MaskReveal` 擦入，占位块不擦）、社区版块卡（每行 4 张）、帖子列表（PostListPage / TopicPostsPage）、更新日志。延迟一律 `index % N * 60`，不用 `index * 60` —— 36 条串起来最后一条要等 2 秒才动。
 - 实测（1440×900）：`/guides` 36 个 `.motion-reveal`，挂载即视口内 7 个 `is-instant` 且 `opacity=1`，滚动到 62% 后 32 个显现；`/resources` 12 个 mask，视口下方的 3 个是 `inset(0px 100% 0px 0px)`、进入后 `inset(0px)`，违规 0。
 - 三断点（1440/768/375）× 六页横向溢出全 0。
 

@@ -18,6 +18,7 @@ import { cn } from '../../utils/cn'
 import type { ChangelogSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 const PAGE_SIZE = 12
 
@@ -101,10 +102,10 @@ export function ChangelogPage() {
         )}
         {!loading && !error && !!data?.items.length && (
           <ol className="space-y-3">
-            {data.items.map((release) => {
+            {data.items.map((release, i) => {
               const date = release.releasedAt ?? release.publishedAt
               return (
-                <li key={release.releaseId}>
+                <RevealOnScroll as="li" key={release.releaseId} delay={(i % 6) * 60}>
                   <Link to={`${ROUTES.CHANGELOG}/${release.releaseId}`} className="group block panel-ink p-5 transition-colors hover:border-indigo">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="font-display text-sm text-ochre">{release.versionName}</span>
@@ -123,7 +124,7 @@ export function ChangelogPage() {
                       )}
                     </div>
                   </Link>
-                </li>
+                </RevealOnScroll>
               )
             })}
           </ol>
