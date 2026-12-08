@@ -1994,3 +1994,27 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - 后端 `Tests run: 774, Failures: 0, Errors: 0, Skipped: 0`；前端 `vitest 57 文件 / 302 用例`；`npm run build` 四步全过（tokens OK / web-rules OK）。
 - 产物 `index-Pq2KrO2C.js` 容器内 = 宿主 `frontend/dist/assets/`。
 
+### 补上：列表↔详情往返的滚动位置
+
+实测才发现的问题——`/guides` 滚到 1800 点开一条，看完按返回，`scrollY` 落到 135，
+36 条列表得重新往下找。SPA 路由本来就不管滚动，所以补了 `frontend/src/app/ScrollRestoration.tsx`，
+挂在 `App.tsx` 的 `BrowserRouter` 内、`AppRouter` 外。
+
+做对这件事要同时解决四件事，任何一件没做都会坏：
+
+1. **记位置不能记在 effect 开头**。新页面的 effect 一进来 `remember()` 一次，会把
+   「上一页的 scrollY」写到「新页 key」上——返回读到 0。只靠 scroll 事件 + 卸载前补记。
+2. **`index.css` 的 `html { scroll-behavior: smooth }` 会把恢复变成动画**。必须
+   `window.scrollTo({top, behavior:'instant'})`，否则采样是 10 → 1243 → 1789 → 1800 一路爬。
+3. **返回瞬间页高不够**（列表异步拉，只有骨架，页高 893、最多滚到 403）。
+   早期用 rAF 轮询 + 90 帧上限，1.5 秒就放弃、正好卡在 403；改成 `ResizeObserver` 盯
+   `document.body` 高度，3 秒上限，一够就跳。
+4. **`history.scrollRestoration` 必须设 `manual`**。默认 `auto` 时浏览器先按当前页高
+   顶到 403，再被我们跳到 1800，观感是抖一下。
+
+按 `location.key` 记（同一路径可能在历史栈里出现两次）；只有 POP 恢复，PUSH/REPLACE 回顶。
+用户动手（wheel / touchstart / keydown）立刻让位，不跟人抢滚动条。
+
+验收：返回后 0.2 / 0.4 / 0.7 / 1.2 / 2.0 / 3.0 秒采样全部 `1800`，无中间值。
+
+
