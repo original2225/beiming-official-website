@@ -635,7 +635,7 @@ export function PostDetailPage() {
 
           <div className="panel-glass p-4 flex flex-wrap items-center justify-between gap-4">
             <AuthorCard author={post.author} name={post.authorName} />
-            <div className="flex items-center gap-3 text-xs text-text-muted">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
               <span className="flex items-center gap-1">
                 <MessageSquare size={13} />
                 {post.commentCount}
