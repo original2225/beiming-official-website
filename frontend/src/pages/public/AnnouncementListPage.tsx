@@ -1,7 +1,6 @@
 /** 公告列表页 —— 分类筛选 + 分页 */
 import { useEffect, useState } from 'react'
 import { TransitionLink } from '../../components/common/TransitionLink'
-import { RevealOnScroll } from '../../lib/scrollMotion'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -18,6 +17,7 @@ import { categoriesOf, textOf } from '../../components/content/format'
 import { cn } from '../../utils/cn'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 /** 按后端实际返回的形状读：分类是对象，摘要字段前端类型里还没有 */
 interface AnnouncementItem {
