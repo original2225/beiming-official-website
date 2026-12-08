@@ -17,6 +17,7 @@ import { getGuideDetail } from '../../api/modules/public'
 import { submitGuideFeedback } from '../../api/modules/guideAdmin'
 import { ROUTES } from '../../constants/routes'
 import type { GuideDetailView } from '../../types/view-models'
+import { useActiveAnchor } from '../../lib/scrollMotion'
 
 const FEEDBACK_TYPES = [
   { value: 'OUTDATED', label: '内容过时' },
@@ -235,6 +236,9 @@ export function GuideDetailPage() {
 
   const body = data?.body || data?.content || ''
   const hasToc = Boolean(data?.toc?.length)
+  // 目录高亮只看章节标题在文档里的位置，不看用户点了谁。
+  const tocIds = (data?.toc ?? []).map((item) => item.anchor || item.title)
+  const activeAnchor = useActiveAnchor(tocIds)
 
   // 后端摘要常常就是正文里的一段话，两处一起出现会读起来像重复写了一遍
   const normalize = (value: string) => value.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '')
@@ -304,9 +308,17 @@ export function GuideDetailPage() {
                         <li
                           key={`${item.title}-${index}`}
                           title={item.title}
-                          className={`text-[14px] leading-relaxed text-text-secondary ${item.level && item.level > 2 ? 'pl-4' : ''}`}
+                          className={`text-[14px] leading-relaxed ${item.level && item.level > 2 ? 'pl-4' : ''} ${
+                            activeAnchor === anchor ? 'text-ochre' : 'text-text-secondary'
+                          }`}
                         >
-                          <a href={`#${anchor}`} className="transition-colors hover:text-ochre">
+                          <a
+                            href={`#${anchor}`}
+                            aria-current={activeAnchor === anchor ? 'location' : undefined}
+                            className={`transition-colors hover:text-ochre ${
+                              activeAnchor === anchor ? '-ml-2 border-l-2 border-ochre pl-2' : ''
+                            }`}
+                          >
                             {label}
                           </a>
                         </li>

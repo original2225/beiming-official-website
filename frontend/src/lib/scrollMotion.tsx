@@ -136,6 +136,58 @@ export function MaskReveal({ children, from = 'left', delay = 0, className = '' 
 }
 
 /**
+ * 阅读页「现在读到哪一节」。给左侧目录用：返回**最后一个已经滚过阈值**的锚点 id。
+ *
+ * 为什么不用 IntersectionObserver：这里的语义是「谁在视口顶部之上最近」，
+ * 而不是「谁进来了」。用 IO 得同时跟踪进入和离开、还要处理一次滚过两节的情况，
+ * 反而更绕。id 列表本身就是文档顺序，扫一遍取最后一个过了线的就够，一次 rAF 结束。
+ *
+ * `offset` 是判定线：顶栏粘住后占掉的高度，140px 大致是顶栏 + 一条呼吸。
+ */
+export function useActiveAnchor(ids: string[], offset = 140) {
+  const [active, setActive] = useState('')
+  const key = ids.join('\u0000')
+
+  useEffect(() => {
+    const list = key ? key.split('\u0000') : []
+    if (!list.length) {
+      setActive('')
+      return
+    }
+
+    let ticking = false
+    const apply = () => {
+      ticking = false
+      let current = ''
+      for (const id of list) {
+        const el = document.getElementById(id)
+        if (!el) continue
+        if (el.getBoundingClientRect().top > offset) break
+        current = id
+      }
+      // 一章都没过线 = 还在标题/摘要那段，用户读的其实就是第一节，
+      // 目录空着不亮反而像坏了。
+      setActive(current || list[0])
+    }
+    const onScroll = () => {
+      if (ticking) return
+      ticking = true
+      requestAnimationFrame(apply)
+    }
+
+    apply()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', apply)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', apply)
+    }
+  }, [key, offset])
+
+  return active
+}
+
+/**
  * 首页整屏视差背景。替代 `background-attachment: fixed`：
  * iOS Safari 完全无视那个属性、移动端等于没有视差，而且每帧都要重绘整屏大图。
  *
