@@ -32,6 +32,7 @@ import {
   type CommunityBoardDetail,
   type CommunityPost,
 } from './communityAdapters'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 type SortMode = 'latest' | 'hot'
 
@@ -133,13 +134,14 @@ function PostGroup({
       {title && (
         <h2 className="font-display text-sm text-text-secondary tracking-wider">{title}</h2>
       )}
-      {posts.map((post) => (
+      {posts.map((post, i) => (
+        <RevealOnScroll key={post.postId} delay={(i % 6) * 60}>
         <PostRow
-          key={post.postId}
           post={post}
           likeCount={likeCountOf(post)}
           favorited={isFavorited(post)}
         />
+        </RevealOnScroll>
       ))}
     </section>
   )

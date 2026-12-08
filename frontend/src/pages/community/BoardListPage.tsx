@@ -21,6 +21,7 @@ import { getBoards } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { usePermissions } from '../../hooks/usePermissions'
 import { toBoard, type CommunityBoard } from './communityAdapters'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 async function loadBoards(): Promise<CommunityBoard[]> {
   // 2026-12-03：列表接口已经带上「最新一帖」，这里不再对每个板块补一次详情请求。
@@ -120,9 +121,9 @@ export function BoardListPage() {
       {!loading && !error && boards.length > 0 && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {boards.map((board) => (
+            {boards.map((board, i) => (
+              <RevealOnScroll key={board.boardId} delay={(i % 4) * 60}>
               <Link
-                key={board.boardId}
                 to={ROUTES.BOARD.replace(':boardId', board.boardId)}
                 className="group flex flex-col gap-3 p-4 panel-glass rim-light border-[color:var(--color-paper-line-strong)] border-l-4 border-l-indigo/30 hover:border-l-indigo"
               >
@@ -162,6 +163,7 @@ export function BoardListPage() {
                   </span>
                 </div>
               </Link>
+              </RevealOnScroll>
             ))}
           </div>
 

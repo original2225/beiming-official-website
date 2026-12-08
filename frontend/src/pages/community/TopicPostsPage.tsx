@@ -21,6 +21,7 @@ import { getPosts } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { toPost, type CommunityPost } from './communityAdapters'
 import { leadSentence } from '../../lib/leadText'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 const PAGE_SIZE = 20
 
@@ -109,9 +110,9 @@ export function TopicPostsPage() {
 
       {!loading && !error && posts.length > 0 && (
         <div className="flex flex-col gap-3">
-          {posts.map((post) => (
+          {posts.map((post, i) => (
+            <RevealOnScroll key={post.postId} delay={(i % 6) * 60}>
             <Link
-              key={post.postId}
               to={ROUTES.POST.replace(':postId', post.postId)}
               data-post-id={post.postId}
               className="panel-glass p-4 flex flex-col gap-2 hover:border-ochre transition-colors"
@@ -138,6 +139,7 @@ export function TopicPostsPage() {
                 )}
               </span>
             </Link>
+            </RevealOnScroll>
           ))}
         </div>
       )}
