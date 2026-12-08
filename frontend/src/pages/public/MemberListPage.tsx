@@ -26,6 +26,7 @@ import { describeApiError } from '../../api/errorMessages'
 import type { MemberSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 const SORT_OPTIONS = [
   { value: 'joinedAt_desc', label: '最近加入' },
@@ -253,9 +254,9 @@ export function MemberListPage() {
 
       {!loading && !error && data && data.items.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {data.items.map((member) => (
+          {data.items.map((member, i) => (
+            <RevealOnScroll key={member.memberId} delay={(i % 3) * 60}>
             <div
-              key={member.memberId}
               role="link"
               tabIndex={0}
               data-member-id={member.memberId}
@@ -299,6 +300,7 @@ export function MemberListPage() {
                 )}
               </div>
             </div>
+            </RevealOnScroll>
           ))}
         </div>
       )}

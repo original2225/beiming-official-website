@@ -2739,6 +2739,12 @@ nav.bm-nav:not(.bm-nav-overlay) {
   opacity: 1;
   transform: translate3d(0, 0, 0);
 }
+/* 挂载时已经在视口里（首屏 / 从上页返回）→ 直达终态，不补间。
+   这条是列表页敢挂 reveal 的前提：不这样，任何一进页面就可见的条目都会闪一下。 */
+.motion-reveal.is-instant {
+  transition-duration: 0s;
+  transition-delay: 0s;
+}
 
 /* 封面擦入。clip-path 只作用这一层，外层包装负责被 IntersectionObserver 观察（见 scrollMotion.tsx 铁律 1）。 */
 .motion-mask {
@@ -2749,6 +2755,7 @@ nav.bm-nav:not(.bm-nav-overlay) {
   transition-delay: var(--motion-delay, 0ms);
 }
 .motion-mask.is-in { clip-path: inset(0 0 0 0); }
+.motion-mask.is-instant { transition-duration: 0s; transition-delay: 0s; }
 .motion-mask[data-from='right'] { clip-path: inset(0 0 0 100%); }
 .motion-mask[data-from='top'] { clip-path: inset(100% 0 0 0); }
 .motion-mask[data-from='bottom'] { clip-path: inset(0 0 100% 0); }

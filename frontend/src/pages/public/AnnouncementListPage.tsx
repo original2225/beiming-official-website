@@ -1,6 +1,7 @@
 /** 公告列表页 —— 分类筛选 + 分页 */
 import { useEffect, useState } from 'react'
 import { TransitionLink } from '../../components/common/TransitionLink'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -107,10 +108,10 @@ export function AnnouncementListPage() {
         )}
         {!loading && !error && !!data?.items.length && (
           <ol className="space-y-3">
-            {data.items.map((item) => {
+            {data.items.map((item, i) => {
               const category = textOf(item.category)
               return (
-                <li key={item.contentId}>
+                <RevealOnScroll as="li" key={item.contentId} delay={(i % 6) * 60}>
                   <TransitionLink
                     to={`${ROUTES.ANNOUNCEMENTS}/${item.contentId}`}
                     state={{ title: item.title }}
@@ -135,7 +136,7 @@ export function AnnouncementListPage() {
                       </p>
                     )}
                   </TransitionLink>
-                </li>
+                </RevealOnScroll>
               )
             })}
           </ol>

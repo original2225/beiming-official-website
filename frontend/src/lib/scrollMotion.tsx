@@ -22,15 +22,31 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** 进入视口就置 true；`once=false` 时离开视口会复位。 */
+/**
+ * 进入视口就置 true；`once=false` 时离开视口会复位。
+ *
+ * `instant` 表示「挂载那一刻就已经在视口里」——此时直接显示、不补间。
+ * 这一条是为了让列表页也能安全挂 reveal：首页 Hero 不能挂 reveal 的原因
+ * 正是「一进来就在视口，挂上会当场闪一下」，而这个标志把那个场景自动消掉。
+ * 判据在 effect 里一次性量：元素上下边与视口的实际交集，不靠滚动位置猜。
+ */
 export function useInView<T extends HTMLElement>(once = true, rootMargin = '0px 0px -12% 0px') {
   const ref = useRef<T | null>(null)
   const [inView, setInView] = useState(false)
+  const [instant, setInstant] = useState(false)
 
   useEffect(() => {
     const el = ref.current
     if (!el) return
     if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    // 挂载即在视口内：直达终态，不做补间。一次性判定，之后交给 IO。
+    const rect = el.getBoundingClientRect()
+    const vh = window.innerHeight || 0
+    if (vh > 0 && rect.top < vh && rect.bottom > 0) {
+      setInstant(true)
       setInView(true)
       return
     }
@@ -51,7 +67,7 @@ export function useInView<T extends HTMLElement>(once = true, rootMargin = '0px 
     return () => io.disconnect()
   }, [once, rootMargin])
 
-  return { ref, inView }
+  return { ref, inView, instant }
 }
 
 interface RevealProps {
@@ -74,13 +90,15 @@ export function RevealOnScroll({
   as = 'div',
   className = '',
 }: RevealProps) {
-  const { ref, inView } = useInView<HTMLElement>(once)
+  const { ref, inView, instant } = useInView<HTMLElement>(once)
   const Tag = as as ElementType
 
   return (
     <Tag
       ref={ref as never}
-      className={['motion-reveal', inView ? 'is-in' : '', className].filter(Boolean).join(' ')}
+      className={['motion-reveal', inView ? 'is-in' : '', instant ? 'is-instant' : '', className]
+        .filter(Boolean)
+        .join(' ')}
       style={{ '--motion-delay': `${delay}ms`, '--motion-offset': `${offset}px` } as CSSProperties}
     >
       {children}
@@ -102,13 +120,13 @@ interface MaskProps {
  * 外层不裁剪、负责被观察；内层负责 clip-path（见文件头铁律 1）。
  */
 export function MaskReveal({ children, from = 'left', delay = 0, className = '' }: MaskProps) {
-  const { ref, inView } = useInView<HTMLDivElement>(true)
+  const { ref, inView, instant } = useInView<HTMLDivElement>(true)
 
   return (
     <div ref={ref} className={['motion-mask-wrap', className].filter(Boolean).join(' ')}>
       <div
         data-from={from}
-        className={['motion-mask', inView ? 'is-in' : ''].join(' ')}
+        className={['motion-mask', inView ? 'is-in' : '', instant ? 'is-instant' : ''].join(' ')}
         style={{ '--motion-delay': `${delay}ms` } as CSSProperties}
       >
         {children}

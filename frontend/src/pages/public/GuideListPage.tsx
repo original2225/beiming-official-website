@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -355,8 +356,10 @@ export function GuideListPage() {
                       // C 只作用在每章第一条：整章都做成大卡反而没了主线
                       const isLead = index === 0
                       return (
+                      // 同排错开 60ms：整列一起淡入会像「整页闪了一下」，错开才读得出是逐条进来。
+                      // 长列表只对前 6 条给延迟，再往后延迟叠起来会让人等。
+                      <RevealOnScroll key={g.guideId} delay={(index % 6) * 60}>
                       <TransitionLink
-                        key={g.guideId}
                         to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
                         state={{ title: g.title }}
                         className={`group block min-h-[5.75rem] border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
@@ -411,6 +414,7 @@ export function GuideListPage() {
                           {g.degraded && <span className="text-ochre">内容可能已过时</span>}
                         </div>
                       </TransitionLink>
+                      </RevealOnScroll>
                       )
                     })}
                   </div>

@@ -16,6 +16,7 @@ import { ROUTES } from '../../constants/routes'
 import { activityStatusLabel, formatRange, isActivityRegistrationOpen, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { RevealOnScroll } from '../../lib/scrollMotion'
 
 /** 后端活动视图的时间字段是 startAt / endAt，没有前端类型里的 startTime / endTime */
 interface ActivityItem {
@@ -173,11 +174,11 @@ export function ActivityListPage() {
         )}
         {!loading && !error && !!data?.items.length && (
           <ol className="space-y-3">
-            {data.items.map((activity) => {
+            {data.items.map((activity, i) => {
               const open = isActivityRegistrationOpen(activity.status, activity.registrationOpenAt, activity.registrationCloseAt)
               const range = formatRange(activity.startAt, activity.endAt)
               return (
-                <li key={activity.activityId}>
+                <RevealOnScroll as="li" key={activity.activityId} delay={(i % 6) * 60}>
                   <Link to={`${ROUTES.ACTIVITIES}/${activity.activityId}`} className="group block panel-ink p-5 transition-colors hover:border-indigo">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{activity.title}</h2>
@@ -193,7 +194,7 @@ export function ActivityListPage() {
                       {textOf(activity.locationText) && <span>{textOf(activity.locationText)}</span>}
                     </div>
                   </Link>
-                </li>
+                </RevealOnScroll>
               )
             })}
           </ol>

@@ -23,6 +23,7 @@ import { ROUTES } from '../../constants/routes'
 import type { ResourceSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { MaskReveal, RevealOnScroll } from '../../lib/scrollMotion'
 
 export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   CLIENT_PACK: '客户端整合',
@@ -226,14 +227,21 @@ export function ResourceListPage() {
 
       {!loading && !error && data && data.items.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {data.items.map((resource) => (
+          {data.items.map((resource, i) => (
+            <RevealOnScroll key={resource.resourceId} delay={(i % 3) * 60}>
             <TransitionLink
-              key={resource.resourceId}
               to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
               state={{ title: resource.title }}
               className="panel-ink overflow-hidden hover:border-indigo flex flex-col"
             >
-              <ResourceCover resource={resource} />
+              {/* 只有真封面才擦入：占位块是「没有图」的表达，给它做动效反而像加载失败。 */}
+              {resource.coverUrl ? (
+                <MaskReveal>
+                  <ResourceCover resource={resource} />
+                </MaskReveal>
+              ) : (
+                <ResourceCover resource={resource} />
+              )}
               <div className="p-3 flex-1 flex flex-col">
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-display text-sm text-text-primary truncate">{resource.title}</p>
@@ -263,6 +271,7 @@ export function ResourceListPage() {
                 </div>
               </div>
             </TransitionLink>
+            </RevealOnScroll>
           ))}
         </div>
       )}
