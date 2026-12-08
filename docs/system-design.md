@@ -259,6 +259,9 @@ Cloudreve 第一阶段可以作为外部分享链接存在。后续接入 API �
 
 前端建议继续使用 React 和 TypeScript。管理后台可使用适合表格、表单、审核流和运维控制台的组件库。
 
+前端当前落地为 React 19.3 + TypeScript + Vite，样式用 Tailwind（设计令牌集中在 `index.css` 的 `@theme`：字号七级、间距四档、圆角四档、阴影两级，品牌色的半透明也收成 `--color-*-tint`，组件内不再写 `#hex`/`rgba`）。
+动效只有一层、写在 `frontend/src/lib/scrollMotion.tsx`：视差用 rAF 写 `translate3d`（不用 `background-attachment: fixed`，iOS 不生效），进视口渐现用 IntersectionObserver，**不用 `animation-timeline: view()`**——本机 `@supports` 说支持但动画实际不跑。页面间共享元素过渡走 `components/common/TransitionLink.tsx`（`document.startViewTransition` + `flushSync(navigate)`），不用 react-router v7 的 `viewTransition` 属性（只在 data router 下生效），也不引入 React 的 `<ViewTransition>`（同样要 data router）。
+
 后端语言和框架需要在开始实现 P0 前最终确认。账号、官网、社区等业务模块适合 Java 或 Node 系后端。节点守护进程适合 Go，因为它需要管理系统资源、进程、容器、文件和日志流。未确认的技术栈、数据库、网关、会话方式和服务拆分方式不能写死到实现里。
 
 数据库建议优先使用关系型数据库保存业务主数据。缓存用于会话、状态快照、限流和短期热点数据。文件上传和素材存储可以先用本地目录或对象存储抽象，资源分发可以先接 Cloudreve 分享链接。
