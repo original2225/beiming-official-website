@@ -653,8 +653,13 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
                 .toList();
         Map<String, Object> score = mapOfObject(row.get("scoreSummary"));
         session.objectiveScore = intOr(score.get("objectiveScore"), 0);
-        session.passScore = intOr(score.get("passScore"), 0);
-        session.objectivePassScore = intOr(score.get("objectivePassScore"), 0);
+        // 判分阈值优先取独立列（V38）：它属于「这一场按什么标准判」，不是判分结果的副产品。
+        // 改前只从 scoreSummary 取，而未交卷的场次根本没写过 scoreSummary，重启后阈值一律归零，
+        // 判分 objective >= 0 恒真 —— 通用卷只拿 10 分也判 PASSED。存量行为 0 时回落快照里的值。
+        int passFromColumn = intOr(row.get("passScore"), 0);
+        int objectivePassFromColumn = intOr(row.get("objectivePassScore"), 0);
+        session.passScore = passFromColumn > 0 ? passFromColumn : intOr(score.get("passScore"), 0);
+        session.objectivePassScore = objectivePassFromColumn > 0 ? objectivePassFromColumn : intOr(score.get("objectivePassScore"), 0);
         session.manualRequired = Boolean.TRUE.equals(score.get("manualRequired"));
         session.manualReview = mapOfObject(row.get("manualReview"));
         session.supplementRequest = mapOfObject(row.get("supplementRequest"));
@@ -1879,7 +1884,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> sessionView(ExamSessionRecord session, boolean admin) {
-        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "stage", session.stage == null ? "DIRECTION" : session.stage, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
+        Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "stage", session.stage == null ? "DIRECTION" : session.stage, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, "timeLimitMinutes", session.timeLimitMinutes, "passScore", session.passScore, "objectivePassScore", session.objectivePassScore, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
         return view;
     }
 

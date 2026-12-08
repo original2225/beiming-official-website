@@ -452,7 +452,11 @@ class OnboardingStore {
         boolean created = false;
         ApplicationRecord app = current(user.userId());
         if (app == null) {
-            app = newRecord("app-" + (++idSeq), user.userId(), user.displayName(), user.minecraftBinding());
+            // 2026-12-08：applicationId 原来是 "app-" + (++idSeq)，idSeq 是内存态、重启从 2000 重数。
+            // 而 onboarding 没有读回链路，于是重启后第一个人拿到 app-2001、第二个还是 app-2001——
+            // 库里 UNIQUE(application_id) 让后者把前者的行整行覆盖（user_id 一起改掉），实测三个人
+            // 共用同一行。改成带随机后缀，重启不再撞号，也不再依赖序号持久化。
+            app = newRecord("app-" + java.util.UUID.randomUUID().toString().substring(0, 8), user.userId(), user.displayName(), user.minecraftBinding());
             put(app);
             audit(user, app, "ONBOARDING_STARTED", "LOW", null, app.status, null);
             created = true;

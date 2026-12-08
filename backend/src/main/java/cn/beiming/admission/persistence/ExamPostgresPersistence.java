@@ -205,7 +205,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
                 SELECT session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot,
                        minecraft_binding_snapshot::text AS minecraft_binding_snapshot, review_direction, stage, origin, attempt_type,
                        difficulty, status, result, template_id, template_version, paper_id,
-                       paper_snapshot::text AS paper_snapshot, score_summary::text AS score_summary,
+                       paper_snapshot::text AS paper_snapshot, score_summary::text AS score_summary, pass_score, objective_pass_score,
                        manual_review::text AS manual_review, supplement_request::text AS supplement_request,
                        notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at,
                        passed_at, cancelled_at, created_at, updated_at
@@ -236,6 +236,11 @@ public class ExamPostgresPersistence implements ExamPersistence {
             session.put("paperId", row.get("paper_id"));
             session.put("paperSnapshot", readJson(row.get("paper_snapshot")));
             session.put("scoreSummary", readJson(row.get("score_summary")));
+            // 判分阈值有独立列；列是 0 而快照里有值时以快照为准（V38 之前的存量场次）。
+            Object psRow = row.get("pass_score");
+            Object opsRow = row.get("objective_pass_score");
+            session.put("passScore", psRow);
+            session.put("objectivePassScore", opsRow);
             session.put("manualReview", readJson(row.get("manual_review")));
             session.put("supplementRequest", readJson(row.get("supplement_request")));
             session.put("notificationStatus", row.get("notification_status"));
@@ -299,8 +304,8 @@ public class ExamPostgresPersistence implements ExamPersistence {
 
     private void upsertSession(Map<String, Object> session) {
         jdbc.update("""
-                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, stage, origin, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, stage, origin, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, pass_score, objective_pass_score, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (session_id) DO UPDATE SET
                     stage = EXCLUDED.stage,
                     origin = EXCLUDED.origin,
@@ -308,6 +313,8 @@ public class ExamPostgresPersistence implements ExamPersistence {
                     result = EXCLUDED.result,
                     answer_snapshot = EXCLUDED.answer_snapshot,
                     score_summary = EXCLUDED.score_summary,
+                    pass_score = EXCLUDED.pass_score,
+                    objective_pass_score = EXCLUDED.objective_pass_score,
                     manual_review = EXCLUDED.manual_review,
                     supplement_request = EXCLUDED.supplement_request,
                     notification_status = EXCLUDED.notification_status,
@@ -322,7 +329,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
                 textOrDefault(session, "stage", "DIRECTION"),
                 textOrDefault(session, "origin", "IMMEDIATE"),
                 text(session, "attemptType"), text(session, "difficulty"), text(session, "status"), text(session, "result"), text(session, "templateId"),
-                intValue(session.get("templateVersion"), 1), text(session, "paperId"), json(paperSnapshot(session)), json(List.of()), json(session.get("scoreSummary")),
+                intValue(session.get("templateVersion"), 1), text(session, "paperId"), json(paperSnapshot(session)), json(List.of()), json(session.get("scoreSummary")), intValue(session.get("passScore"), 0), intValue(session.get("objectivePassScore"), 0),
                 json(session.get("manualReview")), json(session.get("supplementRequest")), text(session, "notificationStatus"), ts(text(session, "startedAt")),
                 ts(text(session, "lastSavedAt")), ts(text(session, "submittedAt")), ts(text(session, "reviewedAt")), ts(text(session, "expiresAt")),
                 ts(text(session, "passedAt")), ts(text(session, "cancelledAt")), ts(text(session, "createdAt")), ts(text(session, "updatedAt")));
