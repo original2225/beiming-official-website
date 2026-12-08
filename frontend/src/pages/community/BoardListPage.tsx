@@ -124,7 +124,7 @@ export function BoardListPage() {
               <Link
                 key={board.boardId}
                 to={ROUTES.BOARD.replace(':boardId', board.boardId)}
-                className="group flex flex-col gap-3 p-4 panel-glass rim-light border-[color:rgba(247,245,240,0.20)] border-l-4 border-l-indigo/30 hover:border-l-indigo"
+                className="group flex flex-col gap-3 p-4 panel-glass rim-light border-[color:var(--color-paper-line-strong)] border-l-4 border-l-indigo/30 hover:border-l-indigo"
               >
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-indigo/15 text-indigo rounded-md">
@@ -176,7 +176,7 @@ export function BoardListPage() {
           {/* 社区数据：今日发帖没有对应接口，只展示能从板块列表如实汇总的总帖数。
               2026-12-08：原来整条都是 12px 灰字，标签和数字一样重，看不出层级。
               标签退成小字、数字提到 h4 级书法字，一眼能读到「1」。 */}
-          <section className="mt-8 panel-glass px-5 py-4 flex flex-wrap items-center gap-x-10 gap-y-3 border-[color:rgba(247,245,240,0.16)]">
+          <section className="mt-8 panel-glass px-5 py-4 flex flex-wrap items-center gap-x-10 gap-y-3 border-[color:var(--color-paper-line)]">
             <span className="font-display text-[11px] tracking-[0.22em] text-text-muted">社区数据</span>
             <span className="flex items-baseline gap-2 text-xs text-text-secondary">
               板块 <span className="font-display text-h4 tabular-nums text-ochre">{boards.length}</span>

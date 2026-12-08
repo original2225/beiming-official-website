@@ -199,7 +199,7 @@ function StatusBlock() {
         {data && (
           <div className="flex items-center justify-center gap-12">
             <div className="text-center">
-              <div className={`w-5 h-5 mx-auto mb-2 rounded-full ${data.online ? 'bg-jade shadow-[0_0_12px_rgba(74,155,127,0.8)]' : 'bg-cinnabar shadow-[0_0_12px_rgba(185,58,58,0.8)]'}`} />
+              <div className={`w-5 h-5 mx-auto mb-2 rounded-full ${data.online ? 'bg-jade shadow-[0_0_12px_var(--color-jade-glow)]' : 'bg-cinnabar shadow-[0_0_12px_var(--color-danger-glow)]'}`} />
               <span className="font-display text-2xl">{data.online ? '在线' : '离线'}</span>
             </div>
             {data.online && (

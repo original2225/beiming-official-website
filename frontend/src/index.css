@@ -223,6 +223,16 @@
      深色底上纯黑阴影会糊成一片黑，所以用「近黑 + 极低不透明」两层叠出接触感，
      浮起层再加 1px 内高光，卡片的边才立得住。 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16);
+  /* 品牌色的半透明合成（B2 收口 2026-12-08）：原来散在各组件 inline style 里的 rgba，
+     收成令牌后组件只引用变量，要调色只改这一处。 */
+  --color-jade-tint: rgba(74, 155, 127, 0.12);
+  --color-danger-tint: rgba(185, 58, 58, 0.10);
+  --color-danger-glow: rgba(185, 58, 58, 0.8);
+  --color-indigo-tint: rgba(46, 90, 107, 0.09);
+  --color-jade-glow: rgba(74, 155, 127, 0.8);
+  --color-danger-ring: rgba(185, 58, 58, 0.25);
+  --color-paper-line: rgba(247, 245, 240, 0.16);
+  --color-paper-line-strong: rgba(247, 245, 240, 0.20);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.30), 0 2px 8px rgba(0, 0, 0, 0.20);
   --shadow-paper: 0 4px 20px rgba(0, 0, 0, 0.2);
   --shadow-glow-indigo: 0 0 12px rgba(46, 90, 107, 0.35);

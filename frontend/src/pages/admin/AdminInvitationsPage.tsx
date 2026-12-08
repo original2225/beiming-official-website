@@ -300,12 +300,12 @@ export function AdminInvitationsPage() {
       </div>
 
       {msg && (
-        <p className="text-sm mb-4 px-3 py-2 rounded-md break-all" style={{ color: 'var(--color-jade-deep)', background: 'rgba(74,155,127,0.12)' }}>
+        <p className="text-sm mb-4 px-3 py-2 rounded-md break-all" style={{ color: 'var(--color-jade-deep)', background: 'var(--color-jade-tint)' }}>
           {msg}
         </p>
       )}
       {err && (
-        <p className="text-sm mb-4 px-3 py-2 rounded-md" style={{ color: 'var(--color-danger)', background: 'rgba(185,58,58,0.10)' }}>
+        <p className="text-sm mb-4 px-3 py-2 rounded-md" style={{ color: 'var(--color-danger)', background: 'var(--color-danger-tint)' }}>
           {err}
         </p>
       )}

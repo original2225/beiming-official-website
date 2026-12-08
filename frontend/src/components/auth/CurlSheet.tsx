@@ -41,7 +41,7 @@ export function CurlSheet({
   angle = 0,
   bend = 7,
   paperColor = 'var(--color-paper-bg)',
-  ruleColor = 'rgba(46, 90, 107, 0.09)',
+  ruleColor = 'var(--color-indigo-tint)',
   className = '',
 }: CurlSheetProps) {
   // 弯曲量随翻动进度增长：静止时 bend=0（纸是平的），翻到一半最弯。
