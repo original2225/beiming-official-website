@@ -1934,11 +1934,12 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 
 第一张第二张卷抽到一模一样的题，就是因为这个——不是洗牌没生效，是容器里跑的还是旧 jar。
 
-### 发现一（严重，未修）：模板阈值从库读回丢了，通用卷 10 分就过
+### 发现一（严重，已在 2026-12-08 13:5x 修复）：模板阈值落不进场次，通用卷 10 分就过
 
 - 库里 `tpl-3213` 是 `pass_score=18` / `objective_pass_score=12`（SQL 确认）。
 - 但开出来的场次 `passScore=0` / `objectivePassScore=0`，于是 `objective >= passScore` 恒真：`exam-3289` 只拿 10 分就判 **PASSED**。
-- 根因在 `ExamModule.templateFromRow()`（≈731 行）：`row.get("passScore") instanceof Number ? … : 0` —— row 的 key 与数据库列名（`pass_score`）对不上，取不到就兜底成 0；创建场次时 `session.passScore = template.passScore`（937 行）把这个 0 写进每一张卷。
+- ~~根因在 `ExamModule.templateFromRow()`：row 的 key 与数据库列名对不上~~ —— **这句是错的，已作废（2026-12-08 12:5x 核实）**。`loadTemplates()` 拼的就是 camelCase 的 `passScore`，模板列表接口返回的 18 / 12 一直是对的。
+- 真根因有三层：① `ExamSessionRecord` 的阈值只活在内存对象里，`exam_sessions` 表没有 `pass_score` / `objective_pass_score` 列；② 写库走的是 `sessionPersistenceView()` → `sessionView()`，而 `sessionView()` **整个方法里没有 passScore 这两个键**，于是持久化取 `session.get("passScore")` 恒为 null → 落 0；③ 读回时 `sessionFromRow()` 只能从 `scoreSummary` 兜，而未交卷的场次根本没写过 `scoreSummary` → 重启后阈值一律 0 → `objective >= 0` 恒真。
 - 后果：**通用卷等于没有门槛**，乱答也能进下一轮。
 - 归属：既有问题，不是这一轮引入的；本轮只记录、没动（它要改持久化层的 row 构造，属另一件事）。
 
@@ -1951,3 +1952,45 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 - 洗牌：同一模板不同场次出不同题 ✓，新题能抽中 ✓（q-3250 / q-3283），卷面 30 分 ✓。
 - 确定性：seed = sessionId，同一场重放必得同一套（未单独复验，靠代码保证）。
 - 残留数据：helper 的 `exam-3289`、owner 的 `exam-3291` 都已交卷（PASSED，因阈值 bug），admin 的 `exam-3293` 还是 `IN_PROGRESS`。
+
+## 2026-12-08 13:5x 收尾：两个真机缺陷修完 + 前端动效铺到列表页
+
+### 修复一（阈值）：三层真因，四处补齐 + 一处视图补键
+
+真根因跟一开始的判断不一样，写清楚免得下次又照着旧结论查：
+
+1. `exam_sessions` 表压根没有 `pass_score` / `objective_pass_score` 两列 —— 阈值只活在内存对象里。
+2. 写库走 `sessionPersistenceView()` → `sessionView()`，而 **`sessionView()` 整个方法里没有 passScore 这两个键** —— 于是 `intValue(session.get("passScore"), 0)` 恒拿 null，落库必是 0。这一层是这次实测才挖出来的，光看「迁移缺列 + 读回兜底」会漏掉它。
+3. 读回 `sessionFromRow()` 只能从 `scoreSummary` 兜，而未交卷的场次根本没写过 `scoreSummary` —— 重启后阈值一律 0，`objective >= passScore` 恒真。
+
+改动（V38 `add_exam_session_pass_score.sql` + 四处）：
+- 迁移加两列 `pass_score` / `objective_pass_score`，`integer NOT NULL DEFAULT 0`；
+- `upsertSession()` INSERT 列 / 占位符 / 参数 / `ON CONFLICT DO UPDATE` 各补两个（占位符顺序按列位置插在三个 jsonb 之后，别一把排在末尾 —— 第一次就这么写错，34 列对 34 占位符才校出来）；
+- `loadSessions()` SELECT 加两列 + 循环 `session.put(...)`；
+- `sessionFromRow()` 优先取独立列，列为 0 时回落 `scoreSummary`（兼容 V38 前的存量场次）；
+- `sessionView()` 补 `timeLimitMinutes` / `passScore` / `objectivePassScore` 三键（这是第 5 处，最容易漏）。
+
+真机验收（admin，重启前建 `exam-3295`、重启后交）：`scoreSummary` 得 `passScore=18 / objectivePassScore=12`，只对一题拿 10 分判 `AUTO_FAILED`。改前同条件判 `PASSED`。库里 `exam-3295` 的 `pass_score` 列是 18，旧场次仍 0（符合预期，它们已终结）。
+
+### 修复二（applicationId）：不再靠内存序号
+
+`"app-" + (++idSeq)` 的 `idSeq` 是内存态、重启从 2000 重数；`onboarding_applications` 又有 `UNIQUE(application_id)` 和 `UNIQUE(user_id)`，于是**后一个人 start 会把前一个人的行整行覆盖掉**（`user_id` 一起改）——实测三个人共用一行 `app-2001`。改成 `"app-" + UUID 前 8 位`，重启不再撞号，也不再依赖序号持久化。
+
+### 修复三（构建链）：Dockerfile 加构建期闸门
+
+`backend/Dockerfile` 是单阶段 `COPY target/*.jar`，`docker compose build backend` 不编译 —— 这是「改了代码、容器行为还是旧的」的根源。没改成多阶段自编译（容器内要联网拉全套 maven 依赖，本机是离线仓库，会把 40 秒的本地打包变成不可控的联网构建）。
+
+改为：加一个 `fresh-check` 阶段，`find src -type f -newer app.jar` 命中就打印指引并 `exit 1`；最终阶段用 `COPY --from=fresh-check` 取 jar，保证闸门阶段不会被当成无用阶段跳过。两条路径都实测过：touch 一个源文件 → build 中止并打出该文件名；重新打包后 → `jar 不早于全部源码，继续打包。` 放行。
+
+### 前端：动效铺到列表页（新能力 `is-instant`）
+
+- `scrollMotion.tsx` 的 `useInView` 加 `instant`：挂载那一刻元素已经和视口相交 → 直达终态、不补间。原因是「首页 Hero 不能挂 reveal」的坑（一进来就在视口会闪），加了这个标志后列表页可以放心挂。
+- CSS 加 `.motion-reveal.is-instant{transition-duration:0s;transition-delay:0s}` + mask 同款。
+- 挂点：指南列表（36 条，同排错开 60ms）、公告列表、活动列表、成员卡（每行 3 张）、资源卡（整体 reveal + **真封面**交给 `MaskReveal` 擦入，占位块不擦）。
+- 实测（1440×900）：`/guides` 36 个 `.motion-reveal`，挂载即视口内 7 个 `is-instant` 且 `opacity=1`，滚动到 62% 后 32 个显现；`/resources` 12 个 mask，视口下方的 3 个是 `inset(0px 100% 0px 0px)`、进入后 `inset(0px)`，违规 0。
+- 三断点（1440/768/375）× 六页横向溢出全 0。
+
+### 验收
+- 后端 `Tests run: 774, Failures: 0, Errors: 0, Skipped: 0`；前端 `vitest 57 文件 / 302 用例`；`npm run build` 四步全过（tokens OK / web-rules OK）。
+- 产物 `index-Pq2KrO2C.js` 容器内 = 宿主 `frontend/dist/assets/`。
+
