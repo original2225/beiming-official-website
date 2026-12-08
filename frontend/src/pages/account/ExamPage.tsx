@@ -191,6 +191,8 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
   const [reviewFeedback, setReviewFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
   // 放行重考（花蝉 2026-12-04：没过的人要等人放行，自己开不出新卷）
   const canApproveRetake = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  /** 邀请码管理入口：ADMIN+ 可见（知识库：能发邀请码的最高档是 ADMIN）。 */
+  const canManageInvites = user?.role === 'OWNER' || user?.role === 'ADMIN'
   const [retakeSubmitting, setRetakeSubmitting] = useState(false)
   const [retakeNote, setRetakeNote] = useState('')
 
@@ -516,8 +518,9 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
     if (step?.key === 'general') {
       return '客观题，原版生电与整合包共用同一套卷。提交后即时判分；未通过可于 24 小时后重新参加，无需申请。'
     }
-    return '通过通用测试后按所选服务器分流：整合包服务器直接取得白名单；原版生电服务器另需方向考核与基础考核，由评审员人工批阅。'
-  })()
+    return '通过通用测试后按所选服务器分流：整合包服务器直接取得白名单；原版生电服务器另需方向考核与基础考核，由评审员人工批阅。'
+  })()
+
 
   /**
    * 左栏清单：**默认全部收起**（花蝉 2026-12-06：鼠标点开才显示清单）。
@@ -675,6 +678,16 @@ export function ExamPage({ standalone = false }: ExamPageProps = {}) {
         <div className="flex items-center gap-3 mb-2">
           <Seal text="考" />
           <h1 className="font-display text-2xl text-indigo">{standalone ? '考核台' : '考核'}</h1>
+          {/* 2026-12-08 花蝉：邀请码是常用功能，只放在后台里不合适。
+              ADMIN+ 才显示（与 /admin/invitations 的 requiredRole 同口径）。 */}
+          {canManageInvites && (
+            <Link
+              to={ROUTES.ADMIN_INVITATIONS}
+              className="ml-auto shrink-0 rounded-md border border-ochre/40 px-3 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/10"
+            >
+              邀请码管理
+            </Link>
+          )}
         </div>
         <InkStroke />
         <p className="mt-3 text-xs text-text-secondary">

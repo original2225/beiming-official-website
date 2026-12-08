@@ -23,6 +23,8 @@ import type { PlaySession, PlaySessionsView } from '../../api/modules/account'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
 import { useAuthStore } from '../../store/authStore'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ROUTES } from '../../constants/routes'
+import { usePermissions } from '../../hooks/usePermissions'
 import { ApiError } from '../../types/api'
 import type { ProfileView } from '../../types/view-models'
 
@@ -99,6 +101,9 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 export function ProfilePage() {
   const user = useCurrentUser()
   const setUser = useAuthStore((s) => s.setUser)
+  /** HELPER+ 才显示「进入管理」按钮（与 router.tsx /admin 的 requiredRole 同口径）。 */
+  const { hasRole } = usePermissions()
+  const canEnterAdmin = hasRole('HELPER')
   const { data, loading, run } = useRequest<ProfileView>()
   const { data: plays, loading: playsLoading, run: runPlays } = useRequest<PlaySessionsView>()
 
@@ -354,9 +359,22 @@ export function ProfilePage() {
 
   return (
     <PageLayout variant="account">
-      <div className="mb-5">
-        <h1 className="font-display text-xl text-text-primary">个人档案</h1>
-        <p className="mt-1 text-xs text-text-secondary">这是其他玩家在成员名录和社区里看到的你。</p>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl text-text-primary">个人档案</h1>
+          <p className="mt-1 text-xs text-text-secondary">这是其他玩家在成员名录和社区里看到的你。</p>
+        </div>
+        {/* 2026-12-08 花蝉：后台入口只放在顶栏账户下拉里不合适 ——
+            经常用的功能该有个明面上的按钮。这里按 HELPER+ 显示，
+            与 router.tsx 的 requiredRole 同口径。 */}
+        {canEnterAdmin && (
+          <Link
+            to={ROUTES.ADMIN}
+            className="shrink-0 rounded-md border border-ochre/40 px-3 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/10"
+          >
+            进入管理
+          </Link>
+        )}
       </div>
 
       {loading && <LoadingState />}
