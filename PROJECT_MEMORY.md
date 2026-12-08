@@ -1864,8 +1864,9 @@ token 从 `auth_sessions.token_value`（`revoked_at is null and expires_at > now
 新建 `frontend/src/lib/scrollMotion.tsx`（168 行，抄 beiming-ui `ScrollMotion.tsx` 的规则，**不引依赖**）：`useParallaxBg` / `RevealOnScroll` / `MaskReveal` / `useInView`。样式进 `index.css` 末尾。
 
 - **B4-1 视差**：`HomePage.tsx` 的 `HeroSection` 与 `ParallaxSection` 两处 `backgroundAttachment: 'fixed'` 全去掉，背景拆成独立层（`-inset-y-[8%]` 留余量，平移 ±6% 不露边），rAF 写 `translate3d`。实测 `transform`：`matrix(1,0,0,1,0,0)` → `-20.88`（y=300）→ `-62.64`（y=1200）。
+  **⚠️ 2026-12-08 15:5x 已回滚（`7e06efb`）**：花蝉看到后明确要求「首页滚动我要最开始的动画，别乱改」。首页两处视差与五处列表 reveal 全部还原成 `bg-fixed`，只保留 `ca69324` 那行 tokens（换颜色引用，与动画无关）。**列表页的 reveal 仍保留**（指南 / 资源 / 公告 / 活动 / 成员 / 社区 / 更新日志），只有首页回到原样。
 - **B4-2 顶栏**：逻辑搬进 `PublicNav` 自己的 `useEffect`（sticky 变体才启用），DOM 没动。实测 y=120 → `is-condensed` 且内层 **72px→56px**；y=700 → `is-condensed is-hidden` 且 `translateY(-57px)`；上滑到 500 → `is-hidden` 立刻消失。
-- **B4-3 渐现**：指南 / 资源 / 成员 / 活动 / 版本五处卡片挂 `RevealOnScroll`，同排 delay 递增 80ms。实测 12 个 `.motion-reveal` 里滚到即 `is-in`，`opacity 0 → 1`、`translateY 16px → 0`。
+- **B4-3 渐现**：指南 / 资源 / 成员 / 活动 / 版本五处卡片挂 `RevealOnScroll`，同排 delay 递增 80ms。实测 12 个 `.motion-reveal` 里滚到即 `is-in`，`opacity 0 → 1`、`translateY 16px → 0`。**⚠️ 这五处是首页内的列表，已随 `7e06efb` 一并撤掉**；独立列表页（`/guides`、`/resources` 等）上的 reveal 不在此列，仍生效。
 - **B4-4 擦入**：`MaskReveal` 组件已就位，但**没有挂点**——首页资源卡只渲染标题和分类，不渲染 `coverUrl`（类型里字段是有的）。要挂就得先给资源卡加封面图，那是设计改动，留给花蝉定。
 
 ### 这一轮踩到的两个坑
