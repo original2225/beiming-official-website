@@ -1,37 +1,29 @@
 /**
- * 登录 / 注册卡 —— 浅色活页纸，两张独立的纸叠放（花蝉 2026-11-28 定稿 v9）
+ * 登录 / 注册卡 —— 一张宣纸，墨迹渗开换页（花蝉 2026-12-08 推翻重做）
  *
- *   ╭ ○ ○ ○ ○ ○ ○ ╮   ← 纸自己的上沿打出正圆孔（纸上有开口，不是画在外面的环）
- *   │  登录页        │  ← 上面这张
- *   ╰───────────────╯
- *   ╭ ○ ○ ○ ○ ○ ○ ╮
- *   │  注册页        │  ← 下面这张（平时被上面那张盖住，看不到）
- *   ╰───────────────╯
+ * 为什么推翻 v9「活页本 + 撕纸 + 上沿圆孔」：
+ *   · 撕纸、圆孔、两张纸叠着翻 = 剪映模板 / PPT 的语言，做出来就是「加了特效」；
+ *   · 全站是水墨 + 纸面，登录卡用文具语言，跟站点不在一个世界；
+ *   · 墨渗不需要物理可信度：墨本来就不规则，2D 做得越不规则越像真；
+ *     纸撕需要厚度和纤维，2D 越做越假。
  *
- * 翻页语义（花蝉 2026-11-28 纠正过的关键点）：
- *   · 是【两张纸】，不是一张纸正反翻。
- *   · 点「注册」：把【上面这张】（登录页）绕上边框翻走，翻到卡片外、落到背后，
- *     露出本来就压在下面的注册页。
- *   · 点「登录」：把那张纸翻回来，重新盖住注册页。
- *   · 所以永远只有「当前这一张」在动，另一张老老实实躺在原地等着露出来。
- *
- * 两种切换效果（花蝉 2026-11-28 定的）：
- *   variant='tear'  —— 撕纸：登录页从右下往左上被撕开，露出压在下面的注册页（默认）。
- *   variant='flip'  —— 翻页：登录页绕卡片中心翻走。
- * 撕纸更稳：纯 2D 裁切，不依赖 3D 变换和 perspective，卡片这个尺寸上不会显僵硬。
+ * 现在：
+ *   · 卡片是「一叠纸」：底下两张递暗的纸错位露边（不是两张完全重合）；
+ *   · 登录↔注册用「一团墨从卡片上沿渗下来」盖住当前页，墨退时露出另一页；
+ *   · 墨不是一块纯黑：浓墨核 + 淡墨晕 + 边缘积墨圈 + 飞白（见 index.css .bm-ink-blob）。
  *
  * 踩过的坑（别再改回去）：
- *   · 两页同时对转，转到 90° 时两页都不可见，会露出背景 → 只转要走的那一张。
- *   · 定位/尺寸写在基类；放进状态类会在切状态那一帧丢失，两页一起塌回文档流。
- *   · 容器不能 overflow:hidden，否则纸翻到一半就被裁掉。
- *   · 绕上边框转 180° 后纸会镜像到卡片上方，必须补 translateY(-100%) 且写在 rotate 之后。
+ *   · 墨团本体必须是大圆（900px）再 scale，不能做成 1px 靠放大 ——
+ *     SVG 滤镜区域按元素盒算，1px 的滤镜区只有 1.6px，墨边整片被裁掉。
+ *   · 飞白遮罩不能用文档里的 <mask>（0×0 的 svg 里 mask 渲染尺寸为 0，等于没有），
+ *     必须用自包含的 data URI。
+ *   · 卡片必须 overflow:hidden，否则墨会渗出卡片外。
+ *   · 表单字段、校验、提交、路由、接口一律没动。
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoginPageContent } from './LoginPageContent'
 import { RegisterPageContent } from './RegisterPageContent'
-import { CurlSheet } from './CurlSheet'
-import { TearFx, useTearGeometry } from './TearSheet'
 
 export type AuthPage = 'login' | 'register'
 
@@ -40,51 +32,41 @@ interface AuthBookProps {
   page: AuthPage
   onClose: () => void
   onSwitchToPage: (page: AuthPage) => void
-  /** 切换效果，默认 tear（撕纸） */
-  variant?: SwitchVariant
 }
 
-/** 纸页翻动时长（ms），与 CSS 关键帧一致 */
-const FLIP_MS = 700
+/** 墨从上沿渗满整张卡（ms） */
+const INK_IN_MS = 428
+/** 墨被纸吸走、露出另一页（ms） */
+const INK_OUT_MS = 200
 
-/** 撕纸时长（ms） */
-const TEAR_MS = 760
+/** 墨团本体直径（px）。与 index.css .bm-ink-blob 的 width/height 保持一致。 */
+const BLOB_SIZE = 900
 
-/** 切换效果。默认撕纸 */
-export type SwitchVariant = 'tear' | 'flip'
-
-/**
- * 正在翻的纸。
- *   away = 把当前这张翻走（点注册时：翻走登录页）
- *   back = 把翻走的那张翻回来（点登录时）
- */
-type Flipping = { dir: 'away' | 'back'; mover: AuthPage; angle: number } | null
-
-/** 每张纸的上沿打 6 个正圆孔 */
-const HOLE_COUNT = 6
-
-export function AuthBook({ open, page, onClose, onSwitchToPage, variant = 'tear' }: AuthBookProps) {
-  const [flipping, setFlipping] = useState<Flipping>(null)
-  /** 撕纸进度 0~1；正在撕的那张 = 撕之前还在上面的那张 */
-  const [tear, setTear] = useState<{ progress: number; mover: AuthPage } | null>(null)
-  const flipTimer = useRef<number | null>(null)
+export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps) {
   const [scale, setScale] = useState(1)
+  const [inkOn, setInkOn] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const blobRef = useRef<HTMLDivElement>(null)
+  const rafRef = useRef<number | null>(null)
+  /** 墨渗进行中就别再响应点击（连点会把两段动画叠在一起） */
+  const busyRef = useRef(false)
 
-  const clearFlipTimer = () => {
-    if (flipTimer.current !== null) {
-      window.clearTimeout(flipTimer.current)
-      flipTimer.current = null
+  const stopRaf = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
     }
   }
-  useEffect(() => () => { clearFlipTimer() }, [])
+
+  useEffect(() => () => stopRaf(), [])
 
   // 卡片比视口高时整体缩小，别把纸顶出屏幕
   useLayoutEffect(() => {
     if (!open) return
     const measure = () => {
-      const el = document.querySelector<HTMLDivElement>('.bm-book')
+      const el = cardRef.current
       if (!el) return
-      const need = el.offsetHeight / (scale || 1) + 40
+      const need = el.offsetHeight / (scale || 1) + 72
       setScale(Math.max(0.72, Math.min(1, window.innerHeight / need)))
     }
     measure()
@@ -94,9 +76,10 @@ export function AuthBook({ open, page, onClose, onSwitchToPage, variant = 'tear'
 
   useEffect(() => {
     if (!open) {
-      clearFlipTimer()
-      setFlipping(null)
-      setTear(null)
+      stopRaf()
+      busyRef.current = false
+      setInkOn(false)
+      if (blobRef.current) blobRef.current.style.transform = 'scale(0)'
     }
   }, [open])
 
@@ -107,148 +90,110 @@ export function AuthBook({ open, page, onClose, onSwitchToPage, variant = 'tear'
     return () => { document.body.style.overflow = prev }
   }, [open])
 
-  // 撕纸几何：卡片尺寸要实测，clip-path 直接加在 .bm-page 上。
-  // 两页尺寸相同，所以只测一份；被撕的是哪张就把 ref 挂到哪张。
-  const tearing = open && variant === 'tear' && !!tear
-  const tearGeo = useTearGeometry(tear ? tear.progress : 0, tearing)
-  /** 这张纸是不是正在被撕 */
-  const isTearing = (leaf: AuthPage) => tearing && tear!.mover === leaf
-
-  if (!open) return null
-
   /**
-   * 翻页：用 rAF 连续推进「纸的弯曲角度」。
-   * 不能用 CSS transition/keyframes —— 弯曲是多层叠出来的，只有外层角度在 0~-180 上连续变化，
-   * 内层每层的 -bend 是固定值，叠起来才是弧面。角度必须由 JS 逐帧喂进去。
-   *
-   * 缓动：先快后慢（花蝉 2026-11-28）。用 1-(1-t)^3 的变体再压一下尾段，
-   * 避免像 cubic-bezier 那样中段僵住。
+   * 覆盖整张卡需要多大 scale。
+   * 墨团圆心在卡片上沿中点，最远的卡角距离 = sqrt((w/2)^2 + h^2)，
+   * 除以半径 450 再留 8% 余量。
    */
-  const runFlip = (dir: 'away' | 'back') => {
-    const mover: AuthPage = 'login'
-    clearFlipTimer()
-    const t0 = performance.now()
-    const from = dir === 'away' ? 0 : -180
-    const to = dir === 'away' ? -180 : 0
-
-    const step = () => {
-      const t = Math.min(1, (performance.now() - t0) / FLIP_MS)
-      // 先快后慢：前 35% 走掉约 60%
-      const eased = t < 0.35
-        ? (t / 0.35) * 0.6
-        : 0.6 + ((t - 0.35) / 0.65) * 0.4
-      // 尾段再收一下，避免"啪"地停住
-      const soft = eased > 0.9 ? 0.9 + (eased - 0.9) * 0.6 : eased
-      const angle = from + (to - from) * Math.min(1, soft)
-      setFlipping({ dir, mover, angle })
-      if (t < 1) {
-        flipTimer.current = window.setTimeout(step, 16)
-      } else {
-        setFlipping(null)
-      }
-    }
-    setFlipping({ dir, mover, angle: from })
-    step()
+  const coverScale = () => {
+    const card = cardRef.current
+    if (!card) return 2
+    const w = card.clientWidth
+    const h = card.clientHeight
+    const need = Math.sqrt((w / 2) * (w / 2) + h * h)
+    return (need / (BLOB_SIZE / 2)) * 1.08
   }
 
-  /**
-   * 撕纸：rAF 推进 progress 0→1。
-   * 缓动用 easeIn：起手慢一点（纸要先吃上力），中段撕得快，末段收住 ——
-   * 这是真撕纸的手感，和翻页的"先快后慢"正好相反。
-   */
-  const runTear = () => {
-    clearFlipTimer()
-    const mover: AuthPage = page
-    const t0 = performance.now()
-    const step = () => {
-      const t = Math.min(1, (performance.now() - t0) / TEAR_MS)
-      // 先快后慢：撕口一上来就该看见动静，后段收力（试过 t^1.7 起步，前 200ms 几乎不动）
-      const eased = 1 - Math.pow(1 - t, 2.6)
-      const progress = Math.min(1, eased)
-      setTear({ progress, mover })
-      if (t < 1) flipTimer.current = window.setTimeout(step, 16)
-      else setTear(null)
-    }
-    setTear({ progress: 0, mover })
-    step()
+  const setBlob = (s: number) => {
+    if (blobRef.current) blobRef.current.style.transform = `scale(${s})`
   }
 
   const switchTo = (next: AuthPage) => {
-    if (next === page) return
-    onSwitchToPage(next)
-    if (variant === 'tear') runTear()
-    else runFlip(next === 'register' ? 'away' : 'back')
-  }
+    if (next === page || busyRef.current) return
 
-  /**
-   * 每张纸的类名。
-   *   静止时：当前页 is-top（在上面），另一页 is-under（压在下面看不见）。
-   *   翻动时：只有 mover 那张拿翻动类，另一张保持 is-top / is-under 不动。
-   */
-  const pageClass = (leaf: AuthPage) => {
-    // 撕纸：被撕的那张必须留在【最上层】（它才是要被撕开的那张），
-    // 另一张老老实实 is-under。注意此时 page 已经切到目标页了，
-    // 不能再按 page 判 is-top，否则目标页也变成 is-top 把被撕那张压住，
-    // 结果撕裂口露出来的是目标页自己 —— 看着就"没动过"。
-    if (tear) return tear.mover === leaf ? 'bm-page is-top' : 'bm-page is-under'
-    if (flipping && flipping.mover === leaf) {
-      return `bm-page ${flipping.dir === 'away' ? 'is-turning-away' : 'is-turning-back'}`
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduce) {
+      onSwitchToPage(next)
+      return
     }
-    return page === leaf ? 'bm-page is-top' : 'bm-page is-under'
+
+    busyRef.current = true
+    stopRaf()
+    const full = coverScale()
+    setInkOn(true)
+
+    // 第一段：墨从卡片上沿渗下来，盖满整张卡。
+    // 强 ease-out —— 墨一沾纸扩散最快，之后被纸纤维拖住。
+    const t0 = performance.now()
+    const seep = () => {
+      const t = Math.min(1, (performance.now() - t0) / INK_IN_MS)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setBlob(full * eased)
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(seep)
+        return
+      }
+      // 墨完全盖住时才换页 —— 用户看不见这一下
+      onSwitchToPage(next)
+
+      // 第二段：墨被纸吸走。一边淡出一边继续向外洇，像墨在纸里散开。
+      const t1 = performance.now()
+      const absorb = () => {
+        const u = Math.min(1, (performance.now() - t1) / INK_OUT_MS)
+        const eased = 1 - Math.pow(1 - u, 2)
+        setBlob(full * (1 + 0.35 * eased))
+        if (blobRef.current) blobRef.current.style.opacity = String(1 - eased)
+        if (u < 1) {
+          rafRef.current = requestAnimationFrame(absorb)
+          return
+        }
+        setInkOn(false)
+        setBlob(0)
+        if (blobRef.current) blobRef.current.style.opacity = ''
+        busyRef.current = false
+      }
+      rafRef.current = requestAnimationFrame(absorb)
+    }
+    rafRef.current = requestAnimationFrame(seep)
   }
 
-  const renderHoles = () => (
-    <div className="bm-holes" aria-hidden="true">
-      {Array.from({ length: HOLE_COUNT }).map((_, i) => <span key={i} className="bm-hole" />)}
-    </div>
-  )
+  if (!open) return null
+
+  const faceStyle = (active: boolean): React.CSSProperties =>
+    active ? {} : { visibility: 'hidden', pointerEvents: 'none' }
 
   return (
     <div className="fixed inset-0 z-50 flex overflow-y-auto py-6">
       <div className="auth-backdrop" onClick={onClose} />
 
-      <div className="bm-book mx-auto my-auto" style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}>
-        <div className="bm-stack">
-          {/* 下面那张：注册页。平时被上面那张完全盖住 */}
-          <div
-            ref={isTearing('register') ? tearGeo.ref : undefined}
-            className={pageClass('register')}
-            aria-hidden={page !== 'register'}
-            style={isTearing('register') && tearGeo.geo ? { clipPath: tearGeo.geo.kept } : undefined}
-            onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFlipping(null) }}
-          >
-            {renderHoles()}
+      {/* 墨边位移贴图：feTurbulence 生成噪声、feDisplacementMap 把圆边揉成墨边。
+          filterUnits=userSpaceOnUse 给足范围，否则墨团边缘会被裁掉。 */}
+      <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
+        <filter id="bm-ink-displace" filterUnits="userSpaceOnUse" x="-700" y="-700" width="2300" height="2300">
+          <feTurbulence type="fractalNoise" baseFrequency="0.009 0.014" numOctaves="4" seed="11" result="bm-noise" />
+          <feDisplacementMap in="SourceGraphic" in2="bm-noise" scale="78" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
+
+      <div
+        className="bm-book mx-auto my-auto"
+        style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
+      >
+        {/* 一叠纸：底下两张递暗、错位露边 */}
+        <div className="bm-sheet-under bm-sheet-under-1" aria-hidden="true" />
+        <div className="bm-sheet-under bm-sheet-under-2" aria-hidden="true" />
+
+        <div className="bm-card" ref={cardRef}>
+          <div className="bm-face" style={faceStyle(page === 'login')} aria-hidden={page !== 'login'}>
+            <LoginPageContent onClose={onClose} onSwitchToRegister={() => switchTo('register')} />
+          </div>
+          <div className="bm-face" style={faceStyle(page === 'register')} aria-hidden={page !== 'register'}>
             <RegisterPageContent onClose={onClose} onSwitchToLogin={() => switchTo('login')} />
-            {isTearing('register') && <TearFx geo={tearGeo.geo} size={tearGeo.size} />}
           </div>
 
-          {/* 上面那张：登录页。翻走/翻回的都是它。
-              翻动时把它换成「会弯的纸」——硬板绕轴转会变成一条线（看着像平移）。 */}
-          <div
-            ref={isTearing('login') ? tearGeo.ref : undefined}
-            className={pageClass('login')}
-            aria-hidden={page !== 'login'}
-            style={isTearing('login') && tearGeo.geo ? { clipPath: tearGeo.geo.kept } : undefined}
-            onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFlipping(null) }}
-          >
-            {isTearing('login') ? (
-              <>
-                {renderHoles()}
-                <LoginPageContent onClose={onClose} onSwitchToRegister={() => switchTo('register')} />
-                {/* 纸背窄带/投影必须在这儿：在 .bm-page 外面，才不会被同一个 clip 裁掉 */}
-                <TearFx geo={tearGeo.geo} size={tearGeo.size} />
-              </>
-            ) : variant === 'flip' && flipping && flipping.mover === 'login' ? (
-              <CurlSheet angle={flipping.angle} bend={7}>
-                {renderHoles()}
-                <LoginPageContent onClose={onClose} onSwitchToRegister={() => switchTo('register')} />
-              </CurlSheet>
-            ) : (
-              <>
-                {renderHoles()}
-                <LoginPageContent onClose={onClose} onSwitchToRegister={() => switchTo('register')} />
-              </>
-            )}
+          {/* 墨层：盖在两面之上，只在换页那 628ms 出现 */}
+          <div className="bm-ink" data-on={inkOn ? 'true' : 'false'} aria-hidden="true">
+            <div className="bm-ink-blob" ref={blobRef} />
           </div>
         </div>
       </div>

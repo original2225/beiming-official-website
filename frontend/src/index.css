@@ -170,6 +170,17 @@
   --color-tear-bottom: #E8E1CE;
   --color-indigo-border: #2E5A6B55;
 
+  /* 墨色（2026-12-08 登录卡「墨迹渗开」用）：
+     宣纸吸墨不是一块纯黑 —— 有浓墨核、淡墨晕、边缘积墨、飞白。
+     这几档就是那几层的浓度，按「墨有多浓」命名，不按位置命名。 */
+  --color-ink-wash-1: rgba(14, 20, 24, 0.96);   /* 浓墨核 */
+  --color-ink-wash-2: rgba(26, 36, 43, 0.74);
+  --color-ink-wash-3: rgba(36, 48, 56, 0.50);
+  --color-ink-wash-4: rgba(46, 60, 68, 0.26);
+  --color-ink-wash-5: rgba(56, 72, 80, 0.10);
+  --color-ink-ring:   rgba(14, 20, 25, 0.50);   /* 边缘积墨圈（咖啡环） */
+  --color-ink-veil:   rgba(34, 46, 54, 0.34);   /* 淡墨晕（渗得不均匀处） */
+
   /* 语义色（深色主题） */
   --color-surface: #2D2D2D;
   --color-surface-light: #3D3D3D;
@@ -997,11 +1008,12 @@ nav.bm-nav:not(.bm-nav-overlay) {
   .auth-backdrop {
     position: absolute;
     inset: 0;
-    /* 背景虚化：先压暗再看不清细节，让注意力回到表单上。
-       backdrop-filter 需要浏览器支持；不支持时由底色兜底。 */
-    background-color: rgba(12, 16, 20, 0.55);
-    backdrop-filter: blur(14px) saturate(0.75);
-    -webkit-backdrop-filter: blur(14px) saturate(0.75);
+    /* 2026-12-08 花蝉：原来整页压暗 + 虚化，跟全站的纸面不在一个世界。
+       改成整页纸面，但要比卡片暗两档 —— 否则底下那两张纸的露边
+       跟背景同色，叠纸看不出来（实测背景 (228,223,211) 时露边不可见）。
+       现在是「桌上摊着一叠纸」：桌面最深、叠纸中间、卡面最亮。 */
+    background:
+      radial-gradient(120% 92% at 50% 42%, var(--color-rice-200) 0%, #C9BFA9 62%, #B8AC94 100%);
   }
 
   .panel-rice {
@@ -1015,28 +1027,34 @@ nav.bm-nav:not(.bm-nav-overlay) {
     color: #1F2A30;
   }
 
-  /* 浅色面板内的输入框：白底细边，聚焦时用品牌靛蓝 */
+  /* 输入框 = 纸上的压痕（2026-12-08 花蝉：白底改压痕，极浅内阴影、无边框，
+     聚焦时 1px --color-indigo 边线）。
+     压痕要成立必须三件一起：① 底色比纸面暗一档 ② 上沿一道暗线 ③ 下沿一道亮线。
+     少一条就退回「普通白框」。 */
   .auth-input-light {
     width: 100%;
     padding: 0.625rem 1rem;
-    background-color: #FFFFFF;
-    /* 2026-12-08：描边 22% -> 34%。白底纸面上 22% 的靛蓝只剩一道灰影，
-       输入框和纸的横线糊在一起；34% 才看得出「这里可以输入」。 */
-    border: 1px solid rgba(46, 90, 107, 0.34);
+    background-color: rgba(31, 42, 48, 0.035);
+    /* 1px 透明边而不是 border:none —— 聚焦换色时文字不会跳一下 */
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
     color: var(--color-paper-ink);
     font-size: 0.875rem;
     outline: none;
-    /* 极浅内阴影：让控件比纸面低半层，不是浮在上面的白块 */
-    box-shadow: inset 0 1px 2px rgba(31, 42, 48, 0.06);
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    box-shadow:
+      inset 0 2px 3px rgba(31, 42, 48, 0.10),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.85);
+    transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
   }
   .auth-input-light::placeholder {
     color: var(--color-paper-muted);
   }
   .auth-input-light:focus {
+    background-color: rgba(31, 42, 48, 0.02);
     border-color: var(--color-indigo);
-    box-shadow: 0 0 0 3px rgba(46, 90, 107, 0.15);
+    box-shadow:
+      inset 0 1px 2px rgba(31, 42, 48, 0.06),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.85);
   }
 
   /* 浅色面板的按钮：靛蓝实心，比深色面板下的按钮更沉稳 */
@@ -1123,121 +1141,131 @@ nav.bm-nav:not(.bm-nav-overlay) {
   }
 
 
-  /* ── 登录卡：浅色活页纸 v9（花蝉 2026-11-28 定稿）
-     · 孔是【正圆】，并且纸的上沿【真的开孔】（不是画在纸外的装饰环）
-     · 翻页是【两张独立的纸】：注册页压在下面，点注册把上面那张（登录页）
-       绕上边框翻走，露出下面那张；点登录把它翻回来。
-       —— 不是一张纸正反翻。 */
+  /* ── 登录卡：一张宣纸 + 墨迹渗开（花蝉 2026-12-08 推翻重做）
+     旧版是「活页本 + 撕纸 + 上沿六个圆孔」，属文具语言，跟全站水墨纸面不在一个世界。
+     现在：一叠纸（底下两张递暗错位）+ 卡面（两面叠同一格）+ 墨层。
+     表单字段/校验/提交/路由/接口一个字没动。 */
 
   .bm-book {
     position: relative;
     width: 420px;
-    display: flex;
-    flex-direction: column;
-    padding: 30px 0 22px;          /* 上边留出打孔区的高度 */
-    perspective: 1400px;
-    perspective-origin: 50% 0%;
   }
 
-  /* ── 叠纸托盘 ── */
-  .bm-stack {
+  /* 一叠纸：底下两张递暗的纸错位露边。
+     错位本身看不出「一叠」——必须靠「越往下越暗 + 层间接触阴影」。 */
+  .bm-sheet-under {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-xl);
+    /* 纸边线：不靠色差，靠一道明确的边把每层分开。
+       纯色差在缩略图上会糊成一团（实测只差 10 级时看不出来）。 */
+    border: 1px solid rgba(31, 42, 48, 0.16);
+    pointer-events: none;
+  }
+  .bm-sheet-under-1 {
+    transform: translate(5px, 6px) rotate(0.42deg);
+    background: #F1ECDF;
+    box-shadow: 0 10px 20px -12px rgba(31, 42, 48, 0.26);
+  }
+  .bm-sheet-under-2 {
+    transform: translate(-7px, 11px) rotate(-0.34deg);
+    background: #E5DECC;
+    box-shadow: 0 18px 30px -16px rgba(31, 42, 48, 0.28);
+  }
+
+  /* 卡面：两面（登录/注册）叠在同一格，卡片高度取较高那面。
+     overflow:hidden 必须有 —— 墨要裁在卡片里，不能渗到外面。 */
+  .bm-card {
     position: relative;
     display: grid;
-    grid-template-areas: 'stack';
-    transform-style: preserve-3d;
-    border-radius: 6px;
-    /* 纸绕卡片中心翻，全程留在卡片范围内，不需要裁切 */
-    overflow: visible;
+    grid-template-areas: 'face';
+    border-radius: var(--radius-xl);
+    background-color: var(--color-paper-bg, #FCFCF8);
+    overflow: hidden;
+    /* 极大极淡的阴影（花蝉定的量级），不要硬阴影。
+       ⚠ 不能太大：阴影会顺着卡片边缘外溢、把底下那两张纸的露边整个吃掉，
+         叠纸就白做了（2026-12-08 实测 0 40px 80px -40px 时露边不可见）。 */
+    box-shadow:
+      0 24px 46px -30px rgba(31, 42, 48, 0.22),
+      0 1px 0 rgba(255, 255, 255, 0.8) inset;
   }
 
-  /* ── 一张纸（两张纸各一个） ──
-     每张纸自己带打孔：上沿一排正圆孔，孔透出下面的背景色，才是"纸上有洞"。 */
-  .bm-page {
-    grid-area: stack;
-    position: relative;
-    /* 翻动时纸的边角会略微超出卡片轮廓（3D 旋转的正常现象），不要裁掉 */
-    overflow: visible;
-    border-radius: 6px;
-    background-color: #FCFCF8;
-    background-image:
-      /* 上沿一排孔：用径向渐变"挖洞"，洞外是纸、洞内透明 */
-      radial-gradient(circle 7px at 50% 0, transparent 6.4px, #FCFCF8 7px),
-      repeating-linear-gradient(
-        180deg,
-        transparent 0px,
-        transparent 27px,
-        rgba(46, 90, 107, 0.09) 27px,
-        rgba(46, 90, 107, 0.09) 28px
-      );
-    background-repeat: repeat-x, repeat;
-    background-size: 64px 14px, auto;
-    background-position: 32px 0, 0 0;
-    color: #1F2A30;
+  .bm-face {
+    grid-area: face;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    padding-top: 30px;             /* 让出上沿孔位区（孔是完整正圆，占 14px + 边距） */
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
-    transform-origin: top center;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-    will-change: transform;
+    min-width: 0;
   }
 
-  /* 打孔后的"纸边"：在最上面盖一条窄带，压出纸的厚度感，
-     并让孔看起来是被撕/冲出来的 */
-  .bm-page::before {
-    content: '';
+  /* ── 墨层 ── */
+  .bm-ink {
     position: absolute;
-    inset: 0 0 auto 0;
-    height: 14px;
+    inset: 0;
+    z-index: 20;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(255,255,255,0.55), rgba(255,255,255,0) 70%);
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .bm-ink[data-on='true'] {
+    opacity: 1;
   }
 
-  /* ── 圆孔：正圆，压在纸的上沿线上（一半在纸内、一半在纸外） ── */
-  .bm-holes {
+  /* 墨团本体：900px 大圆，圆心在卡片上沿中点，靠 scale 从小到大渗开。
+     ⚠ 不能做成 1px 再放大：SVG 滤镜区域按元素盒算，1px 的滤镜区只有 1.6px，
+       位移后的墨边整片被裁掉、整团不可见（2026-12-08 踩过）。
+     墨不是纯黑 —— 四层叠：
+       ① 浓墨核（中心最深，向外逐级减淡）
+       ② 边缘积墨圈（咖啡环：墨在边界被纸纤维挡住、水先跑掉，颜料积在那一圈）
+       ③④ 两处淡墨晕（圆心偏移，让墨「淌」得不均匀）
+     再叠一层噪声遮罩做飞白。 */
+  .bm-ink-blob {
     position: absolute;
-    top: 7px;                      /* 整圆留在纸内：完整正圆冲孔，不被纸边截断 */
-    left: 32px;
-    right: 32px;
-    display: flex;
-    justify-content: space-between;
-    pointer-events: none;
-    z-index: 3;
-  }
-  .bm-hole {
-    width: 15px;
-    height: 15px;
-    border-radius: 50%;            /* 正圆 */
-    /* 孔壁：上沿受光、下沿进深，做成"穿透"的坡面 */
+    left: 50%;
+    top: 0;
+    width: 900px;
+    height: 900px;
+    margin-left: -450px;
+    margin-top: -450px;
+    border-radius: 50%;
     background:
-      radial-gradient(circle at 50% 118%, rgba(255,255,255,0.85) 0 2px, rgba(255,255,255,0) 3px),
-      radial-gradient(circle at 50% 12%, #0d1620 0 38%, #1b2730 62%, #3a4a55 88%, #6b7c88 100%);
-    box-shadow:
-      inset 0 2px 3px rgba(0, 0, 0, 0.75),      /* 孔内进深 */
-      inset 0 -1px 1.5px rgba(255, 255, 255, 0.5),
-      0 1px 0 rgba(255, 255, 255, 0.9),         /* 孔下沿高光 = 纸的厚度 */
-      0 -0.5px 0 rgba(0, 0, 0, 0.25);           /* 孔上沿一圈浅影 */
+      radial-gradient(circle at 50% 47%,
+        var(--color-ink-wash-1) 0%,
+        var(--color-ink-wash-2) 30%,
+        var(--color-ink-wash-3) 48%,
+        var(--color-ink-wash-4) 62%,
+        var(--color-ink-wash-5) 76%,
+        transparent 90%),
+      radial-gradient(circle at 50% 47%,
+        transparent 0 40%,
+        var(--color-ink-ring) 48%,
+        transparent 58%),
+      radial-gradient(circle at 42% 58%, var(--color-ink-veil) 0%, transparent 72%),
+      radial-gradient(circle at 59% 40%, var(--color-ink-veil) 0%, transparent 62%);
+    /* 飞白：噪声写进 alpha 通道（0.55~1.0），墨面有浓淡颗粒、局部透纸。
+       ⚠ 不能引用文档里的 <mask>：0×0 的 svg 里 mask 渲染尺寸为 0，等于没有。
+       必须自包含 data URI。 */
+    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.55 0.92 0.98 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>");
+    mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.55 0.92 0.98 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>");
+    mask-size: 100% 100%;
+    mask-repeat: no-repeat;
+    /* 墨边不规则：feTurbulence + feDisplacementMap 把圆边揉成墨边（不用 clip-path 直边） */
+    filter: url(#bm-ink-displace);
+    transform: scale(0);
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
   }
 
-  /* 静止：谁在上面谁在下面 */
-  .bm-page.is-top {
-    z-index: 2;
-    transform: rotateX(0deg);
-  }
-  .bm-page.is-under {
-    z-index: 1;
-    transform: rotateX(0deg);
+  @media (prefers-reduced-motion: reduce) {
+    .bm-ink { transition: none; }
   }
 
-  /* 翻动：外层【不转】。翻转完全由内部 CurlSheet 负责（分层弯曲 + 位移补偿）。
-     这里如果再挂一套旋转动画，就是双重动画：纸被甩到卡片上方、原位立刻空出来，
-     下面的页整个露出来 —— 观感就是"卡片直接切换了"，花蝉 2026-11-28 指出的正是这个。
-     外层只负责层级：翻动时抬到最上面，保证纸盖住下面的页。 */
-  .bm-page.is-turning-away,
-  .bm-page.is-turning-back {
-    z-index: 3;
+  /* 页脚分隔线：极细、两端淡出，像纸上的一道压痕。
+     ⚠ 纸面主题带纹理，中段必须用【不透明】色 —— rgba 会让纸纹从线里透出来，
+       线看起来是虚的（知识库 2026-12-04 实测：26% 黑仍发虚）。 */
+  .bm-login-tip-rule {
+    height: 1px;
+    margin-bottom: 0.7rem;
+    background: linear-gradient(90deg, transparent, #CFC7B7 16%, #CFC7B7 84%, transparent);
   }
 
   .bm-login-tip-head {
@@ -1293,64 +1321,17 @@ nav.bm-nav:not(.bm-nav-overlay) {
     color: #22333D;
   }
 
-  /* 表单控件压在横线纸上：白底遮住横线 */
-  .bm-page .auth-input-light { background-color: #FFFFFF; }
-  .bm-page .btn-auth-light { background-color: #2E5A6B; border-color: #2E5A6B; }
-  .bm-page .btn-auth-light:hover:not(:disabled) { background-color: #3D7488; border-color: #3D7488; }
+  /* 表单控件在纸面上：输入框本身就是压痕，不再盖白底。
+     按钮压到纸面上要更沉一档（纸白背景下靛蓝会显轻）。 */
+  .bm-card .btn-auth-light { background-color: var(--color-indigo); border-color: var(--color-indigo); }
+  .bm-card .btn-auth-light:hover:not(:disabled) { background-color: var(--color-indigo-light); border-color: var(--color-indigo-light); }
 
   @media (prefers-reduced-motion: reduce) {
-    .bm-page.is-turning-away,
-    .bm-page.is-turning-back { animation-duration: 1ms; }  /* 外层已无动画，保留占位 */
     .bm-note-ticker { animation: none; }
   }
 }
 
 
-/* ===== 撕纸切换（TearSheet）=====
-   纯 2D：clip-path 裁掉右下角一块 + 一条纸背窄带 + 淡投影。
-   比 3D 翻页稳，不依赖 perspective。 */
-.bm-tear {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-}
-.bm-tear-sheet {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  /* 撕口附近的边角会有轻微溢出，不要裁 */
-  overflow: hidden;
-}
-.bm-tear-fx {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: visible;
-}
-.bm-tear-cast { fill: rgba(16, 30, 36, 0.13); }
-.bm-tear-lip { opacity: 0.98; }
-.bm-tear-shade { fill: rgba(74, 66, 50, 0.22); }
-/* 纸芯带：撕开处露出的纸胎，暖白，比正面暗一点 */
-.bm-tear-core { fill: #F5F1E4; }
-/* 撕线本身：极细暗线收边（只留这一根，另两根等宽描边已删） */
-.bm-tear-rim-edge {
-  fill: none;
-  stroke: rgba(146, 138, 118, 0.55);
-  stroke-width: 0.75;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-/* 纸纤维：细、半透明、圆头，比纸芯更亮更灰 */
-.bm-tear-fiber {
-  fill: none;
-  stroke: rgba(255, 253, 246, 0.55);
-  stroke-width: 0.55;
-  stroke-linecap: round;
-}
-/* 纸芯颗粒 */
-.bm-tear-grain { fill: #C9BFA6; }
 
 /* ── 内容区换场（AppShell 里的 ShellContent，2026-11-29） ──
    只做入场、不做出场：出场要延迟卸载（状态机），而「离场短于入场」的价值
