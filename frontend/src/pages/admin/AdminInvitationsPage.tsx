@@ -292,7 +292,9 @@ export function AdminInvitationsPage() {
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-2">
           <Seal text="码" />
-          <h1 className="font-display text-xl text-text-primary">邀请码管理</h1>
+          {/* 2026-12-10：原 text-xl(20px) 是全后台唯一离群值——其余 17 个后台页的 h1 都是
+              text-2xl(24px)=视觉尺度 h3 档。20px 不在七级字号表里，且同一屏里它比同级页面小一号。 */}
+          <h1 className="font-display text-2xl text-text-primary">邀请码管理</h1>
         </div>
         <InkStroke className="w-32 opacity-60" />
         <p className="text-sm text-text-secondary mt-3">
