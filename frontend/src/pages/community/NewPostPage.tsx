@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ImagePlus, Loader2, Send, Video } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
@@ -21,7 +21,16 @@ import { MarkdownPreview } from '../../components/community/MarkdownPreview'
 import { InkBanner } from '../../components/community/InkBanner'
 import { useRequest } from '../../hooks/useRequest'
 import { usePermissions } from '../../hooks/usePermissions'
-import { createPost, getBoards, getTopics, submitPost, uploadCommunityMedia, type TopicView } from '../../api/modules/community'
+import {
+  createPost,
+  getBoards,
+  getPost,
+  getTopics,
+  submitPost,
+  updateMyPost,
+  uploadCommunityMedia,
+  type TopicView,
+} from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
 import { toBoard, type CommunityBoard } from './communityAdapters'
@@ -74,7 +83,49 @@ export function NewPostPage() {
   const [selfPublished, setSelfPublished] = useState(false)
   /** 创建成功但提交审核失败的草稿；有值时不再重复创建，避免生成重复草稿 */
   const [draftPostId, setDraftPostId] = useState('')
+  /**
+   * 从「我的帖子」点「编辑」进来时带的帖子 id（2026-12-09 花蝉：「已发帖子在
+   * 一天内允许修改」）。有值时这个页面不再是「发布新帖」，而是「改已有内容」：
+   * 预填原内容、提交走 PATCH、成功回帖子详情而不是版块列表。
+   */
+  const [editingPostId, setEditingPostId] = useState('')
+  const [prefilling, setPrefilling] = useState(false)
+  const [searchParams] = useSearchParams()
+  const editTarget = searchParams.get('edit') ?? ''
   const { data, loading, error, run } = useRequest<unknown[]>()
+
+  // 带着 ?edit=<postId> 进来：把原帖内容拉回来填进表单，否则作者只能对着空表单重打一遍。
+  // 后端刚放开「作者可读自己的草稿/待审/待修改」，正是为了这一步。
+  useEffect(() => {
+    if (!editTarget || editTarget === editingPostId) return
+    let alive = true
+    setPrefilling(true)
+    getPost(editTarget)
+      .then((raw) => {
+        if (!alive) return
+        const view = (raw ?? {}) as {
+          title?: unknown
+          body?: unknown
+          boardId?: unknown
+          tags?: unknown
+        }
+        if (typeof view.title === 'string') setTitle(view.title)
+        if (typeof view.body === 'string') setBody(view.body)
+        if (typeof view.boardId === 'string') setBoardId(view.boardId)
+        if (Array.isArray(view.tags)) setTags(view.tags.filter((t): t is string => typeof t === 'string'))
+        setEditingPostId(editTarget)
+      })
+      .catch((e) => {
+        // 拿不到原帖（被删、不属于自己、链接过期）就别装成能编辑，直接说清楚。
+        if (alive) setSubmitError(e instanceof ApiError ? e.message : '没能读回这篇帖子，可能已被删除。')
+      })
+      .finally(() => {
+        if (alive) setPrefilling(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [editTarget, editingPostId])
 
   useEffect(() => {
     run(() => getBoards())
@@ -141,6 +192,36 @@ export function NewPostPage() {
     const retryingDraft = Boolean(draftPostId)
     setSubmitting(true)
     try {
+      // 编辑模式：直接 PATCH 改内容，不走「创建 → 提交」两步。
+      // 后端 updatePost 会自己重新过初筛：正常内容保持 APPROVED，
+      // 改出可疑内容就打回待审，改出违规内容直接 400 不落地。
+      if (editingPostId) {
+        const bodyTopics = extractTopics(body)
+        const mergedTags: string[] = []
+        const seen = new Set<string>()
+        for (const tag of [...tags, ...bodyTopics]) {
+          const key = tag.trim().toLowerCase()
+          if (!key || seen.has(key)) continue
+          seen.add(key)
+          mergedTags.push(tag.trim())
+          if (mergedTags.length >= 8) break
+        }
+        const updated = (await updateMyPost(editingPostId, {
+          title: title.trim(),
+          body: body.trim(),
+          tags: mergedTags,
+          idempotencyKey: newIdempotencyKey(),
+        })) as { status?: string } | null
+        // 改完可能是「仍公开」也可能是「打回待审」，提示语必须分开说，
+        // 一律说「已保存」会让作者在版块里找不到自己的帖子。
+        const notice =
+          updated?.status === 'PENDING_REVIEW'
+            ? '已保存。改动里有需要人工确认的内容，这篇暂时回到审核队列，通过后会重新出现在版块里。'
+            : '已保存。'
+        navigate(ROUTES.POST.replace(':postId', editingPostId), { state: { notice } })
+        return
+      }
+
       let postId = draftPostId
 
       if (!postId) {
@@ -259,7 +340,17 @@ export function NewPostPage() {
 
   return (
     <PageLayout variant="account">
-      <InkBanner title="发布新帖" seal="帖" subtitle="分享想法、提出问题或展示作品。" />
+      <InkBanner
+        title={editingPostId || editTarget ? '编辑帖子' : '发布新帖'}
+        seal={editingPostId || editTarget ? '改' : '帖'}
+        subtitle={
+          editingPostId || editTarget
+            ? '帖子发布后 24 小时内可以修改。改动会重新过一遍检查：正常内容照常公开，有存疑的会暂时回到审核队列。'
+            : '分享想法、提出问题或展示作品。'
+        }
+      />
+
+      {prefilling && <LoadingState text="正在读取原帖内容" />}
 
       <form onSubmit={handleSubmit} className="max-w-3xl flex flex-col gap-4" noValidate>
         {draftPostId && (
@@ -285,7 +376,7 @@ export function NewPostPage() {
               }}
               aria-label="板块"
               className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-2 text-sm outline-none focus:border-indigo w-full"
-              disabled={loading || Boolean(draftPostId)}
+              disabled={loading || Boolean(draftPostId) || Boolean(editingPostId)}
             >
               <option value="">选择板块</option>
               {boards.map((board) => (
@@ -462,7 +553,13 @@ export function NewPostPage() {
             className="btn-ink text-sm inline-flex items-center gap-2 self-start"
           >
             <Send size={14} />
-            {submitting ? '提交中...' : draftPostId ? '重新提交审核' : '发布'}
+            {submitting
+              ? '提交中...'
+              : editingPostId
+                ? '保存修改'
+                : draftPostId
+                  ? '重新提交审核'
+                  : '发布'}
           </button>
         </div>
       </form>

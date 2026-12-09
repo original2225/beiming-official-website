@@ -497,6 +497,47 @@ class CommunityEngagementCoreBehaviorContractTest {
         performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("member-user-1-token")), blocked, 400, 49024);
     }
 
+    /**
+     * 2026-12-09 花蝉：「已发帖子在一天内允许修改」。
+     *
+     * <p>放开发布后的编辑权，最容易漏掉的一条是「改了内容要不要重新过一遍筛」——
+     * 不过就是「先发一条正常帖直接上线，再把正文换成广告」，审核形同虚设。
+     * 所以这里必须同时锁住：改出可疑词打回待审、改出违规词直接拒且原内容不变。
+     */
+    @Test
+    @DisplayName("已发布帖子在窗口内可改；改成可疑内容打回待审；改成违规内容拒绝且原内容不变")
+    void publishedPostIsEditableWithinWindowButRechecked() throws Exception {
+        String boardId = createBoard("post-edit").at("/data/boardId").asText();
+        String postId = createPost(boardId, "post-edit-src").at("/data/postId").asText();
+        performJson(post("/api/v1/community/me/posts/" + postId + "/submit")
+                .header("Authorization", bearer("member-user-1-token")), Map.of("idempotencyKey", "post-edit-submit"), 200);
+
+        // 1. 正常修改：仍然是 APPROVED，不改状态，也不重置提交时间
+        JsonNode edited = performJson(patch("/api/v1/community/me/posts/" + postId)
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.of("body", "改过之后的正文，还是正常的技术讨论。", "idempotencyKey", "post-edit-1"), 200);
+        assertThat(edited.at("/data/status").asText()).isEqualTo("APPROVED");
+        assertThat(edited.at("/data/body").asText()).contains("改过之后");
+        assertThat(edited.at("/data/edited").asBoolean()).isTrue();
+
+        // 2. 改成可疑内容（留联系方式）：不能继续挂着公开，必须打回人工
+        JsonNode suspicious = performJson(patch("/api/v1/community/me/posts/" + postId)
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.of("body", "想一起玩的加我微信 abc12345 详聊。", "idempotencyKey", "post-edit-2"), 200);
+        assertThat(suspicious.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        // 打回之后别人看不到，作者自己还能看到
+        performJson(get("/api/v1/community/posts/" + postId)
+                .header("Authorization", bearer("member-user-2-token")), 404);
+
+        // 3. 改成违规内容：400 拒绝，库里正文还是上一次那份，不能写成违规内容
+        performJson(patch("/api/v1/community/me/posts/" + postId)
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.of("body", "需要代开发票的联系我，价格好商量。", "idempotencyKey", "post-edit-3"), 400, 49024);
+        assertThat(performJson(get("/api/v1/community/posts/" + postId)
+                .header("Authorization", bearer("member-user-1-token")), 200)
+                .at("/data/body").asText()).contains("加我微信");
+    }
+
     private Map<String, Object> reviewBody(String idempotencyKey) {
         return Map.of("reviewComment", "审核通过", "internalNote", "private note", "reason", "符合社区规则", "idempotencyKey", idempotencyKey);
     }

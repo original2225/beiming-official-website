@@ -55,6 +55,21 @@ const POST_STATUS: Record<string, { label: string; className: string }> = {
   DELETED: { label: '已删除', className: 'text-text-muted border-ink-600/50' },
 }
 
+/**
+ * 这条帖子现在能不能点「编辑」。
+ *
+ * 后端 updatePost 的规则：草稿 / 待修改 / 待审随时能改；已发布的只在提交后
+ * 24 小时内能改，截止时刻由后端算好放在 editDeadline 里（窗口可配置）。
+ * 前端只读这个字段，不自己拿 submittedAt 加 24 小时 —— 两边一旦不同步，
+ * 就会出现「点进去发现改不了」或者「该能改却看不到入口」。
+ */
+function isEditable(post: MyContentPost): boolean {
+  if (post.status === 'DRAFT' || post.status === 'NEEDS_CHANGES' || post.status === 'PENDING_REVIEW') return true
+  if (post.status !== 'APPROVED' || !post.editDeadline) return false
+  const deadline = Date.parse(post.editDeadline)
+  return Number.isFinite(deadline) && deadline > Date.now()
+}
+
 const REPORT_STATUS: Record<string, { label: string; className: string }> = {
   OPEN: { label: '待处理', className: 'text-ochre border-ochre/40' },
   UNDER_REVIEW: { label: '处理中', className: 'text-indigo border-indigo/40' },
@@ -254,6 +269,18 @@ export function MyContentPage() {
                       {typeof post.likeCount === 'number' && <span>{post.likeCount} 赞</span>}
                       {typeof post.favoriteCount === 'number' && <span>{post.favoriteCount} 收藏</span>}
                       {typeof post.viewCount === 'number' && <span>{post.viewCount} 浏览</span>}
+                      {/* 2026-12-09：已发布的帖子在提交后 24 小时内作者还能改。
+                          能不能改由后端算好的 editDeadline 决定 —— 别在前端自己
+                          拿 submittedAt 加 24 小时，两边时钟和窗口配置一改就对不上。 */}
+                      {isEditable(post) && (
+                        <Link
+                          to={`${ROUTES.NEW_POST}?edit=${encodeURIComponent(post.postId)}`}
+                          className="text-ochre underline-offset-2 hover:underline"
+                        >
+                          编辑
+                        </Link>
+                      )}
+                      {post.edited && <span className="text-text-faint">已编辑</span>}
                     </div>
                   </div>
                 </div>

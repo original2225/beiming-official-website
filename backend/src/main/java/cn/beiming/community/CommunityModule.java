@@ -61,9 +61,11 @@ class CommunityModule {
                                   CommunityMediaStorage mediaStorage,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.notification.NotificationDelivery> notificationDelivery,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.auth.AuthRecipientDirectory> recipientDirectory,
-                                  @Value("${beiming.community.post-interval-seconds:10}") long postIntervalSeconds) {
+                                  @Value("${beiming.community.post-interval-seconds:10}") long postIntervalSeconds,
+                                  @Value("${beiming.community.post-edit-window-hours:24}") long postEditWindowHours) {
         CommunityStore store = new CommunityStore(testControls, persistence);
         store.setPostIntervalSeconds(postIntervalSeconds);
+        store.setPostEditWindowHours(postEditWindowHours);
         store.wireMediaStorage(mediaStorage);
         // 启动回读：让库成为真实存储，而不是只在写的时候碰一下库。
         // 漏了这行，接口照旧 200、库里有行、审计也写，但重启后全部静默消失（第五次假持久化）。
@@ -843,6 +845,16 @@ class CommunityStore {
     private final Map<String, Long> lastSubmitAt = new ConcurrentHashMap<>();
     /** 两次提交的最小间隔（毫秒）；<=0 关闭限频，测试里设 0。 */
     private volatile long postIntervalMillis = 10_000L;
+    /**
+     * 已发布帖子的可编辑窗口（毫秒），默认 24 小时。
+     *
+     * <p>2026-12-09 花蝉：「已发帖子在一天内允许修改」。
+     *
+     * <p>窗口从 {@code submittedAt} 算，<b>不从 updatedAt 算</b> —— 否则改一次就续期一次，
+     * 一篇帖子可以永远改下去，「一天内」就变成了「永远」。submittedAt 只在 submit 写，
+     * 编辑不碰它，窗口因此是固定的。
+     */
+    private volatile long postEditWindowMillis = 24L * 60 * 60 * 1000;
     private final List<Map<String, Object>> audits = java.util.Collections.synchronizedList(new ArrayList<>());
     private final CommunityTestControls testControls;
     private final CommunityPersistence persistence;
@@ -1023,15 +1035,18 @@ class CommunityStore {
     Map<String, Object> publicPost(String postId, CommunityUser viewer, HttpServletRequest request) {
         PostRecord post = requirePost(postId);
         String viewerId = viewer == null ? null : viewer.userId();
-        boolean authorSelf = "PENDING_REVIEW".equals(post.status)
-                && viewerId != null
+        boolean isAuthor = viewerId != null
                 && post.author != null
                 && viewerId.equals(String.valueOf(post.author.get("userId")));
-        if (!"APPROVED".equals(post.status) && !authorSelf) {
+        // 作者本人能读回自己的「还没公开」的帖子：待审、草稿、待修改、被退回。
+        // 2026-12-09 放开编辑权之后必须有这条 —— 编辑入口要先能取到正文去预填，
+        // 否则「我的帖子」列表里点了编辑，发帖页是空的。开放状态本来就不用靠它。
+        boolean authorOwnDraft = isAuthor && Set.of("PENDING_REVIEW", "DRAFT", "NEEDS_CHANGES", "REJECTED").contains(post.status);
+        if (!"APPROVED".equals(post.status) && !authorOwnDraft) {
             throw new CommunityException(404, 49001, "post not found");
         }
-        // 待审帖不记浏览：作者自己刷自己的稿不该攒阅读数。
-        if (!authorSelf) {
+        // 作者读自己的未公开稿不记浏览：自己刷自己的草稿不该攒阅读数。
+        if (!authorOwnDraft) {
             // 2026-12-03：原来是「同一指纹一辈子只算一次」，浏览量永远停在 1，
             // 看板上「0 阅读 1 阅读」毫无变化。改成按 30 分钟时间桶去重：
             // 同一个人隔一会儿再来算新的一次，刷屏也不会灌水。
@@ -1039,7 +1054,7 @@ class CommunityStore {
             if (postViewFingerprints.add(postId + ":" + accessFingerprint(request) + "#" + viewBucket)) post.viewCount++;
         }
         Map<String, Object> view = postView(post, false);
-        if (authorSelf) view.put("pendingReview", true);
+        if (authorOwnDraft) view.put("pendingReview", true);
         return view;
     }
 
@@ -1307,16 +1322,82 @@ class CommunityStore {
         validateIdempotencyKey(body);
         PostRecord post = requirePost(postId);
         requireOwner(actor, post.authorUserId(), 49001);
-        if (!Set.of("DRAFT", "NEEDS_CHANGES").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
-        if (body.containsKey("title")) post.title = validateRequiredString(body, "title", 2, 80);
-        if (body.containsKey("summary")) post.summary = optionalString(body, "summary", 200);
-        if (body.containsKey("body")) post.body = validateRequiredString(body, "body", 1, 20000);
-        if (body.containsKey("tags")) post.tags = looseStringList(body, "tags", 0, 8, 24);
+        // 2026-12-09 花蝉：「已发帖子在一天内允许修改」。
+        // 草稿、「需修改」、「待审」照旧随时可改 —— 待审的帖子还没生效，作者发觉
+        // 写错字或者被判定可疑后想改回来，这时候不让改等于逼他去找管理员。
+        // 已发布的帖子只在提交后 24 小时内可改，过期就锁死，改错字只能删了重发 ——
+        // 否则一篇半年前的帖子还能被悄悄换内容，看过的、引用过的、举报过的全都对不上。
+        boolean published = "APPROVED".equals(post.status);
+        boolean freelyEditable = Set.of("DRAFT", "NEEDS_CHANGES", "PENDING_REVIEW").contains(post.status);
+        if (!freelyEditable && !published) {
+            throw new CommunityException(409, 49011, "post state denied");
+        }
+        if (published && !withinEditWindow(post)) {
+            throw new CommunityException(409, 49011, "post edit window closed");
+        }
+        String nextTitle = body.containsKey("title") ? validateRequiredString(body, "title", 2, 80) : post.title;
+        String nextSummary = body.containsKey("summary") ? optionalString(body, "summary", 200) : post.summary;
+        String nextBody = body.containsKey("body") ? validateRequiredString(body, "body", 1, 20000) : post.body;
+        List<String> nextTags = body.containsKey("tags") ? looseStringList(body, "tags", 0, 8, 24) : post.tags;
+        // 改内容必须重新过初筛 —— 否则「先发正常内容直发，再改成广告」就是一条绕过
+        // 审核的暗道。违规直接拒，可疑就打回待审等人工看一眼。
+        //
+        // 判据是「这条帖子有没有提交过」：草稿（DRAFT）和待修改（NEEDS_CHANGES）是
+        // 作者私下的半成品，随便写不拦 —— 拦了只会让人写一半被拒、存不下自己的东西，
+        // 它们反正会在 submit 时统一判定。已发布（APPROVED）和待审（PENDING_REVIEW）
+        // 都提交过了，改一个字也要重新过一遍。
+        //
+        // 顺序很要紧：先在候选值上判，判过了才写回 post。反过来先写再判的话，
+        // 被 400 拒掉的那份违规正文已经躺在内存对象里了 —— 之后任何人 GET 都能读到，
+        // 下一次任何 persist（点赞、置顶、审核）都会顺带把它存进库。
+        boolean submitted = published || "PENDING_REVIEW".equals(post.status);
+        if (submitted && (body.containsKey("title") || body.containsKey("body"))) {
+            CommentModeration.Verdict verdict = CommentModeration.check(nextTitle + "\n" + nextBody);
+            if (verdict.blocked()) throw new CommunityException(400, 49024, "帖子包含违规内容，请修改后再发");
+            // 打回待审只对已发布的帖子有意义：待审帖本来就还在队列里，
+            // 改完继续待审即可，不能靠反复修改把自己「改」上线。
+            if (published && verdict.needsReview()) {
+                post.status = "PENDING_REVIEW";
+                post.submittedAt = nowIso();
+            }
+        }
+        post.title = nextTitle;
+        post.summary = nextSummary;
+        post.body = nextBody;
+        post.tags = nextTags;
         post.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_UPDATED", "LOW", null, post.status, "update post");
+        // 不新增 edited_at 列：postView 里用 updatedAt != submittedAt 推导「改过」，
+        // 重启回读后依然成立，也不必动表结构和迁移。任何一次 edit 都会更新 updatedAt，
+        // 与 submittedAt 拉开差距。
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.update", "COMMUNITY_POST_UPDATED", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "update post", withSnapshotType("POST", value), body, value, 200);
         return value;
+    }
+
+    /** 已发布帖子的编辑窗口是否还开着；submittedAt 缺失时按「不可改」处理。 */
+    private boolean withinEditWindow(PostRecord post) {
+        if (postEditWindowMillis <= 0) return false;
+        if (post.submittedAt == null || post.submittedAt.isBlank()) return false;
+        try {
+            long submitted = java.time.Instant.parse(post.submittedAt).toEpochMilli();
+            return System.currentTimeMillis() - submitted <= postEditWindowMillis;
+        } catch (RuntimeException e) {
+            // 时间戳坏了就当窗口已关：宁可让作者找管理员，也别放开无限制改。
+            return false;
+        }
+    }
+
+    /** 编辑窗口的截止时刻；只对 APPROVED 帖返回，其余状态没有窗口概念。 */
+    private String editDeadline(PostRecord post) {
+        if (postEditWindowMillis <= 0 || !"APPROVED".equals(post.status)) return null;
+        if (post.submittedAt == null || post.submittedAt.isBlank()) return null;
+        try {
+            long submitted = java.time.Instant.parse(post.submittedAt).toEpochMilli();
+            return java.time.Instant.ofEpochMilli(submitted + postEditWindowMillis).toString();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     synchronized Map<String, Object> submitPost(CommunityUser actor, String postId, Map<String, Object> body, HttpServletRequest request) {
@@ -1343,8 +1424,11 @@ class CommunityStore {
             throw new CommunityException(400, 49024, "帖子包含违规内容，请修改后再发");
         }
         post.status = verdict.needsReview() ? "PENDING_REVIEW" : "APPROVED";
-        post.submittedAt = nowIso();
-        post.updatedAt = nowIso();
+        // 两个时间戳必须是同一个值：postView 里用 updatedAt != submittedAt 推导「改过」，
+        // 分两次 nowIso() 会差几毫秒，刚发出去的帖子马上就被标成「已编辑」。
+        String submittedNow = nowIso();
+        post.submittedAt = submittedNow;
+        post.updatedAt = submittedNow;
         // lastPostAt 选在 submit 写，不选建草稿：
         // DRAFT 只是作者私下的半成品，可能永远不投出去，写进去等于给板块刷假活跃；
         // submit 是「这次发帖真的发生了」的时刻，NEEDS_CHANGES 改完重投也会再走这里，反映最近一次投稿。
@@ -2420,6 +2504,14 @@ class CommunityStore {
     }
 
     /**
+     * 已发布帖子的可编辑窗口；<=0 关闭（等价于「发出去就锁死」，是改动前的行为）。
+     * 测试里按需要设成 0 或很大。
+     */
+    void setPostEditWindowHours(long hours) {
+        this.postEditWindowMillis = Math.max(0L, hours) * 60L * 60L * 1000L;
+    }
+
+    /**
      * 发帖限频：同一人两次「提交」之间至少隔 {@code postIntervalMillis}。
      *
      * <p>只查不记 —— 记录留给 {@link #markPostSubmitted}，在真正成功之后调用。
@@ -2618,6 +2710,10 @@ class CommunityStore {
                 "archivedAt", post.archivedAt,
                 "deletedAt", post.deletedAt
         );
+        // 前端要判断「这条帖子还能不能点编辑」以及「要不要显示已编辑」。
+        // 都从既有字段推导，不加数据库列。
+        view.put("edited", post.submittedAt != null && post.updatedAt != null && !post.submittedAt.equals(post.updatedAt));
+        view.put("editDeadline", editDeadline(post));
         if (admin) {
             view.put("reviewerUserId", post.reviewerUserId);
             view.put("notificationFailure", post.notificationFailure);

@@ -67,6 +67,10 @@ export interface MyContentPost {
   createdAt?: string
   updatedAt?: string
   submittedAt?: string | null
+  /** 改过没：后端用 updatedAt != submittedAt 推导，不加数据库列。 */
+  edited?: boolean
+  /** 已发布帖的编辑截止时刻（ISO）；草稿/待审为 null，「已发帖一天内可改」用它判断。 */
+  editDeadline?: string | null
 }
 
 /** 我提交的举报。用户侧 `reporter` 恒为 null，别读它。 */

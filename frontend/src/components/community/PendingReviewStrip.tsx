@@ -88,14 +88,25 @@ export function PendingReviewStrip() {
       className="mb-4 rounded-lg border border-ochre/25 bg-ochre/[0.09] p-3"
       style={{ boxShadow: 'var(--shadow-paper)' }}
     >
+      {/*
+        2026-12-09 对比度修正：原来标题文字用 text-ochre，在条内那层 9% 赭底上
+        只有 4.24:1（纸面）/ 4.37:1（深色），都差一点点没过 AA。
+        试过把赭底调淡到 0.04 —— 纸面刚好 4.52，余量只有 0.02，主题一改就掉线，
+        而且底色淡到那个程度，这个提示条基本就看不见了。
+
+        所以反过来做：「这是待办」这个语义交给赭色边框和盾牌图标表达，文字本身
+        回到正文色 —— 12.71:1（纸面）/ 11.39:1（深色），怎么改主题都不会掉。
+        次要文字（展开/收起、作者名）同理：text-muted 在深色下只有 4.30，
+        一起换成 text-secondary（6.47 / 5.94）。
+      */}
       <button
         type="button"
-        className="flex w-full items-center gap-2 text-left text-sm text-ochre"
+        className="flex w-full items-center gap-2 text-left text-sm text-text-primary"
         onClick={() => setOpen((value) => !value)}
       >
-        <ShieldCheck size={15} />
+        <ShieldCheck size={15} className="text-ochre" />
         有 {items.length} 篇帖子等待审核
-        <span className="ml-auto text-xs text-text-muted">{open ? '收起' : '展开'}</span>
+        <span className="ml-auto text-xs text-text-secondary">{open ? '收起' : '展开'}</span>
       </button>
       {open && (
         <ul className="mt-2 flex flex-col divide-y divide-rim">
@@ -107,7 +118,7 @@ export function PendingReviewStrip() {
               >
                 {item.title}
               </Link>
-              <span className="ml-2 text-xs text-text-muted">— {item.authorName}</span>
+              <span className="ml-2 text-xs text-text-secondary">— {item.authorName}</span>
             </li>
           ))}
         </ul>

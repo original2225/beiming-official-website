@@ -86,8 +86,11 @@ class CommunityEngagementCoreExhaustiveContractTest {
         performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
                 Map.of("body", "想一起玩的加我微信 abc12345 详聊。", "idempotencyKey", "state-post-suspicious"), 200);
         assertThat(submitPost(postId, "state-post-submit-1")).isEqualTo("PENDING_REVIEW");
-        performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
-                Map.of("title", "待审不可改", "idempotencyKey", "pending-update-denied"), 409, 49011);
+        // 2026-12-09：待审帖现在作者也能改（编辑入口预填、纠错都要它）。
+        // 改完仍是 PENDING_REVIEW —— 进了人工队列就该有人看一眼，不能靠反复修改把自己「改」上线。
+        JsonNode pendingEdit = performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
+                Map.of("title", "待审也能改", "idempotencyKey", "pending-update-allowed"), 200);
+        assertThat(pendingEdit.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
         performJson(patch("/api/v1/community/admin/posts/" + postId + "/request-changes").header("Authorization", bearer("helper-token")),
                 reviewBody("request-changes-1"), 200);
         performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
