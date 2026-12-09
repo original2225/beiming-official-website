@@ -42,7 +42,38 @@ function categoryRank(name: string): number[] {
   return m ? m[1].split('.').map(Number) : [999]
 }
 
+/**
+ * `2.4-玩家指南` 下 17 篇的显示编号：源仓库文件名用的是 `2.411 / 2.442 / 2.710` 这种
+ * 把「目录号 + 组号 + 序号」挤成一串的写法，列表页直接 join('.') 会显示成 2.411、2.710，
+ * 既看不出层级、又和 1.1 / 3.4.1 / 4.2 这些规整编号混在一起显得乱。
+ * 这里按 Beiming-Docs 的目录顺序钉死为连续的 2.4.x（都在 2.4-玩家指南 文件夹下）：
+ *   直系 10 篇 → 2.4.1~2.4.10；三个子文件夹「子服 / mod教程 / 插件介绍」的篇目按目录顺序接着连号
+ *   （子服 2.4.11~12、mod 2.4.13~14、插件 2.4.15~16）；`2.710-服务器列表不亮` 也在玩家指南下 → 2.4.17。
+ * 其余章节（1.x / 3.x / 4.x）本来就是规整层级编号，不覆盖。
+ */
+const ARTICLE_RANK_OVERRIDE: Record<string, number[]> = {
+  'guide-vanilla-2-411-coding-allitems': [2, 4, 1],
+  'guide-vanilla-2-412-logistics': [2, 4, 2],
+  'guide-vanilla-2-413-pearl-cannon': [2, 4, 3],
+  'guide-vanilla-2-414-void-exchange': [2, 4, 4],
+  'guide-vanilla-2-415-fake-peace': [2, 4, 5],
+  'guide-vanilla-2-416-project-plan': [2, 4, 6],
+  'guide-vanilla-2-417-machine-coords': [2, 4, 7],
+  'guide-vanilla-2-421-tiangong': [2, 4, 8],
+  'guide-vanilla-2-431-bot-manage': [2, 4, 9],
+  'guide-vanilla-2-432-whitelist-detail': [2, 4, 10],
+  'guide-vanilla-2-441-subservers': [2, 4, 11],
+  'guide-vanilla-2-442-switch-server': [2, 4, 12],
+  'guide-vanilla-2-451-hotkeys': [2, 4, 13],
+  'guide-vanilla-2-452-mods': [2, 4, 14],
+  'guide-vanilla-2-461-mcdr-plugin': [2, 4, 15],
+  'guide-vanilla-2-462-datapack': [2, 4, 16],
+  'guide-vanilla-2-710-cant-connect': [2, 4, 17],
+}
+
 function articleRank(slug: string): number[] {
+  const override = ARTICLE_RANK_OVERRIDE[slug]
+  if (override) return override
   // slug 形如 guide-vanilla-2-411-coding-allitems，取其中最长的一段数字串
   const m = /-(\d+-\d+(?:-\d+)?)(?:-|$)/.exec(slug)
   return m ? m[1].split('-').map(Number) : [999]
@@ -371,7 +402,7 @@ export function GuideListPage() {
                             {num && (
                               <span
                                 aria-hidden="true"
-                                className="w-8 shrink-0 text-[11px] tabular-nums text-text-muted"
+                                className="w-10 shrink-0 whitespace-nowrap text-[10px] tabular-nums text-text-muted"
                               >
                                 {num}
                               </span>
@@ -398,11 +429,11 @@ export function GuideListPage() {
                           </div>
                         </div>
                         {g.summary && (
-                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} max-w-[44rem] leading-relaxed text-text-secondary ${num ? 'pl-11' : ''}`}>
+                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} max-w-[44rem] leading-relaxed text-text-secondary ${num ? 'pl-[3.25rem]' : ''}`}>
                             {leadSentence(g.summary)}
                           </p>
                         )}
-                        <div className={`mt-1.5 flex max-w-[44rem] flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-11' : ''}`}>
+                        <div className={`mt-1.5 flex max-w-[44rem] flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-[3.25rem]' : ''}`}>
                           <span className="sm:hidden">
                             <TimeDisplay iso={g.updatedAt} />
                           </span>
