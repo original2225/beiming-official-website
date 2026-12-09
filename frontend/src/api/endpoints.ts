@@ -240,6 +240,11 @@ export const community = {
   search: () => `${V1}/community/search`,
   mePosts: () => `${V1}/community/me/posts`,
   mePost: (postId: string) => `${V1}/community/me/posts/${postId}`,
+  // 2026-12-09 投票：列表、单查、发起（普通用户）、投票。
+  polls: () => `${V1}/community/polls`,
+  poll: (pollId: string) => `${V1}/community/polls/${pollId}`,
+  mePolls: () => `${V1}/community/me/polls`,
+  mePollVotes: (pollId: string) => `${V1}/community/me/polls/${pollId}/votes`,
   meSubmitPost: (postId: string) => `${V1}/community/me/posts/${postId}/submit`,
   meWithdrawPost: (postId: string) => `${V1}/community/me/posts/${postId}/withdraw`,
   meComment: (postId: string) => `${V1}/community/me/posts/${postId}/comments`,

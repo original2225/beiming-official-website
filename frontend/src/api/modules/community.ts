@@ -156,3 +156,25 @@ export const uploadCommunityMedia = (file: File) => {
   form.append('file', file)
   return post<CommunityMediaView>('/api/v1/community/me/media', form)
 }
+
+// ── 投票（2026-12-09） ──
+//
+// 前端只声明「后端 Map 里确实有」的字段；具体归一化在 communityAdapters.toPoll 里做，
+// 跟帖子/评论一样 —— 后端这些响应都是 linkedMap 拼的，手写 interface 会撒谎。
+
+/** 投票列表分页 */
+export const getPolls = (params?: Record<string, string | number | undefined>) =>
+  get<PageResult<unknown>>(ep.community.polls(), { params })
+
+/** 单个投票。带不带登录都能读，但只有带登录且本人投过时才返回 myOptions。 */
+export const getPoll = (pollId: string) => get<unknown>(ep.community.poll(pollId))
+
+/**
+ * 发起投票。普通用户走这条（管理员也可以）。
+ * 带 `postId` 时必须是自己的、已通过审核的帖子；不带就是独立投票。
+ */
+export const createPoll = (body: Record<string, unknown>) => post<unknown>(ep.community.mePolls(), body)
+
+/** 投票。`optionIds` 数量必须落在 minChoices ~ maxChoices 之间。 */
+export const votePoll = (pollId: string, optionIds: string[], idempotencyKey: string) =>
+  post<unknown>(ep.community.mePollVotes(pollId), { optionIds, idempotencyKey })

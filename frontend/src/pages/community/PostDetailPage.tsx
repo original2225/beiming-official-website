@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Flag,
   MessageSquare,
@@ -29,6 +29,7 @@ import { Avatar } from '../../components/community/Avatar'
 import { InkBanner } from '../../components/community/InkBanner'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
+import { PollCard } from '../../components/community/PollCard'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
@@ -46,12 +47,14 @@ import {
 import {
   createComment,
   getComments,
+  getPoll,
   getPost,
   favoritePost,
   likePost,
   reportPost,
   unfavoritePost,
   unlikePost,
+  votePoll,
 } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
@@ -60,9 +63,11 @@ import {
   authorGroupLabel,
   authorPublicId,
   toComment,
+  toPoll,
   toPost,
   type CommunityAuthor,
   type CommunityComment,
+  type CommunityPoll,
 } from './communityAdapters'
 
 const REPORT_REASONS = [
@@ -267,6 +272,7 @@ function ReportDialog({
 
 export function PostDetailPage() {
   const { postId } = useParams<{ postId: string }>()
+  const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
   const { data: rawPost, loading, error: postError, run } = useRequest<unknown>()
   const {
@@ -297,6 +303,10 @@ export function PostDetailPage() {
   const [manageNotice, setManageNotice] = useState('')
   const [manageError, setManageError] = useState('')
   const [pinnedNow, setPinnedNow] = useState(false)
+  // 2026-12-09 投票：帖子上挂的投票。post.pollId 有值才去拉，没投票就是 null，不渲染。
+  const [poll, setPoll] = useState<CommunityPoll | null>(null)
+  const [pollBusy, setPollBusy] = useState(false)
+  const [pollError, setPollError] = useState('')
   // 审核员最需要知道「这篇被举报了」：只有进后台举报台才看得见的话，帖子页面等于瞎的。
   const [openReportCount, setOpenReportCount] = useState<number | null>(null)
   const [likeCount, setLikeCount] = useState(0)
@@ -366,6 +376,38 @@ export function PostDetailPage() {
     setPinnedNow(current.pinned === true)
   }, [rawPost])
 
+  // 2026-12-09 投票：只有帖子挂了一个 pollId 才去拉。拉不到就当没有投票显示，
+  // 但不能静默 —— 出现 pollId 说明作者确实建了投票，失败时要给一句提示。
+  useEffect(() => {
+    const currentPollId = rawPost ? toPost(rawPost)?.pollId : undefined
+    if (!currentPollId) {
+      setPoll(null)
+      setPollError('')
+      return
+    }
+    let alive = true
+    setPollError('')
+    void getPoll(currentPollId)
+      .then((raw) => {
+        if (!alive) return
+        setPoll(toPoll(raw))
+      })
+      .catch((err) => {
+        if (!alive) return
+        setPoll(null)
+        // 404/49003 是正常中间态：投票建好还是 DRAFT，要管理员开放才对所有人可见。
+        // 这里不能报「加载失败」——作者会以为建坏了，读者会以为站点出问题。
+        if (err instanceof ApiError && (err.code === 49003 || err.code === 49001)) {
+          setPollError('这篇帖子的投票还没开放，等管理员开放后就能投。')
+        } else {
+          setPollError('投票加载失败，刷新页面再试。')
+        }
+      })
+    return () => {
+      alive = false
+    }
+  }, [rawPost])
+
   // 待处理举报数：只看 OPEN；拉不到就不显示，不拿 0 冒充「没人举报」。
   useEffect(() => {
     if (!postId || !(canReview || canManage)) {
@@ -429,6 +471,24 @@ export function PostDetailPage() {
       textarea.focus({ preventScroll: true })
     }
     replyBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  /**
+   * 投票。成功之后直接拿后端返回的新视图刷新这张卡 —— 不要本地票数 +1，
+   * 结果可见性（AFTER_VOTE / ALWAYS）和「一共几人参与」都以接口为准。
+   */
+  const handleVote = async (optionIds: string[]) => {
+    if (!poll) return
+    setPollError('')
+    setPollBusy(true)
+    try {
+      const updated = await votePoll(poll.pollId, optionIds, `vote-${poll.pollId}-${Date.now()}`)
+      setPoll(toPoll(updated))
+    } catch (err) {
+      setPollError(err instanceof ApiError ? err.message : '投票失败，请稍后再试。')
+    } finally {
+      setPollBusy(false)
+    }
   }
 
   const handleLike = async () => {
@@ -836,6 +896,21 @@ export function PostDetailPage() {
 
               {manageNotice && <span className="text-xs text-jade">{manageNotice}</span>}
               {manageError && <span className="text-xs text-cinnabar">{manageError}</span>}
+            </div>
+          )}
+
+          {(poll || pollError) && (
+            <div className="flex flex-col gap-2">
+              {poll && (
+                <PollCard
+                  poll={poll}
+                  onVote={handleVote}
+                  isAuthenticated={isAuthenticated}
+                  busy={pollBusy}
+                  requireLogin={() => navigate(`${ROUTES.LOGIN}?next=${encodeURIComponent(window.location.pathname)}`)}
+                />
+              )}
+              {pollError && <span className="text-xs text-cinnabar">{pollError}</span>}
             </div>
           )}
 

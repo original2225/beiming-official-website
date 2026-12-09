@@ -377,7 +377,7 @@ class EngagementCoreApiContractTest {
         // 155 → 156：管理台新增 GET /admin/moderation-history（跨重启的审核轨迹）。
         // 156 → 158：社区附件上传 POST /me/media 与免鉴权读取 GET /media/{fileName}。
         // 158 → 160：我的内容页补 GET /community/me/posts 与 /community/me/favorites（作者看草稿箱、看收藏）。
-        assertThat(apiRouteMappings).isEqualTo(160);
+        assertThat(apiRouteMappings).isEqualTo(162);
         assertThat(apiRoutes).contains(
                 "/api/v1/engagement-core/health",
                 "/api/v1/engagement-core/admin/ops/summary",
@@ -404,8 +404,8 @@ class EngagementCoreApiContractTest {
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
 
         assertThat(actualRoutes).containsExactlyInAnyOrderElementsOf(inheritedThirdBatchRouteSignatures());
-        assertThat(actualRoutes).hasSize(157);
-        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(72);
+        assertThat(actualRoutes).hasSize(159);
+        assertThat(countByPrefix(actualRoutes, "/api/v1/community")).isEqualTo(74);
         assertThat(countByPrefix(actualRoutes, "/api/v1/activity")).isEqualTo(41);
         assertThat(countByPrefix(actualRoutes, "/api/v1/calendar")).isEqualTo(21);
         assertThat(countByPrefix(actualRoutes, "/api/v1/changelog")).isEqualTo(23);
@@ -517,11 +517,13 @@ class EngagementCoreApiContractTest {
                 "GET /api/v1/community/me/reports",
                 "GET /api/v1/community/me/tickets",
                 "GET /api/v1/community/me/tickets/{ticketId}",
+                "GET /api/v1/community/polls",
                 "GET /api/v1/community/polls/{pollId}",
                 "GET /api/v1/community/posts",
                 "GET /api/v1/community/posts/{postId}",
                 "GET /api/v1/community/posts/{postId}/comments",
                 "GET /api/v1/community/search",
+                "POST /api/v1/community/me/polls",
                 "PATCH /api/v1/activity/admin/events/{activityId}",
                 "PATCH /api/v1/activity/admin/events/{activityId}/approve",
                 "PATCH /api/v1/activity/admin/events/{activityId}/archive",

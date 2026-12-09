@@ -49,6 +49,10 @@ export const ROUTES = {
   TOPIC: '/community/topics/:tag',
   POST: '/community/posts/:postId',
   NEW_POST: '/community/new',
+  /** 投票列表（2026-12-09 加） */
+  POLLS: '/community/polls',
+  /** 发起投票（单独发起，不挂帖子） */
+  NEW_POLL: '/community/polls/new',
   /** 社区管理台：审核帖子、处理举报、复查评论。HELPER 及以上。 */
   COMMUNITY_MODERATION: '/community/moderation',
 

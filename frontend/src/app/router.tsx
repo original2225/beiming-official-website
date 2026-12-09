@@ -52,6 +52,8 @@ import { TopicPostsPage } from '../pages/community/TopicPostsPage'
 import { PostListPage } from '../pages/community/PostListPage'
 import { PostDetailPage } from '../pages/community/PostDetailPage'
 import { NewPostPage } from '../pages/community/NewPostPage'
+import { PollListPage } from '../pages/community/PollListPage'
+import { NewPollPage } from '../pages/community/NewPollPage'
 import { CommunityModerationPage } from '../pages/community/CommunityModerationPage'
 
 // 后台
@@ -204,6 +206,10 @@ export function AppRouter() {
       {shell(ROUTES.TOPIC, ctx(<TopicPostsPage />), direction)}
       {shell(ROUTES.POST, ctx(<PostDetailPage />), direction)}
       {shell(ROUTES.NEW_POST, ctx(<ProtectedRoute><NewPostPage /></ProtectedRoute>), direction)}
+      {/* 投票（2026-12-09）：列表公开可看；发起要登录。静态段 /new 必须在 :pollId 之前 —— 这里没有
+          :pollId 路由（投票详情走弹层/帖子内），所以顺序无冲突，但保持 /new 先注册的习惯。 */}
+      {shell(ROUTES.NEW_POLL, ctx(<ProtectedRoute><NewPollPage /></ProtectedRoute>), direction)}
+      {shell(ROUTES.POLLS, ctx(<PollListPage />), direction)}
       {/* 管理台：静态路径，别被 /community/boards/:boardId 抢走 */}
       {shell(ROUTES.COMMUNITY_MODERATION, ctx(<ProtectedRoute requiredRole="HELPER"><CommunityModerationPage /></ProtectedRoute>), direction)}
 

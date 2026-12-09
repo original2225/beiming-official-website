@@ -62,6 +62,8 @@ export interface CommunityPost {
   createdAt?: string
   /** 后端当前没有置顶字段，这里保留可选位，仅当响应显式带 pinned 时才为 true */
   pinned: boolean
+  /** 挂在这篇帖子上的投票 id；没有投票时为空（2026-12-09 加） */
+  pollId?: string
 }
 
 /** 楼层视图；楼层号在页面按顺序生成，后端不返回 floorNo */
@@ -188,6 +190,7 @@ export function toPost(value: unknown): CommunityPost | null {
     lastCommentAt: asString(raw.lastCommentAt),
     createdAt: asString(raw.createdAt),
     pinned: raw.pinned === true || raw.isPinned === true,
+    pollId: asString(raw.pollId),
     // 2026-12-03：详情接口在用户已登录时会回传 likedByMe。游客没有这个字段，
     // 一律当 false —— 不能凭总数为 0/非 0 反推，那会把「别人赞过」误当成「我赞过」。
     likedByMe: raw.likedByMe === true,
@@ -223,6 +226,89 @@ const POST_TYPE_LABELS: Record<string, string> = {
   ANNOUNCEMENT_DISCUSSION: '公告讨论',
   RESOURCE_DISCUSSION: '资源讨论',
 }
+
+// ── 投票（2026-12-09） ──
+
+/** 投票选项。`voteCount` 为 null 表示「还没到公开时机」，不是 0 票。 */
+export interface CommunityPollOption {
+  optionId: string
+  label: string
+  description?: string
+  /** null = 投完才可见且当前阅者还没投；0 = 真的没人投 */
+  voteCount: number | null
+}
+
+export interface CommunityPoll {
+  pollId: string
+  /** 挂在帖子上的投票才有；独立投票为 undefined */
+  postId?: string
+  title: string
+  description?: string
+  status: string
+  options: CommunityPollOption[]
+  multipleChoice: boolean
+  minChoices: number
+  maxChoices: number
+  /** ALWAYS = 一直可见；AFTER_VOTE = 投完才可见 */
+  resultsVisibility: string
+  /** 总票数；null 表示还没到公开时机 */
+  voteCount: number | null
+  hasVoted: boolean
+  /** 本人投过的选项 id；游客恒为空数组 */
+  myOptions: string[]
+  opensAt?: string
+  closesAt?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export function toPoll(value: unknown): CommunityPoll | null {
+  const raw = asDict(value)
+  const pollId = asString(raw.pollId)
+  if (!pollId) return null
+  const options = asArray(raw.options)
+    .map(asDict)
+    .map((option) => ({
+      optionId: asString(option.optionId) ?? '',
+      label: asString(option.label) ?? '',
+      description: asString(option.description),
+      // 关键：null 和 0 必须区分开。0 是「这项真的没人投」，null 是「你还看不到」。
+      voteCount: typeof option.voteCount === 'number' && Number.isFinite(option.voteCount)
+        ? option.voteCount
+        : null,
+    }))
+    .filter((option) => option.optionId !== '')
+  return {
+    pollId,
+    postId: asString(raw.postId),
+    title: asString(raw.title) ?? '未命名投票',
+    description: asString(raw.description),
+    status: asString(raw.status) ?? 'DRAFT',
+    options,
+    multipleChoice: raw.multipleChoice === true,
+    minChoices: asNumber(raw.minChoices) || 1,
+    maxChoices: asNumber(raw.maxChoices) || 1,
+    resultsVisibility: asString(raw.resultsVisibility) ?? 'AFTER_VOTE',
+    voteCount: typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) ? raw.voteCount : null,
+    hasVoted: raw.hasVoted === true,
+    myOptions: asStringList(raw.myOptions),
+    opensAt: asString(raw.opensAt),
+    closesAt: asString(raw.closesAt),
+    createdAt: asString(raw.createdAt),
+    updatedAt: asString(raw.updatedAt),
+  }
+}
+
+/** 投票是否还能投：OPEN 且没投过 且（有截止时间时）还没到点。 */
+export function canVote(poll: CommunityPoll): boolean {
+  if (poll.status !== 'OPEN' || poll.hasVoted) return false
+  if (poll.closesAt) {
+    const closes = Date.parse(poll.closesAt)
+    if (Number.isFinite(closes) && closes <= Date.now()) return false
+  }
+  return true
+}
+
 
 export function postTypeLabel(type?: string): string | undefined {
   return type ? POST_TYPE_LABELS[type] : undefined

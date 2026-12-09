@@ -31,6 +31,7 @@ import {
   uploadCommunityMedia,
   type TopicView,
 } from '../../api/modules/community'
+import { createPoll } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
 import { toBoard, type CommunityBoard } from './communityAdapters'
@@ -90,6 +91,11 @@ export function NewPostPage() {
    */
   const [editingPostId, setEditingPostId] = useState('')
   const [prefilling, setPrefilling] = useState(false)
+  // 2026-12-09 花蝉要的第二种入口：发帖时顺手带一个投票。
+  // 留空表示这篇帖子不带投票；填了才在提交成功后建一张 DRAFT 投票挂上去。
+  const [pollTitle, setPollTitle] = useState('')
+  const [pollOptions, setPollOptions] = useState<string[]>(['', ''])
+  const [pollOpen, setPollOpen] = useState(false)
   const [searchParams] = useSearchParams()
   const editTarget = searchParams.get('edit') ?? ''
   const { data, loading, error, run } = useRequest<unknown[]>()
@@ -190,6 +196,8 @@ export function NewPostPage() {
     if (Object.keys(errors).length > 0) return
 
     const retryingDraft = Boolean(draftPostId)
+    let pollAttached = false
+    let pollFailed = false
     setSubmitting(true)
     try {
       // 编辑模式：直接 PATCH 改内容，不走「创建 → 提交」两步。
@@ -250,6 +258,31 @@ export function NewPostPage() {
         if (postId) setDraftPostId(postId)
       }
 
+      // 2026-12-09：发帖顺手带投票。必须等帖子建出来拿到 postId 之后再建 ——
+      // 投票要挂在这张帖子上（后端 createOwnPoll 会校验归属）。
+      // 建失败不能把已经发出去的帖子回滚：帖子是真发出去了，这里只提示投票没带上。
+      if (postId && pollOpen) {
+        const labels = pollOptions.map((item) => item.trim()).filter((item) => item !== '')
+        if (pollTitle.trim() && labels.length >= 2) {
+          try {
+            await createPoll({
+              postId,
+              title: pollTitle.trim(),
+              options: labels.map((label) => ({ label })),
+              multipleChoice: false,
+              minChoices: 1,
+              maxChoices: 1,
+              resultsVisibility: 'AFTER_VOTE',
+              reason: '发帖时附带投票',
+              idempotencyKey: newIdempotencyKey(),
+            })
+            pollAttached = true
+          } catch {
+            pollFailed = true
+          }
+        }
+      }
+
       if (postId) {
         try {
           const submitted = await submitPost(postId)
@@ -272,12 +305,20 @@ export function NewPostPage() {
 
       const created = draftPostId ? null : (lastCreateResult as { skippedTopics?: string[] } | null)
       const skipped = created?.skippedTopics ?? []
-      const notice =
+      const baseNotice =
         skipped.length > 0
           ? `帖子已提交。话题 ${skipped.map((t) => `#${t}`).join('、')} 还没达到开设条件（需要连续三天每天发一帖），这次没有带上。`
           : selfPublished
             ? '帖子已发布。'
             : '帖子已提交，审核通过后会出现在版块列表中。'
+      // 投票是跟着帖子建的，成没成都要说出来：建成了但投票还在 DRAFT，
+      // 不说清楚作者会以为它已经能投了；建失败也得明说，别让人以为带了。
+      const pollNotice = pollFailed
+        ? '投票没有建成功，帖子本身不受影响，可以之后在投票页重新发起。'
+        : pollAttached
+          ? '投票已建好，等管理员开放后就能投。'
+          : ''
+      const notice = pollNotice ? `${baseNotice}${pollNotice}` : baseNotice
       navigate(ROUTES.BOARD.replace(':boardId', boardId), { state: { notice } })
     } catch (e) {
       const message =
@@ -546,6 +587,57 @@ export function NewPostPage() {
 
             {fieldErrors.body && <span className="text-xs text-cinnabar">{fieldErrors.body}</span>}
           </div>
+
+          {/* 2026-12-09：发帖顺带投票（第二种入口：也能在 /community/polls/new 单独发起）。
+              默认收起 —— 多数帖子不带投票，展开会挤掉正文。 */}
+          {!editingPostId && !draftPostId && (
+            <div className="flex flex-col gap-2 rounded-lg border border-rim px-3 py-3">
+              <button
+                type="button"
+                onClick={() => setPollOpen((open) => !open)}
+                className="flex w-fit items-center gap-1.5 text-xs text-text-secondary transition-colors duration-200 hover:text-ochre"
+              >
+                <span>{pollOpen ? '−' : '+'}</span>
+                {pollOpen ? '不附带投票了' : '给这篇帖子附带一个投票'}
+              </button>
+
+              {pollOpen && (
+                <div className="flex flex-col gap-2">
+                  <input
+                    value={pollTitle}
+                    onChange={(event) => setPollTitle(event.target.value)}
+                    maxLength={80}
+                    placeholder="投票标题，例如：下个版本先做哪个玩法"
+                    className="rounded-lg border border-rim bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-200 focus:border-indigo"
+                  />
+                  {pollOptions.map((option, index) => (
+                    <input
+                      key={index}
+                      value={option}
+                      onChange={(event) =>
+                        setPollOptions((prev) => prev.map((item, i) => (i === index ? event.target.value : item)))
+                      }
+                      maxLength={80}
+                      placeholder={`选项 ${index + 1}`}
+                      className="rounded-lg border border-rim bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-200 focus:border-indigo"
+                    />
+                  ))}
+                  {pollOptions.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setPollOptions((prev) => [...prev, ''])}
+                      className="w-fit text-xs text-text-muted transition-colors duration-200 hover:text-ochre"
+                    >
+                      + 加一个选项
+                    </button>
+                  )}
+                  <span className="text-[11px] text-text-muted">
+                    投票建好后是草稿状态，管理员开放后才对外。标题与至少两个选项都填了才会建。
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="submit"

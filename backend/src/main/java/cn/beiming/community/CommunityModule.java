@@ -211,9 +211,28 @@ class CommunityController {
         return ok(store.publicComments(postId, query, optionalUser(authorization)));
     }
 
+    @GetMapping("/polls")
+    Map<String, Object> listPolls(@RequestParam Map<String, String> query,
+                                  @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return ok(store.listPolls(query, optionalUser(authorization)));
+    }
+
+    /**
+     * 普通用户发起投票（2026-12-09 花蝉：「普通用户和管理员都可以直接发起」）。
+     * 跟 `/admin/polls` 的区别：带 postId 时必须是自己且已审核通过的帖子；不带就是独立投票。
+     */
+    @PostMapping("/me/polls")
+    ResponseEntity<Map<String, Object>> createOwnPoll(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @RequestBody(required = false) Map<String, Object> body,
+                                                      HttpServletRequest request) {
+        CommunityUser actor = auth.requireUser(authorization);
+        return ResponseEntity.status(HttpStatus.CREATED).body(okBody(store.createOwnPoll(actor, bodyOrEmpty(body), request)));
+    }
+
     @GetMapping("/polls/{pollId}")
-    Map<String, Object> publicPoll(@PathVariable String pollId) {
-        return ok(store.publicPoll(pollId));
+    Map<String, Object> publicPoll(@PathVariable String pollId,
+                                   @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return ok(store.publicPoll(pollId, optionalUser(authorization)));
     }
 
     @GetMapping("/search")
@@ -829,7 +848,11 @@ class CommunityStore {
     private final Set<String> postLikes = ConcurrentHashMap.newKeySet();
     private final Set<String> commentLikes = ConcurrentHashMap.newKeySet();
     private final Set<String> favorites = ConcurrentHashMap.newKeySet();
-    private final Set<String> pollVotes = ConcurrentHashMap.newKeySet();
+    // 2026-12-09：从 Set<String> 改成 Map<userId:pollId, optionIds>。
+    // 原来只记「投过没」，用户刷新后就不知道自己选了哪几项（跟点赞 likedByMe 那个坑一样），
+    // 也不能在界面上把已选项标出来。库里 community_poll_votes.option_ids 本来就存着，
+    // 只是回读时被丢掉了 —— 换成 Map 就能原样接回来，不用写回填脚本。
+    private final Map<String, List<String>> pollVotes = new ConcurrentHashMap<>();
     private final Set<String> postViewFingerprints = ConcurrentHashMap.newKeySet();
     /**
      * 发帖限频：userId → 上次真正提交成功的时间戳（毫秒）。
@@ -1099,10 +1122,10 @@ class CommunityStore {
                 && viewerId.equals(String.valueOf(comment.author.get("userId")));
     }
 
-    Map<String, Object> publicPoll(String pollId) {
+    Map<String, Object> publicPoll(String pollId, CommunityUser viewer) {
         PollRecord poll = requirePoll(pollId);
         if (!Set.of("OPEN", "CLOSED").contains(poll.status)) throw new CommunityException(404, 49003, "poll not found");
-        return pollView(poll);
+        return pollView(poll, viewer);
     }
 
     Map<String, Object> search(Map<String, String> query) {
@@ -1752,6 +1775,7 @@ class CommunityStore {
         poll.maxChoices = intBody(body, "maxChoices", 1);
         poll.eligibleVisibility = enumBody(body, "eligibleVisibility", VISIBILITIES, "PUBLIC");
         poll.anonymousResult = boolBody(body, "anonymousResult", true);
+        poll.resultsVisibility = enumBody(body, "resultsVisibility", Set.of("ALWAYS", "AFTER_VOTE"), "AFTER_VOTE");
         poll.opensAt = optionalInstant(body, "opensAt");
         poll.closesAt = optionalInstant(body, "closesAt");
         validatePollWindow(poll.opensAt, poll.closesAt);
@@ -1759,11 +1783,22 @@ class CommunityStore {
         poll.createdAt = nowIso();
         poll.updatedAt = nowIso();
         polls.put(poll.pollId, poll);
-        audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_CREATED", "MEDIUM", null, poll.status, "create poll");
-        Map<String, Object> value = pollView(poll);
-        persist(request, actor, "community.poll.create", "COMMUNITY_POLL_CREATED", "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "create poll", withSnapshotType("POLL", value), body, value, 201);
-        return value;
-    }
+                audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_CREATED", "MEDIUM", null, poll.status, "create poll");
+                Map<String, Object> snapshot = pollSnapshotView(poll);
+                Map<String, Object> value = pollView(poll, actor);
+                persist(request, actor, "community.poll.create", "COMMUNITY_POLL_CREATED", "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "create poll", withSnapshotType("POLL", snapshot), body, value, 201);
+                // 2026-12-09：挂帖子的投票必须把 pollId 写回帖子，否则帖子详情里的 `postView.pollId`
+                // 永远是 null，前端拿不到投票 id，这票建了等于没建。单独落一次 POST 快照 ——
+                // upsertPost 的 snapshot 里带 pollId 才会写进 community_posts.poll_id 列。
+                if (poll.postId != null && !poll.postId.isBlank() && posts.containsKey(poll.postId)) {
+                    PostRecord attached = posts.get(poll.postId);
+                    attached.pollId = poll.pollId;
+                    attached.updatedAt = nowIso();
+                    Map<String, Object> attachedView = postView(attached, true);
+                    persist(request, actor, "community.post.attach-poll", "COMMUNITY_POST_POLL_ATTACHED", "COMMUNITY_POST", attached.postId, "LOW", attached.status, attached.status, "attach poll to post", withSnapshotType("POST", attachedView), Map.of(), attachedView, 200);
+                }
+                return value;
+            }
 
     synchronized Map<String, Object> updatePoll(CommunityUser actor, String pollId, Map<String, Object> body, HttpServletRequest request) {
         validateIdempotencyKey(body);
@@ -1774,8 +1809,9 @@ class CommunityStore {
         if (body.containsKey("description")) poll.description = optionalString(body, "description", 500);
         poll.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_UPDATED", "MEDIUM", null, poll.status, "update poll");
-        Map<String, Object> value = pollView(poll);
-        persist(request, actor, "community.poll.update", "COMMUNITY_POLL_UPDATED", "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "update poll", withSnapshotType("POLL", value), body, value, 200);
+        Map<String, Object> snapshot = pollSnapshotView(poll);
+        Map<String, Object> value = pollView(poll, actor);
+        persist(request, actor, "community.poll.update", "COMMUNITY_POLL_UPDATED", "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "update poll", withSnapshotType("POLL", snapshot), body, value, 200);
         return value;
     }
 
@@ -1788,8 +1824,9 @@ class CommunityStore {
         poll.status = status;
         poll.updatedAt = nowIso();
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_" + status, "MEDIUM", null, poll.status, "poll status");
-        Map<String, Object> value = pollView(poll);
-        persist(request, actor, "community.poll.status", "COMMUNITY_POLL_" + status, "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "poll status", withSnapshotType("POLL", value), body, value, 200);
+        Map<String, Object> snapshot = pollSnapshotView(poll);
+        Map<String, Object> value = pollView(poll, actor);
+        persist(request, actor, "community.poll.status", "COMMUNITY_POLL_" + status, "COMMUNITY_POLL", poll.pollId, "MEDIUM", null, poll.status, "poll status", withSnapshotType("POLL", snapshot), body, value, 200);
         return value;
     }
 
@@ -1804,16 +1841,90 @@ class CommunityStore {
         for (PollOption option : poll.options) available.add(option.optionId);
         if (!available.containsAll(optionIds)) throw new CommunityException(409, 49020, "invalid option");
         String voteKey = actor.userId() + ":" + pollId;
-        if (!pollVotes.add(voteKey)) throw new CommunityException(409, 49020, "already voted");
+        if (pollVotes.putIfAbsent(voteKey, List.copyOf(optionIds)) != null) throw new CommunityException(409, 49020, "already voted");
         for (PollOption option : poll.options) {
             if (optionIds.contains(option.optionId)) option.voteCount++;
         }
         poll.voteCount++;
         audit(actor, "COMMUNITY_POLL", poll.pollId, "COMMUNITY_POLL_VOTED", "LOW", null, poll.status, "vote");
-        Map<String, Object> value = pollView(poll);
+        Map<String, Object> snapshot = pollSnapshotView(poll);
+        // 投票成功后本人立刻能看结果（hasVoted=true 自动开闸），别给他 null。
+        Map<String, Object> value = pollView(poll, actor);
         persist(request, actor, "community.poll.vote", "COMMUNITY_POLL_VOTED", "COMMUNITY_POLL", poll.pollId, "LOW", null, poll.status, "vote", pollVoteSnapshot(pollId, actor, optionIds), body, value, 200);
-        persist(request, actor, null, "COMMUNITY_POLL_COUNTED", "COMMUNITY_POLL", poll.pollId, "LOW", null, poll.status, "poll count", withSnapshotType("POLL", value), Map.of(), value, 200);
+        persist(request, actor, null, "COMMUNITY_POLL_COUNTED", "COMMUNITY_POLL", poll.pollId, "LOW", null, poll.status, "poll count", withSnapshotType("POLL", snapshot), Map.of(), value, 200);
         return value;
+    }
+
+    /**
+     * 2026-12-09 花蝉：普通用户也能发起投票（原话「普通用户和管理员都可以直接发起」）。
+     *
+     * 跟管理员那条 `/admin/polls` 的区别在归属校验：带了 `postId` 就必须是**自己**的帖子。
+     * 不校验的话，任何人都能把投票挂到别人的帖子下面。不带 `postId` 就是独立投票。
+     * 帖子的状态不要求 `APPROVED` —— 草稿/待审帖上挂的投票本身也只是 `DRAFT`，不会公开。
+     */
+    synchronized Map<String, Object> createOwnPoll(CommunityUser actor, Map<String, Object> body, HttpServletRequest request) {
+        String postId = string(body.get("postId"));
+        if (postId != null && !postId.isBlank()) {
+            PostRecord post = requirePost(postId);
+            requireOwner(actor, post.authorUserId(), 49001);
+            // 2026-12-09：不要求帖子已经 APPROVED。发帖时顺手带投票是花蝉要的入口，
+            // 而帖子可能先落在待审（PENDING_REVIEW）或草稿上 —— 那时投票本身也只是
+            // DRAFT，不会公开，给作者挂在自己半成品上的投票草稿不算越权。
+            // 只有 REJECTED / LOCKED / OFFLINE / ARCHIVED / DELETED 这些已定性的状态才拦。
+            if (Set.of("REJECTED", "LOCKED", "OFFLINE", "ARCHIVED", "DELETED").contains(post.status)) {
+                throw new CommunityException(409, 49013, "post state denied for poll");
+            }
+        } else {
+            // 独立投票：显式清掉，别让 body 里一个空串混进 poll.postId
+            body.put("postId", null);
+        }
+        return createPoll(actor, body, request);
+    }
+
+    /**
+     * 投票列表。2026-12-09 加 —— 独立投票没有帖子可挂，建完必须有个地方能被找到，
+     * 否则发出去就是死链。
+     *
+     * 默认只列 OPEN / CLOSED（DRAFT 是发起人还没放出来的半成品，不该出现在公共列表里）。
+     * 排序按「进行中优先、再按创建时间新→旧」，因为进行中的才是能参与的东西。
+     */
+    Map<String, Object> listPolls(Map<String, String> query, CommunityUser viewer) {
+        String status = query.get("status");
+        int page = page(query);
+        int pageSize = pageSize(query);
+        boolean wantDraft = "DRAFT".equals(status);
+
+        List<PollRecord> all = new ArrayList<>(polls.values());
+        List<PollRecord> filtered = all.stream()
+                .filter(poll -> {
+                    if (wantDraft) {
+                        // 草稿只有发起人自己看得到。这里没有「发起人」字段可查，
+                        // 所以对普通阅者一律不返回草稿，staff 才放行。
+                        return "DRAFT".equals(poll.status) && viewer != null && isStaff(viewer);
+                    }
+                    if (status != null && !status.isBlank()) return status.equals(poll.status);
+                    return Set.of("OPEN", "CLOSED").contains(poll.status);
+                })
+                .sorted((a, b) -> {
+                    boolean aOpen = "OPEN".equals(a.status);
+                    boolean bOpen = "OPEN".equals(b.status);
+                    if (aOpen != bOpen) return aOpen ? -1 : 1;
+                    return String.valueOf(b.createdAt).compareTo(String.valueOf(a.createdAt));
+                })
+                .toList();
+
+        int from = Math.min((page - 1) * pageSize, filtered.size());
+        int to = Math.min(from + pageSize, filtered.size());
+        List<Map<String, Object>> items = filtered.subList(from, to).stream()
+                .map(poll -> pollView(poll, viewer))
+                .toList();
+        return linkedMap(
+                "items", items,
+                "total", filtered.size(),
+                "page", page,
+                "pageSize", pageSize,
+                "hasMore", to < filtered.size()
+        );
     }
 
     synchronized Map<String, Object> createReport(CommunityUser actor, String targetType, String targetId, Map<String, Object> body, HttpServletRequest request) {
@@ -2742,10 +2853,56 @@ class CommunityStore {
     }
 
     private Map<String, Object> pollView(PollRecord poll) {
-        List<Map<String, Object>> options = poll.options.stream()
-                .map(option -> linkedMap("optionId", option.optionId, "label", option.label, "description", option.description, "voteCount", option.voteCount))
-                .toList();
-        return linkedMap(
+        return pollView(poll, null);
+    }
+
+    /**
+     * 持久化 / 审计用的完整视图：票数一律完整，不按谁在看裁剪。
+     * 库里的快照要是被裁剪过的，重启回读后票数就少了 —— 数据坏了查不出来。
+     */
+    private Map<String, Object> pollSnapshotView(PollRecord poll) {
+        Map<String, Object> view = pollView(poll, null);
+        // pollView(poll, null) 已经走的是「无阅者」分支：hasVoted=false，
+        // 若 resultsVisibility=AFTER_VOTE 且还 OPEN，票数会被 null 掉。快照不能这样。
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (PollOption option : poll.options) {
+            Map<String, Object> optionView = linkedMap("optionId", option.optionId,
+                    "label", option.label, "description", option.description);
+            optionView.put("voteCount", option.voteCount);
+            options.add(optionView);
+        }
+        view.put("options", options);
+        view.put("voteCount", poll.voteCount);
+        return view;
+    }
+
+    /**
+     * 2026-12-09：带阅者版本的投票视图。
+     *
+     * 两件事必须按阅者身份算，不能笼统返回：
+     * 1. `myOptions` / `hasVoted` —— 刷新后要知道自己选了哪几项（原来只记「投过没」）。
+     * 2. 结果可见性 —— `AFTER_VOTE` 时，没投票的人看不到票数，否则大家看你投哪边票多就跟着投，
+     *    投票就失去了意义。`ALWAYS` 或已 CLOSED 则一律公开。
+     *
+     * 注意票数**只藏 count 不藏选项本身**：连选项都不给，前端就没法渲染投票按钮了。
+     */
+    private Map<String, Object> pollView(PollRecord poll, CommunityUser viewer) {
+        List<String> myOptions = viewer == null ? List.of()
+                : pollVotes.getOrDefault(viewer.userId() + ":" + poll.pollId, List.of());
+        boolean hasVoted = !myOptions.isEmpty();
+        boolean closed = !"OPEN".equals(poll.status);
+        boolean revealCounts = closed || hasVoted || "ALWAYS".equals(poll.resultsVisibility);
+
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (PollOption option : poll.options) {
+            Map<String, Object> optionView = linkedMap("optionId", option.optionId,
+                    "label", option.label, "description", option.description);
+            // 未到公开时机时给 null，而不是 0 —— 0 会被读成「这项没人投」，
+            // null 才是「还不知道」，前端据 null 显示「投票后可见」。
+            optionView.put("voteCount", revealCounts ? option.voteCount : null);
+            options.add(optionView);
+        }
+        Map<String, Object> view = linkedMap(
                 "pollId", poll.pollId,
                 "postId", poll.postId,
                 "title", poll.title,
@@ -2757,12 +2914,16 @@ class CommunityStore {
                 "maxChoices", poll.maxChoices,
                 "eligibleVisibility", poll.eligibleVisibility,
                 "anonymousResult", poll.anonymousResult,
-                "voteCount", poll.voteCount,
+                "resultsVisibility", poll.resultsVisibility,
+                "voteCount", revealCounts ? poll.voteCount : null,
+                "hasVoted", hasVoted,
+                "myOptions", myOptions,
                 "opensAt", poll.opensAt,
                 "closesAt", poll.closesAt,
                 "createdAt", poll.createdAt,
                 "updatedAt", poll.updatedAt
         );
+        return view;
     }
 
     private Map<String, Object> reportView(ReportRecord report, boolean admin) {
@@ -3219,7 +3380,13 @@ class CommunityStore {
                 String pollId = text(row, "pollId");
                 String actorUserId = text(row, "actorUserId");
                 if (pollId == null || actorUserId == null) continue;
-                pollVotes.add(actorUserId + ":" + pollId);
+                // option_ids 是 jsonb 文本数组，jsonMapList 会把字符串元素包成 __value。
+                List<String> chosen = new ArrayList<>();
+                for (Map<String, Object> item : jsonMapList(row.get("optionIds"))) {
+                    String optionId = text(item, "__value");
+                    if (optionId != null) chosen.add(optionId);
+                }
+                pollVotes.put(actorUserId + ":" + pollId, chosen);
             }
         }
 
@@ -3389,7 +3556,7 @@ class CommunityStore {
         return favorites;
     }
 
-    Set<String> pollVotesSnapshot() {
+    Map<String, List<String>> pollVotesSnapshot() {
         return pollVotes;
     }
 
@@ -3499,6 +3666,8 @@ class CommunityStore {
         poll.maxChoices = intValue(row.get("maxChoices"), 1);
         poll.eligibleVisibility = text(row, "eligibleVisibility");
         poll.anonymousResult = truthy(row.get("anonymousResult"));
+        String resultsVisibility = text(row, "resultsVisibility");
+        poll.resultsVisibility = resultsVisibility == null ? "AFTER_VOTE" : resultsVisibility;
         poll.voteCount = intValue(row.get("voteCount"), 0);
         poll.opensAt = iso(row.get("opensAt"));
         poll.closesAt = iso(row.get("closesAt"));
@@ -3970,6 +4139,13 @@ class PollRecord {
     int maxChoices;
     String eligibleVisibility;
     boolean anonymousResult;
+    /**
+     * 结果什么时候能看见：ALWAYS = 一直可见；AFTER_VOTE = 投完才可见（默认，防从众）。
+     * 2026-12-09 花蝉定的默认值。注意跟 anonymousResult 不是一回事 —— 后者说的是
+     * 「不显示是谁投的」，这个说的是「票数什么时候放出来」。
+     * 截至这个字段只对 OPEN 状态的投票有意义，CLOSED 之后一律全公开。
+     */
+    String resultsVisibility = "AFTER_VOTE";
     int voteCount;
     String opensAt;
     String closesAt;
