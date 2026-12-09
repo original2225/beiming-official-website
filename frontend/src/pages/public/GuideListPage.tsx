@@ -8,7 +8,7 @@
  * 版式上跟详情页同一副骨架（左目录常驻），读者从列表点进文章不会"换了个站"。
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { ChevronRight, Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
 import { RevealOnScroll } from '../../lib/scrollMotion'
 import { PageLayout } from '../../components/layout/PageLayout'
@@ -164,6 +164,8 @@ export function GuideListPage() {
   const [draft, setDraft] = useState('')
   const [keyword, setKeyword] = useState('')
   const [active, setActive] = useState<string>('')
+  /** 左栏展开的章：点一级标题才展开，17 篇一列全铺进去读者会找不到北。 */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const { data, loading, error, run } = useRequest<PageResult<GuideSummary>>()
   const sectionRefs = useRef(new Map<string, HTMLElement>())
   const searchRef = useRef<HTMLInputElement>(null)
@@ -221,6 +223,15 @@ export function GuideListPage() {
   }, [groups])
 
   const total = data?.total ?? 0
+
+  const toggleChapter = (name: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
 
   const jumpTo = (name: string) => {
     setActive(name)
@@ -341,31 +352,73 @@ export function GuideListPage() {
         )}
 
         {!loading && !error && groups.length > 0 && (
-          <div className="relative grid gap-8 lg:grid-cols-[188px_minmax(0,1fr)] lg:gap-10">
+          <div className="relative grid gap-8 lg:grid-cols-[224px_minmax(0,1fr)] lg:gap-10">
             {/* 左：全书目录 */}
             <nav aria-label="指南目录" className="hidden lg:block">
-              <div className="sticky top-24">
+              <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
                 <p className="mb-3 text-[10px] tracking-[0.18em] text-text-muted">全 书 目 录</p>
-                <ul className="space-y-0.5">
+                <ul className="space-y-1">
                   {groups.map((group) => {
                     const on = group.name === active
+                    const isOpen = expanded.has(group.name)
                     return (
                       <li key={group.name}>
                         <button
                           type="button"
-                          onClick={() => jumpTo(group.name)}
+                          onClick={() => {
+                            toggleChapter(group.name)
+                            jumpTo(group.name)
+                          }}
+                          aria-expanded={isOpen}
                           aria-current={on ? 'true' : undefined}
-                          className={`flex w-full items-baseline justify-between gap-2 border-l-2 py-1.5 pl-2.5 pr-2 text-left text-[13px] transition-colors ${
+                          className={`flex w-full items-center gap-1.5 border-l-2 py-2 pl-2 pr-2 text-left text-[14px] transition-colors ${
                             on
                               ? 'border-ochre bg-gradient-to-r from-ochre/10 to-transparent text-ochre'
                               : 'border-transparent text-text-secondary hover:text-text-primary'
                           }`}
                         >
-                          <span className="truncate">{categoryLabel(group.name)}</span>
-                          <span className="shrink-0 text-[10px] text-text-muted">
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}
+                          />
+                          <span className="flex-1 truncate">{categoryLabel(group.name)}</span>
+                          <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
                             {group.items.length}
                           </span>
                         </button>
+                        {isOpen && (
+                          <ul className="mb-1 ml-[7px] space-y-0.5 border-l border-[color:var(--guide-rule)] pl-2.5">
+                            {splitBySubFolder(group.items).map((seg, segIndex) => (
+                              <Fragment key={seg.label ?? `nav-seg-${segIndex}`}>
+                                {seg.label && (
+                                  <li className="pt-1.5 text-[10px] tracking-[0.12em] text-ochre/70">
+                                    {seg.label}
+                                  </li>
+                                )}
+                                {seg.items.map((g) => {
+                                  const rank = articleRank(g.slug)
+                                  const num = rank[0] === 999 ? '' : rank.join('.')
+                                  return (
+                                    <li key={g.guideId}>
+                                      <TransitionLink
+                                        to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
+                                        state={{ title: g.title }}
+                                        className="flex items-baseline gap-1.5 py-1.5 text-[13px] leading-snug text-text-secondary transition-colors hover:text-indigo"
+                                      >
+                                        {num && (
+                                          <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
+                                            {num}
+                                          </span>
+                                        )}
+                                        <span className="line-clamp-2">{stripGuideMarks(g.title)}</span>
+                                      </TransitionLink>
+                                    </li>
+                                  )
+                                })}
+                              </Fragment>
+                            ))}
+                          </ul>
+                        )}
                       </li>
                     )
                   })}
