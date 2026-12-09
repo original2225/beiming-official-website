@@ -88,10 +88,13 @@ function CardTitle({ children }: { children: string }) {
 
 /** 一行「标题 + 值」，账号信息卡统一用它，避免每处各写一遍 flex。
  *  2026-12-08：原来是 flex justify-between（标签左、值右对齐），值随标签长度左右浮动，
- *  一列看下来值不从同一条竖线起。改成固定标签列宽的 grid，值统一从 104px 处开始。 */
+ *  一列看下来值不从同一条竖线起。改成固定标签列宽的 grid，值统一从同一条竖线起。
+ *  2026-12-09：右栏只有 237px，6.5rem 的标签列占掉近一半，「生电服方向」到「未填写」
+ *  中间空出 50px，整张卡看着左边挤、右边空。收到 5rem（最长标签 70px 刚好放得下），
+ *  gap 16→12，值起点从 120px 提前到 92px，仍保持跨行对齐。 */
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-4 py-2 text-sm">
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-3 py-2 text-sm">
       <dt className="text-text-muted">{label}</dt>
       <dd className="min-w-0 break-all text-text-primary">{children}</dd>
     </div>
