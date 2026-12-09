@@ -7,7 +7,7 @@
  *
  * 版式上跟详情页同一副骨架（左目录常驻），读者从列表点进文章不会"换了个站"。
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
 import { RevealOnScroll } from '../../lib/scrollMotion'
@@ -43,12 +43,13 @@ function categoryRank(name: string): number[] {
 }
 
 /**
- * `2.4-玩家指南` 下 17 篇的显示编号：源仓库文件名用的是 `2.411 / 2.442 / 2.710` 这种
- * 把「目录号 + 组号 + 序号」挤成一串的写法，列表页直接 join('.') 会显示成 2.411、2.710，
- * 既看不出层级、又和 1.1 / 3.4.1 / 4.2 这些规整编号混在一起显得乱。
- * 这里按 Beiming-Docs 的目录顺序钉死为连续的 2.4.x（都在 2.4-玩家指南 文件夹下）：
- *   直系 10 篇 → 2.4.1~2.4.10；三个子文件夹「子服 / mod教程 / 插件介绍」的篇目按目录顺序接着连号
- *   （子服 2.4.11~12、mod 2.4.13~14、插件 2.4.15~16）；`2.710-服务器列表不亮` 也在玩家指南下 → 2.4.17。
+ * 显示编号：源仓库文件名是 `2.411 / 2.442 / 2.710` 这种「目录号 + 组号 + 序号」挤成一串的写法，
+ * 直接 join('.') 会显示成 2.411，看不出层级。这里按 Beiming-Docs 的目录树还原成多级编号：
+ *   2.4-玩家指南   → 2.4.1 ~ 2.4.10
+ *   2.440-子服     → 2.44.1、2.44.2
+ *   2.450-mod教程  → 2.45.1 ~ 2.45.6
+ *   2.460-插件介绍 → 2.46.1、2.46.2
+ *   2.710-服务器列表不亮 → 2.7.10
  * 其余章节（1.x / 3.x / 4.x）本来就是规整层级编号，不覆盖。
  */
 const ARTICLE_RANK_OVERRIDE: Record<string, number[]> = {
@@ -62,17 +63,17 @@ const ARTICLE_RANK_OVERRIDE: Record<string, number[]> = {
   'guide-vanilla-2-421-tiangong': [2, 4, 8],
   'guide-vanilla-2-431-bot-manage': [2, 4, 9],
   'guide-vanilla-2-432-whitelist-detail': [2, 4, 10],
-  'guide-vanilla-2-441-subservers': [2, 4, 11],
-  'guide-vanilla-2-442-switch-server': [2, 4, 12],
-  'guide-vanilla-2-451-hotkeys': [2, 4, 13],
-  'guide-vanilla-2-453-minihud': [2, 4, 14],
-  'guide-vanilla-2-454-tweakeroo': [2, 4, 15],
-  'guide-vanilla-2-455-litematica': [2, 4, 16],
-  'guide-vanilla-2-456-carpet': [2, 4, 17],
-  'guide-vanilla-2-452-mods': [2, 4, 18],
-  'guide-vanilla-2-461-mcdr-plugin': [2, 4, 19],
-  'guide-vanilla-2-462-datapack': [2, 4, 20],
-  'guide-vanilla-2-710-cant-connect': [2, 4, 21],
+  'guide-vanilla-2-441-subservers': [2, 44, 1],
+  'guide-vanilla-2-442-switch-server': [2, 44, 2],
+  'guide-vanilla-2-451-hotkeys': [2, 45, 1],
+  'guide-vanilla-2-453-minihud': [2, 45, 2],
+  'guide-vanilla-2-454-tweakeroo': [2, 45, 3],
+  'guide-vanilla-2-455-litematica': [2, 45, 4],
+  'guide-vanilla-2-456-carpet': [2, 45, 5],
+  'guide-vanilla-2-452-mods': [2, 45, 6],
+  'guide-vanilla-2-461-mcdr-plugin': [2, 46, 1],
+  'guide-vanilla-2-462-datapack': [2, 46, 2],
+  'guide-vanilla-2-710-cant-connect': [2, 7, 10],
 }
 
 function articleRank(slug: string): number[] {
@@ -83,32 +84,55 @@ function articleRank(slug: string): number[] {
   return m ? m[1].split('-').map(Number) : [999]
 }
 
-/**
- * `2-原版群组服 / 2.4-玩家指南` 下还有三级子目录（子服 / mod教程 / 插件介绍），
- * 源文档站的侧边栏是分组的。列表页给这些条目挂一个小标签，读者才知道 2.4.11 起换了个夹子。
- * 返回 null 表示不挂标签（直系条目，或 2.4 之外的其他章）。
- */
-function subFolderLabel(rank: number[]): string | null {
-  if (rank[0] !== 2 || rank[1] !== 4) return null
-  const t = rank[2]
-  if (t === undefined) return null
-  if (t >= 1 && t <= 10) return '玩家指南'
-  if (t === 11 || t === 12) return '子服'
-  if (t >= 13 && t <= 18) return 'mod教程'
-  if (t === 19 || t === 20) return '插件介绍'
-  return null
+/** 二级组的显示名，key 是编号第二段（2.4 / 2.44 / 2.45 / 2.46）。 */
+const SUBFOLDER_LABELS: Record<number, string> = {
+  4: '玩家指南',
+  44: '子服',
+  45: 'mod教程',
+  46: '插件介绍',
 }
 
-/** 把一章的条目按子文件夹切成连续段；相邻同标签合并。 */
-function splitBySubFolder(items: GuideSummary[]): { label: string | null; items: GuideSummary[] }[] {
-  const out: { label: string | null; items: GuideSummary[] }[] = []
+/** 目录树：单独一篇，或挂在某个二级编号下的文件夹。 */
+type TreeLeaf = { item: GuideSummary; rank: number[] }
+type TreeNode =
+  | { kind: 'article'; item: GuideSummary; rank: number[] }
+  | { kind: 'folder'; seg: number; label: string; items: TreeLeaf[] }
+
+/** 把一章的条目整理成「篇 / 组」两层：编号三段且第二段有名字的归进组，其余按单篇放。 */
+function buildChapterTree(items: GuideSummary[]): TreeNode[] {
+  const nodes: TreeNode[] = []
   for (const item of items) {
-    const label = subFolderLabel(articleRank(item.slug))
-    const last = out[out.length - 1]
-    if (last && last.label === label) last.items.push(item)
-    else out.push({ label, items: [item] })
+    const rank = articleRank(item.slug)
+    const seg = rank.length >= 3 ? rank[1] : undefined
+    const label = seg === undefined ? undefined : SUBFOLDER_LABELS[seg]
+    if (seg !== undefined && label) {
+      const last = nodes[nodes.length - 1]
+      if (last && last.kind === 'folder' && last.seg === seg) last.items.push({ item, rank })
+      else nodes.push({ kind: 'folder', seg, label, items: [{ item, rank }] })
+    } else {
+      nodes.push({ kind: 'article', item, rank })
+    }
   }
-  return out
+  const head = (n: TreeNode) => (n.kind === 'folder' ? n.items[0].rank : n.rank)
+  return nodes.sort((a, b) => compareRank(head(a), head(b)))
+}
+
+/** 正文渲染用：把树压成一串行，组标题插在组内第一篇之前。 */
+type ChapterRow =
+  | { kind: 'folder'; seg: number; label: string; count: number }
+  | { kind: 'article'; item: GuideSummary; rank: number[] }
+
+function chapterRows(items: GuideSummary[]): ChapterRow[] {
+  const rows: ChapterRow[] = []
+  for (const node of buildChapterTree(items)) {
+    if (node.kind === 'folder') {
+      rows.push({ kind: 'folder', seg: node.seg, label: node.label, count: node.items.length })
+      for (const leaf of node.items) rows.push({ kind: 'article', item: leaf.item, rank: leaf.rank })
+    } else {
+      rows.push({ kind: 'article', item: node.item, rank: node.rank })
+    }
+  }
+  return rows
 }
 
 function compareRank(a: number[], b: number[]): number {
@@ -356,7 +380,7 @@ export function GuideListPage() {
         )}
 
         {!loading && !error && groups.length > 0 && (
-          <div className="relative grid gap-8 lg:grid-cols-[224px_minmax(0,1fr)] lg:gap-10">
+          <div className="relative grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10">
             {/* 左：全书目录 */}
             <nav aria-label="指南目录" className="hidden lg:block">
               <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
@@ -375,7 +399,7 @@ export function GuideListPage() {
                           }}
                           aria-expanded={isOpen}
                           aria-current={on ? 'true' : undefined}
-                          className={`flex w-full items-center gap-1.5 border-l-2 py-2 pl-2 pr-2 text-left text-[14px] transition-colors ${
+                          className={`flex w-full items-center gap-1.5 border-l-2 py-2 pl-2 pr-2 text-left text-[16px] font-medium transition-colors ${
                             on
                               ? 'border-ochre bg-gradient-to-r from-ochre/10 to-transparent text-ochre'
                               : 'border-transparent text-text-secondary hover:text-text-primary'
@@ -392,35 +416,66 @@ export function GuideListPage() {
                         </button>
                         {isOpen && (
                           <ul className="mb-1 ml-[7px] space-y-0.5 border-l border-[color:var(--guide-rule)] pl-2.5">
-                            {splitBySubFolder(group.items).map((seg, segIndex) => (
-                              <Fragment key={seg.label ?? `nav-seg-${segIndex}`}>
-                                {seg.label && (
-                                  <li className="pt-1.5 text-[10px] tracking-[0.12em] text-ochre/70">
-                                    {seg.label}
+                            {buildChapterTree(group.items).map((node) => {
+                              if (node.kind === 'folder') {
+                                const fkey = `${group.name}:${node.seg}`
+                                const fOpen = expanded.has(fkey)
+                                return (
+                                  <li key={fkey}>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleChapter(fkey)}
+                                      aria-expanded={fOpen}
+                                      className="flex w-full items-center gap-1 py-1.5 text-left text-[15px] font-medium text-text-secondary transition-colors hover:text-text-primary"
+                                    >
+                                      <ChevronRight
+                                        aria-hidden="true"
+                                        className={`h-3 w-3 shrink-0 text-ochre/70 transition-transform duration-200 ${fOpen ? 'rotate-90' : ''}`}
+                                      />
+                                      <span className="shrink-0 text-[11px] tabular-nums text-ochre/80">
+                                        2.{node.seg}
+                                      </span>
+                                      <span className="flex-1 truncate">{node.label}</span>
+                                      <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
+                                        {node.items.length}
+                                      </span>
+                                    </button>
+                                    {fOpen && (
+                                      <ul className="mb-1 ml-2 space-y-px border-l border-[color:var(--guide-rule)] pl-2.5">
+                                        {node.items.map(({ item, rank }) => (
+                                          <li key={item.guideId}>
+                                            <TransitionLink
+                                              to={ROUTES.GUIDE_DETAIL.replace(':id', item.guideId)}
+                                              state={{ title: item.title }}
+                                              className="flex items-baseline gap-1.5 py-1.5 text-[13.5px] leading-snug text-text-secondary transition-colors hover:text-indigo"
+                                            >
+                                              <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
+                                                {rank.join('.')}
+                                              </span>
+                                              <span className="line-clamp-2">{stripGuideMarks(item.title)}</span>
+                                            </TransitionLink>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
                                   </li>
-                                )}
-                                {seg.items.map((g) => {
-                                  const rank = articleRank(g.slug)
-                                  const num = rank[0] === 999 ? '' : rank.join('.')
-                                  return (
-                                    <li key={g.guideId}>
-                                      <TransitionLink
-                                        to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
-                                        state={{ title: g.title }}
-                                        className="flex items-baseline gap-1.5 py-1.5 text-[13px] leading-snug text-text-secondary transition-colors hover:text-indigo"
-                                      >
-                                        {num && (
-                                          <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
-                                            {num}
-                                          </span>
-                                        )}
-                                        <span className="line-clamp-2">{stripGuideMarks(g.title)}</span>
-                                      </TransitionLink>
-                                    </li>
-                                  )
-                                })}
-                              </Fragment>
-                            ))}
+                                )
+                              }
+                              return (
+                                <li key={node.item.guideId}>
+                                  <TransitionLink
+                                    to={ROUTES.GUIDE_DETAIL.replace(':id', node.item.guideId)}
+                                    state={{ title: node.item.title }}
+                                    className="flex items-baseline gap-1.5 py-2 text-[15px] leading-snug text-text-secondary transition-colors hover:text-indigo"
+                                  >
+                                    <span className="shrink-0 text-[11px] tabular-nums text-text-muted">
+                                      {node.rank.join('.')}
+                                    </span>
+                                    <span className="line-clamp-2">{stripGuideMarks(node.item.title)}</span>
+                                  </TransitionLink>
+                                </li>
+                              )
+                            })}
                           </ul>
                         )}
                       </li>
@@ -464,30 +519,36 @@ export function GuideListPage() {
                     </span>
                   </div>
                   <div>
-                    {splitBySubFolder(group.items).map((seg, segIndex) => (
-                      <Fragment key={seg.label ?? `seg-${segIndex}`}>
-                        {seg.label && (
-                          <p className="mt-6 mb-0.5 pl-14 text-[11px] font-medium tracking-[0.12em] text-ochre/70">
-                            {seg.label}
+                    {chapterRows(group.items).map((row, rowIndex) => {
+                      if (row.kind === 'folder') {
+                        return (
+                          <p
+                            key={`folder-${row.seg}`}
+                            className="mt-7 mb-1 flex items-baseline gap-2 pl-14 text-[12px] font-medium tracking-[0.1em] text-ochre/80"
+                          >
+                            <span className="tabular-nums">2.{row.seg}</span>
+                            <span>{row.label}</span>
+                            <span className="text-[10px] tracking-normal text-text-muted">
+                              {row.count} 篇
+                            </span>
                           </p>
-                        )}
-                        {seg.items.map((g) => {
-                      const index = group.items.indexOf(g)
-                      // 编号取自 slug（1.1 / 2.411 …）：条目前面有一个固定宽度的坐标，
+                        )
+                      }
+                      const g = row.item
+                      // 编号取自编号表（1.1 / 2.4.1 / 2.44.1 …）：条目前面有一个固定宽度的坐标，
                       // 眼睛才有地方落，不至于顺着一列同构的标题往下滑。
-                      const rank = articleRank(g.slug)
-                      const num = rank[0] === 999 ? '' : rank.join('.')
+                      const num = row.rank[0] === 999 ? '' : row.rank.join('.')
                       // C 只作用在每章第一条：整章都做成大卡反而没了主线
-                      const isLead = index === 0
+                      const isLead = rowIndex === 0
                       return (
                       // 同排错开 60ms：整列一起淡入会像「整页闪了一下」，错开才读得出是逐条进来。
                       // 长列表只对前 6 条给延迟，再往后延迟叠起来会让人等。
-                      <RevealOnScroll key={g.guideId} delay={(index % 6) * 60}>
+                      <RevealOnScroll key={g.guideId} delay={(rowIndex % 6) * 60}>
                       <TransitionLink
                         to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
                         state={{ title: g.title }}
                         className={`group block min-h-[5.75rem] border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
-                          index === 0 ? 'border-t-0' : ''
+                          isLead ? 'border-t-0' : ''
                         }`}
                       >
                         <div className="flex max-w-[44rem] items-baseline justify-between gap-4">
@@ -540,9 +601,7 @@ export function GuideListPage() {
                       </TransitionLink>
                       </RevealOnScroll>
                       )
-                        })}
-                      </Fragment>
-                    ))}
+                    })}
                   </div>
                 </section>
                 )
