@@ -7,7 +7,7 @@
  *
  * 版式上跟详情页同一副骨架（左目录常驻），读者从列表点进文章不会"换了个站"。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
 import { RevealOnScroll } from '../../lib/scrollMotion'
@@ -77,6 +77,34 @@ function articleRank(slug: string): number[] {
   // slug 形如 guide-vanilla-2-411-coding-allitems，取其中最长的一段数字串
   const m = /-(\d+-\d+(?:-\d+)?)(?:-|$)/.exec(slug)
   return m ? m[1].split('-').map(Number) : [999]
+}
+
+/**
+ * `2-原版群组服 / 2.4-玩家指南` 下还有三级子目录（子服 / mod教程 / 插件介绍），
+ * 源文档站的侧边栏是分组的。列表页给这些条目挂一个小标签，读者才知道 2.4.11 起换了个夹子。
+ * 返回 null 表示不挂标签（直系条目，或 2.4 之外的其他章）。
+ */
+function subFolderLabel(rank: number[]): string | null {
+  if (rank[0] !== 2 || rank[1] !== 4) return null
+  const t = rank[2]
+  if (t === undefined) return null
+  if (t >= 1 && t <= 10) return '玩家指南'
+  if (t === 11 || t === 12) return '子服'
+  if (t === 13 || t === 14) return 'mod教程'
+  if (t === 15 || t === 16) return '插件介绍'
+  return null
+}
+
+/** 把一章的条目按子文件夹切成连续段；相邻同标签合并。 */
+function splitBySubFolder(items: GuideSummary[]): { label: string | null; items: GuideSummary[] }[] {
+  const out: { label: string | null; items: GuideSummary[] }[] = []
+  for (const item of items) {
+    const label = subFolderLabel(articleRank(item.slug))
+    const last = out[out.length - 1]
+    if (last && last.label === label) last.items.push(item)
+    else out.push({ label, items: [item] })
+  }
+  return out
 }
 
 function compareRank(a: number[], b: number[]): number {
@@ -379,7 +407,15 @@ export function GuideListPage() {
                     </span>
                   </div>
                   <div>
-                    {group.items.map((g, index) => {
+                    {splitBySubFolder(group.items).map((seg, segIndex) => (
+                      <Fragment key={seg.label ?? `seg-${segIndex}`}>
+                        {seg.label && (
+                          <p className="mt-6 mb-0.5 pl-14 text-[11px] font-medium tracking-[0.12em] text-ochre/70">
+                            {seg.label}
+                          </p>
+                        )}
+                        {seg.items.map((g) => {
+                      const index = group.items.indexOf(g)
                       // 编号取自 slug（1.1 / 2.411 …）：条目前面有一个固定宽度的坐标，
                       // 眼睛才有地方落，不至于顺着一列同构的标题往下滑。
                       const rank = articleRank(g.slug)
@@ -447,7 +483,9 @@ export function GuideListPage() {
                       </TransitionLink>
                       </RevealOnScroll>
                       )
-                    })}
+                        })}
+                      </Fragment>
+                    ))}
                   </div>
                 </section>
                 )
