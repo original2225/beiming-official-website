@@ -11,22 +11,44 @@ import { AuthBook } from '../auth/AuthBook'
 import { useExamGate } from '../../hooks/useExamGate'
 import { usePermissions } from '../../hooks/usePermissions'
 import { cn } from '../../utils/cn'
+import { ChevronDown } from 'lucide-react'
 
 /**
- * 一级导航（2026-12-02 花蝉定）：**六项全部是直接跳转的链接**，取消「先展开、再点子项」。
+ * 一级导航。
  *
- * 原来 5 项里 4 项是下拉分组，点击只展开不跳转，玩家要两下才到地方，
- * 悬停与点击还各自管一半状态（12-01 那轮就是为修「点不开」才把它们统一到 openGroup）。
- * 现在一级就是目的地：点哪去哪。原来藏在下拉里的二级页（公告/更新日志/活动/日历/素材库）
- * 统一收进页脚 SiteFooter，导航条不再承担目录职能。
+ * 2026-12-02 花蝉定：六项全部直达，取消「先展开、再点子项」。
+ * 2026-12-09 花蝉改口径：页脚那四列里的页面在顶栏根本进不去
+ * （公告 / 更新日志 / 活动 / 日历 / 素材库），要能在顶栏看到——
+ * 所以补回两个分组下拉，其余五项仍是一级直达。
+ *
+ * 只有「内容」「资源」是展开式，因为它们各自装着 2–4 个页面；
+ * 「资源」组里第一项就是资源下载，等于原来的直达位置。
  */
-const NAV_LINKS: { label: string; to: string }[] = [
+type NavChild = { label: string; to: string }
+type NavItem = { label: string; to?: string; items?: NavChild[] }
+
+const NAV_ITEMS: NavItem[] = [
   { label: '首页', to: ROUTES.HOME },
   { label: '服务器状态', to: ROUTES.SERVER_STATUS },
   { label: '社区', to: ROUTES.BOARDS },
   { label: '成员名录', to: ROUTES.MEMBERS },
   { label: '指南', to: ROUTES.GUIDES },
-  { label: '资源', to: ROUTES.RESOURCES },
+  {
+    label: '内容',
+    items: [
+      { label: '公告', to: ROUTES.ANNOUNCEMENTS },
+      { label: '更新日志', to: ROUTES.CHANGELOG },
+      { label: '活动', to: ROUTES.ACTIVITIES },
+      { label: '日历', to: ROUTES.CALENDAR },
+    ],
+  },
+  {
+    label: '资源',
+    items: [
+      { label: '资源下载', to: ROUTES.RESOURCES },
+      { label: '素材库', to: ROUTES.MATERIALS },
+    ],
+  },
 ]
 
 /** 账户下拉里显示的身份中文名。枚举四档，界面别直接露英文。 */
@@ -186,6 +208,50 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
     setAuthOpen(true)
   }
 
+  /**
+   * 分组下拉（2026-12-09）。
+   *
+   * 12-01 踩过的坑：hover 展开 + click toggle = 自己关自己。
+   * 真实鼠标必然先 hover 再按下，toggle 读到的是「已打开」，于是一点就关。
+   * 所以这里 click 只负责「打开」，关闭只走两条路：指针移出整组、点页面别处。
+   */
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const closeGroupTimer = useRef<number | null>(null)
+
+  const clearCloseTimer = () => {
+    if (closeGroupTimer.current !== null) {
+      window.clearTimeout(closeGroupTimer.current)
+      closeGroupTimer.current = null
+    }
+  }
+
+  /** 按钮与面板之间有一道缝，立刻关会在鼠标移过去的半路闪掉，留 140ms。 */
+  const scheduleCloseGroup = () => {
+    clearCloseTimer()
+    closeGroupTimer.current = window.setTimeout(() => setOpenGroup(null), 140)
+  }
+
+  useEffect(() => () => {
+    if (closeGroupTimer.current !== null) window.clearTimeout(closeGroupTimer.current)
+  }, [])
+
+  // 换了页面就把面板收起来，否则跳转后它还挂在顶栏下
+  useEffect(() => {
+    setOpenGroup(null)
+  }, [location.pathname])
+
+  // 点面板和按钮以外的地方收起
+  useEffect(() => {
+    if (!openGroup) return undefined
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (target?.closest?.('.bm-nav-drop-wrap')) return
+      setOpenGroup(null)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [openGroup])
+
   const isActive = (to: string) => {
     if (location.pathname === to) return true
     if (to === ROUTES.BOARDS && location.pathname.startsWith('/community')) return true
@@ -235,29 +301,100 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
               右边 11 项加搜索加账户挤成一坨。改成品牌 / 导航 / 账户三段各自定位。 */}
           <div className="flex flex-1 items-center justify-center gap-1 bm-nav-links min-w-0">
             <div className="hidden lg:flex items-center gap-1">
-            {NAV_LINKS.map((item) => {
-              const active = isActive(item.to)
+            {NAV_ITEMS.map((item) => {
+              if (!item.items) {
+                const to = item.to as string
+                const active = isActive(to)
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    aria-current={active ? 'page' : undefined}
+                    className={`group relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm
+                      transition-colors duration-150
+                      focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
+                      ${active
+                        ? 'text-text-primary'
+                        : 'text-nav-muted hover:text-text-primary hover:bg-ink/[0.06]'}`}
+                  >
+                    {item.label}
+                    {/* 悬停/当前项的下划线：未激活时靠 hover 出现，让「可点」这件事自己说出来
+                        （2026-12-07 花蝉报「鼠标移上去没有变化和提示」） */}
+                    <span
+                      className={`pointer-events-none absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full
+                        bg-ink transition-transform duration-150 origin-left
+                        ${active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'}`}
+                    />
+                  </Link>
+                )
+              }
+
+              /* 分组项（内容 / 资源）：指哪开哪；点也只开不关 —— 见上面 openGroup 的注释。 */
+              const groupActive = item.items.some((child) => isActive(child.to))
+              const open = openGroup === item.label
               return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  aria-current={active ? 'page' : undefined}
-                  className={`group relative shrink-0 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm
-                    transition-colors duration-150
-                    focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
-                    ${active
-                      ? 'text-text-primary'
-                      : 'text-nav-muted hover:text-text-primary hover:bg-ink/[0.06]'}`}
+                <div
+                  key={item.label}
+                  className="bm-nav-drop-wrap relative shrink-0"
+                  onPointerEnter={() => {
+                    clearCloseTimer()
+                    setOpenGroup(item.label)
+                  }}
+                  onPointerLeave={scheduleCloseGroup}
                 >
-                  {item.label}
-                  {/* 悬停/当前项的下划线：未激活时靠 hover 出现，让「可点」这件事自己说出来
-                      （2026-12-07 花蝉报「鼠标移上去没有变化和提示」） */}
-                  <span
-                    className={`pointer-events-none absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full
-                      bg-ink transition-transform duration-150 origin-left
-                      ${active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'}`}
-                  />
-                </Link>
+                  <button
+                    type="button"
+                    aria-haspopup="true"
+                    aria-expanded={open}
+                    onClick={() => setOpenGroup(item.label)}
+                    onFocus={() => {
+                      clearCloseTimer()
+                      setOpenGroup(item.label)
+                    }}
+                    className={`group relative inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-3.5 py-2 text-sm
+                      transition-colors duration-150
+                      focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
+                      ${groupActive
+                        ? 'text-text-primary'
+                        : 'text-nav-muted hover:text-text-primary hover:bg-ink/[0.06]'}`}
+                  >
+                    {item.label}
+                    <ChevronDown
+                      className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={`pointer-events-none absolute left-3.5 right-3.5 -bottom-0.5 h-[2px] rounded-full
+                        bg-ink transition-transform duration-150 origin-left
+                        ${groupActive ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'}`}
+                    />
+                  </button>
+
+                  {open && (
+                    <div className="bm-nav-drop">
+                      <div className="rounded-lg panel-ink border border-ink/10 shadow-xl py-1">
+                        {item.items.map((child) => {
+                          const childActive = isActive(child.to)
+                          return (
+                            <Link
+                              key={child.to}
+                              to={child.to}
+                              aria-current={childActive ? 'page' : undefined}
+                              onClick={() => setOpenGroup(null)}
+                              className={`block px-4 py-2 text-sm transition-colors duration-150
+                                focus:outline-none focus-visible:ring-1 focus-visible:ring-ochre/60
+                                ${childActive
+                                  ? 'bg-ink/[0.08] text-text-primary'
+                                  : 'text-text-secondary hover:bg-ink/[0.06] hover:text-text-primary'}`}
+                            >
+                              {child.label}
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )
             })}
             </div>
@@ -530,20 +667,48 @@ export function PublicNav({ variant = 'solid', sticky = false }: {
             className="lg:hidden fixed left-0 right-0 top-[72px] z-40 panel-ink border-b border-ink/10 shadow-2xl"
           >
             <nav className="px-3 py-2 flex flex-col">
-              {NAV_LINKS.map((item) => {
-                const active = isActive(item.to)
+              {NAV_ITEMS.map((item) => {
+                if (!item.items) {
+                  const to = item.to as string
+                  const active = isActive(to)
+                  return (
+                    <Link
+                      key={to}
+                      to={to}
+                      onClick={() => setDrawerOpen(false)}
+                      className={`flex items-center justify-between rounded-lg px-3 py-3 text-sm transition-colors ${
+                        active ? 'bg-ink/[0.06] text-text-primary' : 'text-text-secondary hover:bg-ink/[0.04]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <span className="text-text-muted" aria-hidden="true">→</span>
+                    </Link>
+                  )
+                }
+
+                /* 抽屉里不折叠：手机上一层层点开太费劲，组名当小标题、子项直接平铺。 */
                 return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setDrawerOpen(false)}
-                    className={`flex items-center justify-between rounded-lg px-3 py-3 text-sm transition-colors ${
-                      active ? 'bg-ink/[0.06] text-text-primary' : 'text-text-secondary hover:bg-ink/[0.04]'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span className="text-text-muted" aria-hidden="true">→</span>
-                  </Link>
+                  <div key={item.label} className="mt-1 first:mt-0">
+                    <div className="px-3 pt-2 pb-1 text-[11px] tracking-[0.18em] text-text-muted">
+                      {item.label}
+                    </div>
+                    {item.items.map((child) => {
+                      const childActive = isActive(child.to)
+                      return (
+                        <Link
+                          key={child.to}
+                          to={child.to}
+                          onClick={() => setDrawerOpen(false)}
+                          className={`flex items-center justify-between rounded-lg px-5 py-3 text-sm transition-colors ${
+                            childActive ? 'bg-ink/[0.06] text-text-primary' : 'text-text-secondary hover:bg-ink/[0.04]'
+                          }`}
+                        >
+                          <span>{child.label}</span>
+                          <span className="text-text-muted" aria-hidden="true">→</span>
+                        </Link>
+                      )
+                    })}
+                  </div>
                 )
               })}
               {examGate.show && (

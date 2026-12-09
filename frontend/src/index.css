@@ -741,6 +741,38 @@
 .bm-nav-inner::-webkit-scrollbar {
   display: none;
 }
+/* 顶栏分组下拉（2026-12-09）：内容 / 资源两组各自装着 2–4 个页面。
+   padding-top 是给鼠标留的桥 —— 按钮和面板之间没有这道内边距时，
+   指针穿过缝隙会先触发 pointerleave，菜单在移过去之前就关了。
+   桌面端绝对定位挂在分组容器下；窄屏由下面的 media query 改成整宽 fixed。 */
+.bm-nav-drop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 50;
+  padding-top: 8px;
+}
+.bm-nav-drop > div {
+  /* absolute 的收缩宽度 = 父级（按钮）宽度，不写 min-width 面板只有 72px，四个字就折行 */
+  min-width: 168px;
+  animation: bm-drop-in 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: top left;
+}
+@keyframes bm-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-nav-drop > div {
+    animation: none;
+  }
+}
 @media (max-width: 1023px) {
   .bm-nav-inner {
     overflow-x: auto;
