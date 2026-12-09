@@ -9,18 +9,21 @@
  * 不认得的原样留着 —— 宁可留着，也不要把作者写的信息悄悄删掉。
  */
 
+/**
+ * 图标取值。
+ *
+ * 2026-12-09 花蝉：「现在的指南有点单调」「全物品使用指南应该对应仓库一类的，
+ * 图标可以是箱子」。原先 16 种里，讲物品/仓库的落到 file，讲快捷键的落到 file，
+ * 一章 23 条排下来还是一排同样的纸片。这里按「东西是什么」再补一档。
+ */
 export type GuideMark =
-  | 'waves' | 'gamepad' | 'rocket' | 'sparkles' | 'info' | 'server' | 'package' | 'book' | 'file'
+  | 'waves' | 'gamepad' | 'rocket' | 'sparkles'
+  | 'info' | 'server' | 'package' | 'book' | 'file'
   | 'download' | 'ban' | 'coffee' | 'users' | 'pin' | 'zap' | 'archive'
-  | 'gamepad'
-  | 'rocket'
-  | 'sparkles'
-  // 分类图标：标题里没有 emoji 的条目按所属章给一个，保证「每条都有图标」
-  | 'info'
-  | 'server'
-  | 'package'
-  | 'book'
-  | 'file'
+  // 2026-12-09 新增：让「箱子」「键盘」「盾」这些各自有脸
+  | 'boxes' | 'keyboard' | 'clipboard' | 'shield' | 'plug' | 'crosshair'
+  | 'scroll' | 'landmark' | 'heart' | 'help' | 'refresh' | 'login'
+  | 'compass' | 'map' | 'blocks'
 
 const EMOJI_TO_MARK: Record<string, GuideMark> = {
   '🌊': 'waves',

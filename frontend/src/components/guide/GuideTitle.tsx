@@ -9,7 +9,10 @@
  */
 import type { CSSProperties } from 'react'
 import {
-  Archive, Ban, BookOpen, Coffee, Download, FileText, Gamepad2, Info, MapPin, Package, Rocket, Server, Sparkles, Users, Waves, Zap,
+  Archive, Ban, Blocks, BookOpen, Boxes, ClipboardList, Coffee, Compass, Crosshair,
+  Download, FileText, Gamepad2, Heart, HelpCircle, Info, Keyboard, Landmark, LogIn,
+  Map as MapIcon, MapPin, Package, Plug, RefreshCw, Rocket, ScrollText, Server,
+  ShieldCheck, Sparkles, Users, Waves, Zap,
 } from 'lucide-react'
 import { splitGuideTitle, type GuideMark } from '../../lib/guideTitle'
 
@@ -30,6 +33,22 @@ const MARK_ICON = {
   pin: MapPin,
   zap: Zap,
   archive: Archive,
+  // 2026-12-09：按「东西是什么」分得更细，见 lib/guideTitle.ts 的 GuideMark
+  boxes: Boxes,
+  keyboard: Keyboard,
+  clipboard: ClipboardList,
+  shield: ShieldCheck,
+  plug: Plug,
+  crosshair: Crosshair,
+  scroll: ScrollText,
+  landmark: Landmark,
+  heart: Heart,
+  help: HelpCircle,
+  refresh: RefreshCw,
+  login: LogIn,
+  compass: Compass,
+  map: MapIcon,
+  blocks: Blocks,
 } as const
 
 interface Props {
@@ -45,10 +64,17 @@ interface Props {
   rowClassName?: string
   /** 共享元素过渡需要挂在标题元素上的 style */
   style?: CSSProperties
+  /**
+   * 给图标套一个方形底块（列表页用）。
+   *
+   * 2026-12-09：同色同尺寸的裸线条图标排成一列时，扫视起来「看起来都一样」；
+   * 套个浅底方块，图标才像个类别标记。详情页不加，那里标题要干净。
+   */
+  iconBox?: boolean
   as?: 'p' | 'h1' | 'span'
 }
 
-export function GuideTitle({ raw, fallbackMark, className = '', rowClassName = '', style, as = 'p' }: Props) {
+export function GuideTitle({ raw, fallbackMark, className = '', rowClassName = '', style, iconBox = false, as = 'p' }: Props) {
   const parsed = splitGuideTitle(raw)
   const text = parsed.text
   // 传了 fallbackMark 就**只用它**：否则同一章里会出现「章节图标 + 波浪 + 火箭」混排，
@@ -65,13 +91,30 @@ export function GuideTitle({ raw, fallbackMark, className = '', rowClassName = '
   }
 
   return (
-    <Tag style={style} className={`flex items-start gap-1.5 ${rowClassName}`}>
-      <span className="mt-[0.15em] flex shrink-0 items-center gap-1">
-        {marks.map((mark: GuideMark) => {
-          const Icon = MARK_ICON[mark]
-          return <Icon key={mark} className="guide-mark" aria-hidden="true" />
-        })}
-      </span>
+    <Tag style={style} className={`flex ${iconBox ? 'items-center gap-2.5' : 'items-start gap-1.5'} ${rowClassName}`}>
+      {iconBox ? (
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-ink/[0.055]"
+        >
+          {marks.map((mark: GuideMark) => {
+            const Icon = MARK_ICON[mark]
+            return (
+              <Icon
+                key={mark}
+                style={{ width: 15, height: 15, strokeWidth: 1.7, color: 'var(--color-ochre-ink)' }}
+              />
+            )
+          })}
+        </span>
+      ) : (
+        <span className="mt-[0.15em] flex shrink-0 items-center gap-1">
+          {marks.map((mark: GuideMark) => {
+            const Icon = MARK_ICON[mark]
+            return <Icon key={mark} className="guide-mark" aria-hidden="true" />
+          })}
+        </span>
+      )}
       <span className={className}>{text}</span>
     </Tag>
   )

@@ -8,7 +8,7 @@
  * 版式上跟详情页同一副骨架（左目录常驻），读者从列表点进文章不会"换了个站"。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Search, X } from 'lucide-react'
+import { BookOpen, ChevronRight, Compass, Heart, Package, Search, Server, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
 import { clearGuideNavTarget, readGuideNav, saveGuideNav } from '../../lib/guideNavMemory'
 import { RevealOnScroll } from '../../lib/scrollMotion'
@@ -32,6 +32,27 @@ import type { PageResult } from '../../types/api'
 
 /** 指南总量在一屏之内，一次取完才能按分类成组；分页会把同一章拆到两页上。 */
 const PAGE_SIZE = 100
+
+/**
+ * 每章的图标和一句说明（2026-12-09）。
+ *
+ * 原来章头只有一枚浅赭色大数字 + 章名，四章并排看下来分不出谁是谁；
+ * 花蝉说「单调」，指的就是这个。图标按章的**性质**给（入门用罗盘、
+ * 群组服用服务器、整合包用包裹、关于用一颗心），说明只说这一章解决什么问题，
+ * 不复述章名。
+ */
+const CHAPTER_META: Record<string, { icon: typeof Compass; blurb: string }> = {
+  基本信息: { icon: Compass, blurb: '进服之前先看这些：客户端、服务器地址、还有服里的规矩。' },
+  原版群组服: { icon: Server, blurb: '生电服怎么玩——白名单、假人、机器坐标，以及一堆省事的工具。' },
+  整合包服务器: { icon: Package, blurb: '几套整合包各自的玩法，和它们怎么轮换。' },
+  关于北冥: { icon: Heart, blurb: '这个服务器是什么，以及几条想对你说的话。' },
+}
+
+/** 按分类取章图标；分类名形如「1-基本信息」，先剥掉编号前缀。 */
+function chapterIcon(categoryName: string) {
+  const { label } = splitCategory(categoryName)
+  return CHAPTER_META[label]?.icon ?? BookOpen
+}
 
 /**
  * 顺序口径跟着文档站的文件夹走：分类按名称里的数字前缀（1-基本信息、2-原版群组服…），
@@ -170,18 +191,39 @@ function splitCategory(name: string): { no: string; label: string } {
  */
 function markForTitle(title: string): GuideMark {
   const t = stripGuideMarks(title)
+  // 顺序 = 先具体后笼统。新加的词必须排在它会被更笼统的规则抢走的位置前面，
+  // 例如「编码全物品简单使用守则」要落到 boxes 而不是被「守则→ban」拿走。
   if (/备份|回滚|存档/.test(t)) return 'archive'
+  if (/全物品|仓库|备货|后勤|物资|交易/.test(t)) return 'boxes'
+  if (/快捷键/.test(t)) return 'keyboard'
+  if (/计划书|清单|填写参考/.test(t)) return 'clipboard'
+  if (/审核|白名单|申请流程/.test(t)) return 'shield'
+  if (/插件|MCDR/.test(t)) return 'plug'
+  if (/珍珠炮|炮/.test(t)) return 'crosshair'
+  if (/天工谱|谱/.test(t)) return 'scroll'
+  if (/庄园/.test(t)) return 'landmark'
+  if (/友情提示/.test(t)) return 'heart'
+  if (/进不去|怎么办|连不上/.test(t)) return 'help'
+  if (/轮换|切换/.test(t)) return 'refresh'
+  if (/注册|登录/.test(t)) return 'login'
+  if (/数据包/.test(t)) return 'blocks'
+  if (/坐标/.test(t)) return 'map'
+  if (/投影|建筑|建造/.test(t)) return 'blocks'
+  if (/假人|人员|成员|管理/.test(t)) return 'users'
+  // Java 必须排在「客户端」前面：「Java 发行版对比及 Minecraft 客户端适用性」
+  // 含「客户端」，排在后面会被判成 download（2026-12-09 实测踩到）。
+  if (/Java|JVM/.test(t)) return 'coffee'
   if (/下载/.test(t) && /加速|多线程|速度/.test(t)) return 'zap'
   if (/下载|客户端/.test(t)) return 'download'
   if (/规则|准则|服规|守则|禁止/.test(t)) return 'ban'
-  if (/Java|JVM|版本|兼容/.test(t)) return 'coffee'
-  if (/地址|连接|群组|入群/.test(t)) return 'pin'
-  if (/人员|成员|管理|谁/.test(t)) return 'users'
+  // 「群组」不能进这里：「终焉决斗北冥群组服游玩指南」会被判成地图钉，
+  // 它是服务器不是地址（2026-12-09 实测踩到）。群组服走下面的 server。
+  if (/地址|连接|入群/.test(t)) return 'pin'
   if (/整合包|模组/.test(t)) return 'package'
   if (/服务器|群组服/.test(t)) return 'server'
-  if (/申请|审核|白名单/.test(t)) return 'info'
+  if (/关于我们|关于/.test(t)) return 'compass'
   if (/教程|指南|说明/.test(t)) return 'book'
-  return 'file'
+  return 'info'
 }
 
 interface Group {
@@ -442,6 +484,11 @@ export function GuideListPage() {
                             aria-hidden="true"
                             className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}
                           />
+                          {/* 2026-12-09：目录里也认得出是哪一章，不用读字。 */}
+                          {(() => {
+                            const Icon = chapterIcon(group.name)
+                            return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                          })()}
                           <span className="flex-1 truncate">{categoryLabel(group.name)}</span>
                           <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
                             {group.items.length}
@@ -520,8 +567,10 @@ export function GuideListPage() {
               </div>
             </nav>
 
-            {/* 右：宽卡，一章一段 */}
-            <div className="min-w-0 space-y-14">
+            {/* 右：宽卡，一章一段。2026-12-09 起每章自带一张纸面卡（panel-ink）：
+                页面底色是更深的宣纸，正文落在这张纸上，才有「底 / 面」层次；
+                章与章之间留 32px，翻章时视线有停顿。 */}
+            <div className="min-w-0 space-y-8">
               {groups.map((group) => {
                 const { no, label } = splitCategory(group.name)
                 return (
@@ -533,25 +582,40 @@ export function GuideListPage() {
                     if (node) sectionRefs.current.set(group.name, node)
                     else sectionRefs.current.delete(group.name)
                   }}
-                  className="scroll-mt-24"
+                  className="panel-ink overflow-hidden scroll-mt-24 px-5 py-6 sm:px-7"
                 >
-                  {/* 章节头：章号压大、名称收紧，底下一条实线把它和条目分开。
-                      章与章之间拉到 56px，翻章的时候视线有停顿，不至于一路滑到底。 */}
-                  <div className="mb-1 flex items-end gap-3 border-b border-[color:var(--guide-rule)] pb-2">
-                    {no && (
-                      <span
-                        aria-hidden="true"
-                        className="font-display text-[34px] leading-none text-ochre/60 tabular-nums"
-                      >
-                        {no}
-                      </span>
-                    )}
-                    <h2 className="pb-0.5 font-display text-lg leading-none text-ochre">
-                      {label}
-                    </h2>
-                    <span className="ml-auto pb-0.5 text-[10px] text-text-muted">
-                      {group.items.length} 篇
-                    </span>
+                  {/* 章节头：图标块 + 章名 + 一句说明。
+                      2026-12-09 花蝉说指南「单调」——原来只有一枚浅赭色大数字，
+                      四章并排看下来没有辨识度；补一枚章节图标和一句它是干什么的。
+                      章与章之间拉到 56px，翻章时视线有停顿。 */}
+                  <div className="-mx-5 -mt-6 mb-5 flex items-start gap-3.5 border-b border-[color:var(--guide-rule)] bg-ochre/[0.055] px-5 py-4 sm:-mx-7 sm:px-7">
+                    {(() => {
+                      const Icon = chapterIcon(group.name)
+                      return (
+                        <span
+                          aria-hidden="true"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-ochre/[0.09] text-ochre"
+                        >
+                          <Icon size={20} strokeWidth={1.6} />
+                        </span>
+                      )
+                    })()}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-2.5">
+                        {no && (
+                          <span aria-hidden="true" className="font-display text-[12px] tabular-nums text-ochre/50">
+                            {no}
+                          </span>
+                        )}
+                        <h2 className="font-display text-[22px] leading-tight text-text-primary">{label}</h2>
+                        <span className="text-[11px] tabular-nums text-text-muted">{group.items.length} 篇</span>
+                      </div>
+                      {CHAPTER_META[label]?.blurb && (
+                        <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
+                          {CHAPTER_META[label].blurb}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <div>
                     {chapterRows(group.items).map((row, rowIndex) => {
@@ -559,7 +623,7 @@ export function GuideListPage() {
                         return (
                           <p
                             key={`folder-${row.seg}`}
-                            className="mt-7 mb-1 flex items-baseline gap-2 pl-14 text-[12px] font-medium tracking-[0.1em] text-ochre/80"
+                            className="mt-7 mb-1 flex items-baseline gap-2 pl-[5.625rem] text-[12px] font-medium tracking-[0.1em] text-ochre/80"
                           >
                             <span className="tabular-nums">2.{row.seg}</span>
                             <span>{row.label}</span>
@@ -591,7 +655,7 @@ export function GuideListPage() {
                           data-guide-row={g.guideId}
                           className="flex max-w-[44rem] items-baseline justify-between gap-4"
                         >
-                          <div className="flex min-w-0 items-baseline gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
                             {num && (
                               <span
                                 aria-hidden="true"
@@ -604,6 +668,7 @@ export function GuideListPage() {
                             <GuideTitle
                               raw={g.title}
                               fallbackMark={markForTitle(g.title)}
+                              iconBox
                               style={{ viewTransitionName: `guide-title-${g.guideId}` }}
                               className={`${isLead ? 'text-[19px] font-semibold leading-snug' : 'text-[15px] leading-snug'} text-text-primary transition-colors group-hover:text-indigo`}
                             />
@@ -622,11 +687,11 @@ export function GuideListPage() {
                           </div>
                         </div>
                         {g.summary && (
-                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} max-w-[44rem] leading-relaxed text-text-secondary ${num ? 'pl-[3.25rem]' : ''}`}>
+                          <p className={`${isLead ? 'mt-2 text-[13px]' : 'mt-1.5 text-xs'} max-w-[44rem] leading-relaxed text-text-secondary ${num ? 'pl-[5.625rem]' : ''}`}>
                             {leadSentence(g.summary)}
                           </p>
                         )}
-                        <div className={`mt-1.5 flex max-w-[44rem] flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-[3.25rem]' : ''}`}>
+                        <div className={`mt-1.5 flex max-w-[44rem] flex-wrap items-center gap-2 text-[10px] text-text-muted ${num ? 'pl-[5.625rem]' : ''}`}>
                           <span className="sm:hidden">
                             <TimeDisplay iso={g.updatedAt} />
                           </span>
