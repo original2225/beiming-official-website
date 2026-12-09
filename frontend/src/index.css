@@ -497,6 +497,17 @@
     transform: rotate(0deg) scale(1.02) translateY(1px);
   }
 
+  /* 帖子卡（2026-12-09）：纸面主题下内容卡要有「一张纸压在上面」的实体感。
+     不能直接用 Tailwind 的 shadow-* 类 —— 编译期就把深色主题的值写死了，
+     .paper-light 的覆盖追不到；内联 boxShadow 又会盖掉 rim-light 的 hover 光。
+     所以做成类：常态贴地（shadow-1），悬停浮起一档（shadow-2）。 */
+  .post-card-paper {
+    box-shadow: var(--shadow-1);
+  }
+  .post-card-paper:hover {
+    box-shadow: var(--shadow-2);
+  }
+
   /* 水墨面板 */
   .panel-ink {
     background-color: var(--color-surface);
@@ -636,9 +647,13 @@
   /* 浮起卡片。
      2026-12-09 花蝉：「帖子的这个白色有点违和了」——
      原来是 #FFFFFF 纯白，在页面底 #E0D8C8 的宣纸上一整列帖子卡全是冷白，
-     像把打印纸贴满整页。改 #FAF8F3：中性偏暖的纸白，仍比 surface-light
-     (#F7F5F0) 亮一档、保得住「浮起」的层次，但不再和宣纸争冷暖。
-     深色主题的 #363636 不动（那边没有暖底问题）。 */
+     像把打印纸贴满整页。
+     第一版降到 #FAF8F3，实测（DOM 遍历）纯白块已归零。
+     试过再压到 #F7F5F0，但亮度比只有 1.121（#FAF8F3 是 1.151，原纯白 1.222）
+     —— 卡片会跟宣纸底糊成一片，失去"浮起"的层次。取舍是保 #FAF8F3：
+     冷白感去掉大半，仍读得出一张压在上面的纸。层次主要靠 rounded-lg +
+     post-card-paper 的阴影，不再单靠底色差。
+     深色主题的 #363636 不动。 */
   --color-surface-elevated: #FAF8F3;
 
   /* 纸面上的「墨」：边框、分隔线的基色。@theme 里给的是纸白（供深色主题），
@@ -691,6 +706,11 @@
 
   /* 阴影：深色主题的 0.2 纯黑在纸上会发脏，改成暖灰、更低、更散 */
   --shadow-paper: 0 2px 12px rgba(60, 48, 30, 0.10);
+  /* 2026-12-09：--shadow-1 / --shadow-2 原来没跟着主题覆盖，纸面上用它们
+     会拿到深色主题那套纯黑（0.28 / 0.30），投影发灰发脏。补上暖色版：
+     贴地用很轻的一层，浮起才拉开距离。视觉规范「两级阴影」不变，只换数值。 */
+  --shadow-1: 0 1px 3px rgba(60, 48, 30, 0.08), 0 2px 8px rgba(60, 48, 30, 0.06);
+  --shadow-2: 0 8px 24px rgba(60, 48, 30, 0.12), 0 2px 8px rgba(60, 48, 30, 0.08);
 
   background-color: #EDE8DD;
   color: #1A1A1A;
