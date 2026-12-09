@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Search, X } from 'lucide-react'
 import { TransitionLink } from '../../components/common/TransitionLink'
+import { clearGuideNavTarget, readGuideNav, saveGuideNav } from '../../lib/guideNavMemory'
 import { RevealOnScroll } from '../../lib/scrollMotion'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -192,8 +193,14 @@ export function GuideListPage() {
   const [draft, setDraft] = useState('')
   const [keyword, setKeyword] = useState('')
   const [active, setActive] = useState<string>('')
-  /** 左栏展开的章：点一级标题才展开，17 篇一列全铺进去读者会找不到北。 */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  /** 左栏展开的章与组：从详情页返回时接着上次的展开态。 */
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(readGuideNav()?.expanded ?? []),
+  )
+  /** 返回时要滚到的那一篇；滚完置空，免得数据刷新又跳一次。 */
+  const [restoreId, setRestoreId] = useState<string | null>(
+    () => readGuideNav()?.guideId ?? null,
+  )
   const { data, loading, error, run } = useRequest<PageResult<GuideSummary>>()
   const sectionRefs = useRef(new Map<string, HTMLElement>())
   const searchRef = useRef<HTMLInputElement>(null)
@@ -222,6 +229,27 @@ export function GuideListPage() {
         }),
       }))
   }, [data])
+
+  /**
+   * 从详情页返回：数据到齐后滚回刚才点的那篇。
+   * 等 80ms 是因为左栏刚展开、行高还在变，立刻滚会差几像素。
+   */
+  useEffect(() => {
+    if (!restoreId || loading || !data) return
+    const el = document.querySelector<HTMLElement>(`[data-guide-row="${restoreId}"]`)
+    if (!el) {
+      setRestoreId(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      // `instant` 不能省：index.css 里 `html { scroll-behavior: smooth }`，
+      // 裸调会被拦成一段平滑滚动，看着像页面自己往下溜。
+      el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
+      setRestoreId(null)
+      clearGuideNavTarget()
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [restoreId, loading, data])
 
   /**
    * 目录高亮：滚到哪一章就点亮哪一章。
@@ -259,6 +287,11 @@ export function GuideListPage() {
       else next.add(name)
       return next
     })
+  }
+
+  /** 离开列表页前记一笔：展开到哪、点的是哪篇。 */
+  const rememberNav = (guideId: string) => {
+    saveGuideNav({ expanded: [...expanded], guideId })
   }
 
   const jumpTo = (name: string) => {
@@ -447,6 +480,7 @@ export function GuideListPage() {
                                             <TransitionLink
                                               to={ROUTES.GUIDE_DETAIL.replace(':id', item.guideId)}
                                               state={{ title: item.title }}
+                                              onNavigate={() => rememberNav(item.guideId)}
                                               className="flex items-baseline gap-1.5 py-1.5 text-[13.5px] leading-snug text-text-secondary transition-colors hover:text-indigo"
                                             >
                                               <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
@@ -466,6 +500,7 @@ export function GuideListPage() {
                                   <TransitionLink
                                     to={ROUTES.GUIDE_DETAIL.replace(':id', node.item.guideId)}
                                     state={{ title: node.item.title }}
+                                    onNavigate={() => rememberNav(node.item.guideId)}
                                     className="flex items-baseline gap-1.5 py-2 text-[15px] leading-snug text-text-secondary transition-colors hover:text-indigo"
                                   >
                                     <span className="shrink-0 text-[11px] tabular-nums text-text-muted">
@@ -547,11 +582,15 @@ export function GuideListPage() {
                       <TransitionLink
                         to={ROUTES.GUIDE_DETAIL.replace(':id', g.guideId)}
                         state={{ title: g.title }}
+                        onNavigate={() => rememberNav(g.guideId)}
                         className={`group block min-h-[5.75rem] border-b border-[color:var(--guide-rule)] px-1 py-4 transition-colors hover:bg-ink/[0.03] ${
                           isLead ? 'border-t-0' : ''
                         }`}
                       >
-                        <div className="flex max-w-[44rem] items-baseline justify-between gap-4">
+                        <div
+                          data-guide-row={g.guideId}
+                          className="flex max-w-[44rem] items-baseline justify-between gap-4"
+                        >
                           <div className="flex min-w-0 items-baseline gap-3">
                             {num && (
                               <span

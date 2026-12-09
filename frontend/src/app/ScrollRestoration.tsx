@@ -30,6 +30,7 @@
  */
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
+import { readGuideNav } from '../lib/guideNavMemory'
 
 /** 等页高够的上限。超过就放弃（页面大概是加载失败了，别一直挂着眼）。 */
 const MAX_WAIT_MS = 3000
@@ -68,6 +69,9 @@ export function ScrollRestoration() {
 
   useLayoutEffect(() => {
     if (navigationType !== 'POP') {
+      // 从指南详情返回列表：列表页会等数据到齐后滚回「刚才点的那篇」（见 guideNavMemory），
+      // 这里先别回顶 —— 否则会先闪到顶部、一秒后再跳下去。
+      if (location.pathname === '/guides' && readGuideNav()?.guideId) return
       // `behavior: 'instant'` 不能省：index.css 里 `html { scroll-behavior: smooth }`，
       // 裸调 scrollTo(0,0) 会变成一段平滑滚动，进详情页时像在原地滑一下。
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
