@@ -65,10 +65,14 @@ const ARTICLE_RANK_OVERRIDE: Record<string, number[]> = {
   'guide-vanilla-2-441-subservers': [2, 4, 11],
   'guide-vanilla-2-442-switch-server': [2, 4, 12],
   'guide-vanilla-2-451-hotkeys': [2, 4, 13],
-  'guide-vanilla-2-452-mods': [2, 4, 14],
-  'guide-vanilla-2-461-mcdr-plugin': [2, 4, 15],
-  'guide-vanilla-2-462-datapack': [2, 4, 16],
-  'guide-vanilla-2-710-cant-connect': [2, 4, 17],
+  'guide-vanilla-2-453-minihud': [2, 4, 14],
+  'guide-vanilla-2-454-tweakeroo': [2, 4, 15],
+  'guide-vanilla-2-455-litematica': [2, 4, 16],
+  'guide-vanilla-2-456-carpet': [2, 4, 17],
+  'guide-vanilla-2-452-mods': [2, 4, 18],
+  'guide-vanilla-2-461-mcdr-plugin': [2, 4, 19],
+  'guide-vanilla-2-462-datapack': [2, 4, 20],
+  'guide-vanilla-2-710-cant-connect': [2, 4, 21],
 }
 
 function articleRank(slug: string): number[] {
@@ -90,8 +94,8 @@ function subFolderLabel(rank: number[]): string | null {
   if (t === undefined) return null
   if (t >= 1 && t <= 10) return '玩家指南'
   if (t === 11 || t === 12) return '子服'
-  if (t === 13 || t === 14) return 'mod教程'
-  if (t === 15 || t === 16) return '插件介绍'
+  if (t >= 13 && t <= 18) return 'mod教程'
+  if (t === 19 || t === 20) return '插件介绍'
   return null
 }
 
