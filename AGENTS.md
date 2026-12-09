@@ -61,3 +61,13 @@ API 文档只保留 `docs/api-reference.md`。每个模块必须在总 API 文�
 不要提交 `.idea/`、`node_modules/`、`dist/`、`target/`、日志、本地运行数据、真实密码、真实 token 或本地环境文件。
 
 每次动代码前先检查 `git status --short --branch`。如果发现与当前任务无关的改动，不要回滚，不要覆盖，直接避开。
+
+## 指南维护：官网后台是唯一真源（花蝉 2026-12-09 定）
+
+花蝉已决定弃用 `Beiming-Docs` 文档站（docs.beiming.games），全面转用官网指南模块。因此：
+
+- **唯一真源是官网后台**：指南数据落在 `guide_snapshot.payload` 的 `guides` 数组，只经后台 API（`/api/v1/guides/admin/*`）增删改；每次写都会 `persist()` 落库，重启读库不丢。源仓库 `Beiming-Docs` 自此只作历史存档。
+- **不再跑 `tools/import-docs.py` 和 `tools/sync-docs.py`**：`sync-docs.py` 按 slug 比对，会把源文件里的 `title/summary/body` PATCH 回线上，覆盖后台做的标题修订和状态变更。
+- **备份**：用 `tools/export-guides.sh` 导出 `guide_snapshot`，不要从源仓库导回。
+- 分类只保留 4 个真实章节：`1-基本信息`、`2-原版群组服`、`3-整合包服务器`、`4-关于北冥`；其余空分类已归档。
+- 后台仍保留几篇英文 seed 测试样例文章（`pending-guide`/`approved-guide` 等）和后端 `GuideApiContractTest` 依赖的 `cat-join` 分类，**不要删**——它们不在公开列表，删了会让后端状态机测试挂掉。

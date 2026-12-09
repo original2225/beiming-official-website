@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""指南增量同步：把 import-docs.py 产出的 articles.json 同步进 CMS。
+"""⚠️ 已弃用（2026-12-09）：指南唯一真源已改为官网后台，见 AGENTS.md「指南维护」。
+   再跑本脚本会按 slug 把源文件里的 title/summary/body PATCH 回线上，覆盖后台做的修订。
+   备份请用 tools/export-guides.sh，不要从源仓库导回。
+
+指南增量同步：把 import-docs.py 产出的 articles.json 同步进 CMS。
 
 为什么需要它：import-docs.py 只生成 JSON，推送要靠人逐篇走四步
 （create → submit-review → approve → publish）。四步会把每篇都打回审核流，

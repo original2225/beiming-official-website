@@ -1,5 +1,6 @@
 .idea/
 .local-docs/
+.backup/
 node_modules/
 dist/
 target/
