@@ -566,140 +566,93 @@ export function ProfilePage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
         {/* 三、游玩记录 */}
-        <section className="panel-ink self-start p-card">
-          <div className="flex items-baseline justify-between">
-            <CardTitle>游玩记录</CardTitle>
-            {!!plays?.total && <span className="text-[10px] text-text-muted">共 {plays.total} 条</span>}
-          </div>
-
-          {playsLoading && <p className="mt-4 text-xs text-text-muted">正在读取…</p>}
-
-          {!playsLoading && !plays?.sessions?.length && (
-            <div className="mt-4 rounded-lg border border-dashed border-ink/15 px-4 py-6 text-center">
-              <p className="text-xs leading-relaxed text-text-secondary">
-                还没有游玩记录。
-                <br />
-                生存服的游玩时长由游戏内 fzsd 数据包上报，官网只负责接收与展示。
-              </p>
-            </div>
-          )}
-
-          {!!dayGroups.length && (
-            <div className="mt-4 space-y-5">
-              {visibleDayGroups.map(([day, sessions]) => {
-                const totalSeconds = sessions.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
-                return (
-                  <div key={day}>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[11px] font-medium tracking-wider text-text-secondary">
-                        {day}
-                      </span>
-                      <span className="h-px flex-1 bg-ink/10" />
-                      {totalSeconds > 0 && (
-                        <span className="font-display text-xs tabular-nums text-text-primary">
-                          {fmtDuration(totalSeconds)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-2 space-y-1.5">
-                      {sessions.map((session) => {
-                        const online = !session.leftAt
-                        return (
-                          // 一场一行：左侧状态点、中间服务器与时间段、右侧时长。
-                          // 不用边框（纸上画线太硬），靠极浅底色区分；在线那场淡绿底。
-                          // 状态点用 mt 对齐首行文字，而不是整行垂直居中 —— 两行文字时点会显得下沉。
-                          <div
-                            key={session.sessionId}
-                            className={`flex items-start gap-3 rounded-lg px-3.5 py-3 transition-colors ${
-                              online ? 'bg-jade/[0.08]' : 'bg-ink/[0.035] hover:bg-ink/[0.06]'
-                            }`}
-                          >
-                            <span
-                              className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${online ? 'bg-jade' : 'bg-text-muted/40'}`}
-                              aria-hidden="true"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm text-text-primary">{session.serverName}</p>
-                              <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
-                                {fmtClock(session.joinedAt)} — {online ? '现在' : fmtClock(session.leftAt!)}
-                              </p>
-                            </div>
-                            <span
-                              className={`shrink-0 self-center font-display text-sm tabular-nums ${
-                                online ? 'text-jade' : 'text-text-secondary'
-                              }`}
-                            >
-                              {online ? '进行中' : fmtDuration(session.durationSeconds)}
-                            </span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-              {playTotal > 10 && (
-                <div className="pt-1 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setShowAllPlays((v) => !v)}
-                    className="text-xs text-text-secondary underline decoration-dotted underline-offset-4 transition-colors hover:text-indigo-ink"
-                  >
-                    {showAllPlays ? '收起' : `显示全部 ${playTotal} 场`}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-        </section>
-
-        {/* 四、账号信息 */}
         <div className="flex flex-col gap-4">
           <section className="panel-ink p-card">
-            <CardTitle>账号</CardTitle>
-            <dl className="mt-2 divide-y divide-ink/10">
-              <InfoRow label="用户名">{user?.username ?? '—'}</InfoRow>
-              <InfoRow label="身份">{roleLabel}</InfoRow>
-              <InfoRow label="账号 ID">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className="truncate font-mono text-xs text-text-primary"
-                    title={accountId}
-                  >{accountId || '—'}</span>
-                  {!!accountId && (
+            <div className="flex items-baseline justify-between">
+              <CardTitle>游玩记录</CardTitle>
+              {!!plays?.total && <span className="text-[10px] text-text-muted">共 {plays.total} 条</span>}
+            </div>
+
+            {playsLoading && <p className="mt-4 text-xs text-text-muted">正在读取…</p>}
+
+            {!playsLoading && !plays?.sessions?.length && (
+              <div className="mt-4 rounded-lg border border-dashed border-ink/15 px-4 py-6 text-center">
+                <p className="text-xs leading-relaxed text-text-secondary">
+                  还没有游玩记录。
+                  <br />
+                  生存服的游玩时长由游戏内 fzsd 数据包上报，官网只负责接收与展示。
+                </p>
+              </div>
+            )}
+
+            {!!dayGroups.length && (
+              <div className="mt-4 space-y-5">
+                {visibleDayGroups.map(([day, sessions]) => {
+                  const totalSeconds = sessions.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
+                  return (
+                    <div key={day}>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[11px] font-medium tracking-wider text-text-secondary">
+                          {day}
+                        </span>
+                        <span className="h-px flex-1 bg-ink/10" />
+                        {totalSeconds > 0 && (
+                          <span className="font-display text-xs tabular-nums text-text-primary">
+                            {fmtDuration(totalSeconds)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 space-y-1.5">
+                        {sessions.map((session) => {
+                          const online = !session.leftAt
+                          return (
+                            // 一场一行：左侧状态点、中间服务器与时间段、右侧时长。
+                            // 不用边框（纸上画线太硬），靠极浅底色区分；在线那场淡绿底。
+                            // 状态点用 mt 对齐首行文字，而不是整行垂直居中 —— 两行文字时点会显得下沉。
+                            <div
+                              key={session.sessionId}
+                              className={`flex items-start gap-3 rounded-lg px-3.5 py-3 transition-colors ${
+                                online ? 'bg-jade/[0.08]' : 'bg-ink/[0.035] hover:bg-ink/[0.06]'
+                              }`}
+                            >
+                              <span
+                                className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${online ? 'bg-jade' : 'bg-text-muted/40'}`}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm text-text-primary">{session.serverName}</p>
+                                <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+                                  {fmtClock(session.joinedAt)} — {online ? '现在' : fmtClock(session.leftAt!)}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 self-center font-display text-sm tabular-nums ${
+                                  online ? 'text-jade' : 'text-text-secondary'
+                                }`}
+                              >
+                                {online ? '进行中' : fmtDuration(session.durationSeconds)}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+                {playTotal > 10 && (
+                  <div className="pt-1 text-center">
                     <button
                       type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(accountId)
-                        setMsg('账号 ID 已复制')
-                      }}
-                      className="shrink-0 rounded-full border border-ink/15 px-1.5 py-0.5 text-[9px]
-                        text-text-muted transition-colors hover:border-ochre/45 hover:text-ochre"
+                      onClick={() => setShowAllPlays((v) => !v)}
+                      className="text-xs text-text-secondary underline decoration-dotted underline-offset-4 transition-colors hover:text-indigo-ink"
                     >
-                      复制
+                      {showAllPlays ? '收起' : `显示全部 ${playTotal} 场`}
                     </button>
-                  )}
-                </span>
-              </InfoRow>
-            </dl>
-          </section>
+                  </div>
+                )}
+              </div>
+            )}
 
-          <section className="panel-ink p-card">
-            <CardTitle>游戏账号</CardTitle>
-            <dl className="mt-2 divide-y divide-ink/10">
-              <InfoRow label="Minecraft">
-                {user?.minecraftName
-                  ? <span className="text-indigo-ink">{user.minecraftName}</span>
-                  : <Link to="/me/security" className="text-text-secondary transition-colors hover:text-indigo-ink">
-                      未认领，去认领 ›
-                    </Link>}
-              </InfoRow>
-              {data?.groupName && <InfoRow label="成员组">{data.groupName}</InfoRow>}
-            </dl>
-            <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
-              Minecraft 账号在「账号安全」页登记。官网只记录你填写的名字，不做游戏内验证。
-            </p>
           </section>
 
           <section className="panel-ink p-card">
@@ -782,6 +735,54 @@ export function ProfilePage() {
                 考核通过、建立成员档案后，就能在这里填方向和标签。
               </p>
             )}
+          </section>
+        </div>
+        {/* 四、账号信息 */}
+        <div className="flex flex-col gap-4">
+          <section className="panel-ink p-card">
+            <CardTitle>账号</CardTitle>
+            <dl className="mt-2 divide-y divide-ink/10">
+              <InfoRow label="用户名">{user?.username ?? '—'}</InfoRow>
+              <InfoRow label="身份">{roleLabel}</InfoRow>
+              <InfoRow label="账号 ID">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="truncate font-mono text-xs text-text-primary"
+                    title={accountId}
+                  >{accountId || '—'}</span>
+                  {!!accountId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(accountId)
+                        setMsg('账号 ID 已复制')
+                      }}
+                      className="shrink-0 rounded-full border border-ink/15 px-1.5 py-0.5 text-[9px]
+                        text-text-muted transition-colors hover:border-ochre/45 hover:text-ochre"
+                    >
+                      复制
+                    </button>
+                  )}
+                </span>
+              </InfoRow>
+            </dl>
+          </section>
+
+          <section className="panel-ink p-card">
+            <CardTitle>游戏账号</CardTitle>
+            <dl className="mt-2 divide-y divide-ink/10">
+              <InfoRow label="Minecraft">
+                {user?.minecraftName
+                  ? <span className="text-indigo-ink">{user.minecraftName}</span>
+                  : <Link to="/me/security" className="text-text-secondary transition-colors hover:text-indigo-ink">
+                      未认领，去认领 ›
+                    </Link>}
+              </InfoRow>
+              {data?.groupName && <InfoRow label="成员组">{data.groupName}</InfoRow>}
+            </dl>
+            <p className="mt-3 text-[10px] leading-relaxed text-text-muted">
+              Minecraft 账号在「账号安全」页登记。官网只记录你填写的名字，不做游戏内验证。
+            </p>
           </section>
         </div>
       </div>
