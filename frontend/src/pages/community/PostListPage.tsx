@@ -319,7 +319,13 @@ export function PostListPage() {
       />
 
       {notice && (
-        <div className="mb-4 border border-indigo/50 bg-indigo/10 px-4 py-2 text-sm text-text-secondary">
+        // 2026-12-09：跟待审核条同一套「系统提示」语言 —— 浅赭色底 + 赭色左竖线。
+        // 纸面上真正会"贴白纸"的是内容卡（帖子卡），系统消息不该跟内容卡抢同一个白。
+        // 用色相（赭）而不是亮度（白）来标记「这是系统说的话」，两层就不会混。
+        <div
+          className="mb-4 rounded-lg border border-ochre/25 border-l-2 border-l-ochre bg-ochre/[0.09] px-4 py-2 text-sm text-text-secondary"
+          style={{ boxShadow: 'var(--shadow-paper)' }}
+        >
           {notice}
         </div>
       )}

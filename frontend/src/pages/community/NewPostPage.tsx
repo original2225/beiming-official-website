@@ -70,6 +70,8 @@ export function NewPostPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  /** STAFF 发帖过敏感词即直接发布，提示语要说「已发布」而不是「等审核」。 */
+  const [selfPublished, setSelfPublished] = useState(false)
   /** 创建成功但提交审核失败的草稿；有值时不再重复创建，避免生成重复草稿 */
   const [draftPostId, setDraftPostId] = useState('')
   const { data, loading, error, run } = useRequest<unknown[]>()
@@ -169,7 +171,14 @@ export function NewPostPage() {
 
       if (postId) {
         try {
-          await submitPost(postId)
+          const submitted = await submitPost(postId)
+          // 2026-12-09：STAFF 发帖过敏感词即直接发布，不再自己审自己，
+          // 所以提示语要按后端回的状态分开说 —— 一律说「审核通过后会出现」
+          // 会让管理员发完帖在列表里找不到、以为丢了。
+          const status = (submitted as { status?: string } | null)?.status
+          if (status === 'APPROVED') {
+            setSelfPublished(true)
+          }
         } catch {
           setSubmitError(
             retryingDraft
@@ -185,7 +194,9 @@ export function NewPostPage() {
       const notice =
         skipped.length > 0
           ? `帖子已提交。话题 ${skipped.map((t) => `#${t}`).join('、')} 还没达到开设条件（需要连续三天每天发一帖），这次没有带上。`
-          : '帖子已提交，审核通过后会出现在版块列表中。'
+          : selfPublished
+            ? '帖子已发布。'
+            : '帖子已提交，审核通过后会出现在版块列表中。'
       navigate(ROUTES.BOARD.replace(':boardId', boardId), { state: { notice } })
     } catch (e) {
       const message =

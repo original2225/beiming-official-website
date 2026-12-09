@@ -72,7 +72,22 @@ export function PendingReviewStrip() {
   if (!canReview || items.length === 0) return null
 
   return (
-    <div className="mb-4 border border-rim bg-surface-elevated p-3">
+    // 2026-12-09 花蝉：「帖子的这个白色有点违和了」。
+    // 原来用 bg-surface-elevated，纸面主题下那是纯白 #FFFFFF，而页面底是
+    // 宣纸 #E0D8C8 —— 冷暖反差一下就把这块推成「贴上去的白纸」，抢焦点。
+    // 四色实测（纯白 / surface-light #F7F5F0 / panel-ink=页面底 / 页面底深一档）
+    // 让视觉模型排序，结论是 #F7F5F0 最平衡：同属暖色系、比纸面亮一档、
+    // 靠圆角+细边+投影仍能认成独立提示条；纯白最刺眼，panel-ink 直接等于
+    // 页面底会「陷」进去。深色主题下 surface-light 是 #3D3D3D，同样比
+    // surface (#2D2D2D) 亮一档，两套皮行为一致。
+    // 2026-12-09：`shadow-paper` 这个 Tailwind 类不能直接用 —— 它在编译期就把
+    // @theme 里深色主题的值（rgba(0,0,0,.2) 0 4px 20px）写进了 --tw-shadow，
+    // 于是 `.paper-light` 里对 --shadow-paper 的覆盖（0 2px 12px rgba(60,48,30,.10)）
+    // 追不到类上，纸面主题会顶着一层发脏的黑影。改走内联 var，跟着主题走。
+    <div
+      className="mb-4 rounded-lg border border-ochre/25 bg-ochre/[0.09] p-3"
+      style={{ boxShadow: 'var(--shadow-paper)' }}
+    >
       <button
         type="button"
         className="flex w-full items-center gap-2 text-left text-sm text-ochre"

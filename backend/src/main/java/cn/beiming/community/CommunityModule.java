@@ -1190,9 +1190,8 @@ class CommunityStore {
      * 占坑。但 HELPER/ADMIN/OWNER 本来就有建板块、管标签的权限，再用三天门槛拦他们没有意义 ——
      * 他们开的标签是社区运营动作，不是刷出来的。
      */
-    private static boolean canOpenTopicFreely(CommunityUser actor) {
-        if (actor == null || actor.roles() == null) return false;
-        return actor.roles().stream().anyMatch(role -> STAFF_ROLES.contains(role));
+    private boolean canOpenTopicFreely(CommunityUser actor) {
+        return actor != null && actor.roles() != null && isStaff(actor);
     }
 
     /**
@@ -1245,6 +1244,12 @@ class CommunityStore {
         post.summary = optionalString(body, "summary", 200);
         post.body = validateRequiredString(body, "body", 1, 20000);
         post.tags = looseStringList(body, "tags", 0, 8, 24);
+        // 2026-12-09：明确违规在建草稿时就拒绝，不入库。跟评论同一口径 ——
+        // 违规内容躺在库里（哪怕只是作者自己的草稿）迟早会被后台误放，或者跟着
+        // 提交动作流出去。可疑与正常不在这里拦，交给 submitPost 判。
+        if (CommentModeration.check(post.title + "\n" + post.body).blocked()) {
+            throw new CommunityException(400, 49024, "帖子包含违规内容，请修改后再发");
+        }
         List<String> skippedTopics = new ArrayList<>();
         post.tags = filterTopicsByStreak(actor, post.tags, skippedTopics);
         post.status = "DRAFT";
@@ -1284,7 +1289,19 @@ class CommunityStore {
         requireOwner(actor, post.authorUserId(), 49001);
         ensureCanWritePost(actor);
         if (!Set.of("DRAFT", "NEEDS_CHANGES", "PENDING_REVIEW").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
-        post.status = "PENDING_REVIEW";
+        // 2026-12-09 花蝉：「管理员发的帖子应该只需要过敏感词检查之后就可以直接发布，
+        // 不需要另外的管理员审核」。
+        // 判据跟评论一致（CommentModeration 三级），但发布口径不同：
+        //   明确违规 → 拒绝且不入库；
+        //   STAFF（HELPER/ADMIN/OWNER）且只到「可疑」以下 → 直接 APPROVED，自己不审自己；
+        //   普通用户、或 STAFF 命中可疑词 → 仍进 PENDING_REVIEW 走人工。
+        // STAFF 命中可疑词不自动放行，是因为他们发的东西曝光权重更高，误发代价更大。
+        CommentModeration.Verdict verdict = CommentModeration.check(post.title + "\n" + post.body);
+        if (verdict.blocked()) {
+            throw new CommunityException(400, 49024, "帖子包含违规内容，请修改后再发");
+        }
+        boolean selfPublish = actor != null && actor.roles() != null && isStaff(actor) && !verdict.needsReview();
+        post.status = selfPublish ? "APPROVED" : "PENDING_REVIEW";
         post.submittedAt = nowIso();
         post.updatedAt = nowIso();
         // lastPostAt 选在 submit 写，不选建草稿：

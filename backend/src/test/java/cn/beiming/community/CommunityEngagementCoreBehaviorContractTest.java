@@ -427,6 +427,40 @@ class CommunityEngagementCoreBehaviorContractTest {
         return body;
     }
 
+    /**
+     * 2026-12-09 花蝉：管理员发帖过敏感词即直接发布，不再自己审自己。
+     *
+     * <p>三条必须同时成立，否则这个改动就等于开了个后门：
+     * HELPER 正常内容 → APPROVED；普通用户正常内容 → 仍 PENDING_REVIEW；
+     * 任何人命中明确违规词 → 400 且不入库。
+     */
+    @Test
+    @DisplayName("STAFF 发帖过敏感词即直接发布，普通用户仍待审，违规内容一律拒绝")
+    void staffPostPublishesDirectlyWhileMemberStillNeedsReview() throws Exception {
+        String boardId = createBoard("staff-direct").at("/data/boardId").asText();
+
+        JsonNode staffPost = performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("helper-token")),
+                postBody(boardId, "staff-direct-post"), 201);
+        String staffPostId = staffPost.at("/data/postId").asText();
+        JsonNode staffSubmitted = performJson(post("/api/v1/community/me/posts/" + staffPostId + "/submit")
+                .header("Authorization", bearer("helper-token")), Map.of("idempotencyKey", "staff-direct-submit"), 200);
+        assertThat(staffSubmitted.at("/data/status").asText()).isEqualTo("APPROVED");
+        // 直发的帖子必须真的在公开列表里，否则「直接发布」只是状态好看
+        assertThat(performJson(get("/api/v1/community/posts/" + staffPostId), 200)
+                .at("/data/status").asText()).isEqualTo("APPROVED");
+
+        // 普通用户不受影响
+        String memberPostId = createPost(boardId, "member-still-review").at("/data/postId").asText();
+        assertThat(performJson(post("/api/v1/community/me/posts/" + memberPostId + "/submit")
+                .header("Authorization", bearer("member-user-1-token")), Map.of("idempotencyKey", "member-still-review-submit"), 200)
+                .at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+
+        // STAFF 也不能绕过明确违规
+        Map<String, Object> blocked = postBody(boardId, "staff-blocked-post");
+        blocked.put("body", "需要代开发票的联系我，价格好商量。");
+        performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("helper-token")), blocked, 400, 49024);
+    }
+
     private Map<String, Object> reviewBody(String idempotencyKey) {
         return Map.of("reviewComment", "审核通过", "internalNote", "private note", "reason", "符合社区规则", "idempotencyKey", idempotencyKey);
     }
