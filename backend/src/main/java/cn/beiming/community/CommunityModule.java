@@ -60,8 +60,10 @@ class CommunityModule {
     CommunityStore communityStore(CommunityTestControls testControls, CommunityPersistence persistence,
                                   CommunityMediaStorage mediaStorage,
                                   org.springframework.beans.factory.ObjectProvider<cn.beiming.notification.NotificationDelivery> notificationDelivery,
-                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.auth.AuthRecipientDirectory> recipientDirectory) {
+                                  org.springframework.beans.factory.ObjectProvider<cn.beiming.auth.AuthRecipientDirectory> recipientDirectory,
+                                  @Value("${beiming.community.post-interval-seconds:10}") long postIntervalSeconds) {
         CommunityStore store = new CommunityStore(testControls, persistence);
+        store.setPostIntervalSeconds(postIntervalSeconds);
         store.wireMediaStorage(mediaStorage);
         // 启动回读：让库成为真实存储，而不是只在写的时候碰一下库。
         // 漏了这行，接口照旧 200、库里有行、审计也写，但重启后全部静默消失（第五次假持久化）。
@@ -827,6 +829,20 @@ class CommunityStore {
     private final Set<String> favorites = ConcurrentHashMap.newKeySet();
     private final Set<String> pollVotes = ConcurrentHashMap.newKeySet();
     private final Set<String> postViewFingerprints = ConcurrentHashMap.newKeySet();
+    /**
+     * 发帖限频：userId → 上次真正提交成功的时间戳（毫秒）。
+     *
+     * <p>2026-12-09 花蝉：「发帖加10s限制频率吧」。放 submit 不放 create：草稿是作者
+     * 私下的半成品，写十遍草稿也只是自己看着；真正「发出去」的是 submit，那才是
+     * 需要节流的动作。放 submit 也意味着改完「需修改」重投同样受限制 —— 那确实
+     * 是又一次对外发布。
+     *
+     * <p><b>只在成功时记录</b>：命中违规被 400 拒掉的提交不该占用用户额度，否则
+     * 用户改完一个错字还得干等 10 秒。
+     */
+    private final Map<String, Long> lastSubmitAt = new ConcurrentHashMap<>();
+    /** 两次提交的最小间隔（毫秒）；<=0 关闭限频，测试里设 0。 */
+    private volatile long postIntervalMillis = 10_000L;
     private final List<Map<String, Object>> audits = java.util.Collections.synchronizedList(new ArrayList<>());
     private final CommunityTestControls testControls;
     private final CommunityPersistence persistence;
@@ -1309,6 +1325,11 @@ class CommunityStore {
         requireOwner(actor, post.authorUserId(), 49001);
         ensureCanWritePost(actor);
         if (!Set.of("DRAFT", "NEEDS_CHANGES", "PENDING_REVIEW").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
+        // 2026-12-09 花蝉：「发帖加10s限制频率吧」。
+        // 放在状态检查之后：状态不对该先报 409，不该被说成「太频繁」，否则用户
+        // 会以为是自己点快了。放在违规判定之前、成功标记之前 —— 下面被 400 拒掉
+        // 的那次不写时间戳，改完错字能立刻重发。
+        ensurePostInterval(actor);
         // 2026-12-09 花蝉：「普通用户的帖子如果没有敏感词也可以直接发布的，
         // 有存疑的才需要交给管理员审核，不然这样发出去的消息到别人看到太慢了」。
         // 所以这里不再按角色分叉，跟评论用同一套三级判定：
@@ -1336,6 +1357,9 @@ class CommunityStore {
         audit(actor, "COMMUNITY_POST", post.postId, "COMMUNITY_POST_SUBMITTED", "LOW", null, post.status, "submit post");
         Map<String, Object> value = postView(post, true);
         persist(request, actor, "community.post.submit", "COMMUNITY_POST_SUBMITTED", "COMMUNITY_POST", post.postId, "LOW", null, post.status, "submit post", withSnapshotType("POST", value), body, value, 200);
+        // 只有走到这里才算「这次真的发出去了」—— 上面任何一步抛异常（违规 400、
+        // 持久化失败）都不占用户的下一次额度。
+        markPostSubmitted(actor);
         return value;
     }
 
@@ -2388,6 +2412,35 @@ class CommunityStore {
     private void ensureCanWritePost(CommunityUser actor) {
         if ("PENDING_PROFILE".equals(actor.status())) throw new CommunityException(409, 49022, "pending profile cannot post");
         if (hasActivePenalty(actor.userId(), Set.of("BAN", "POST_RESTRICTED"))) throw new CommunityException(409, 49022, "post restricted");
+    }
+
+    /** 两次提交的最小间隔；<=0 关闭（测试里用）。 */
+    void setPostIntervalSeconds(long seconds) {
+        this.postIntervalMillis = Math.max(0L, seconds) * 1000L;
+    }
+
+    /**
+     * 发帖限频：同一人两次「提交」之间至少隔 {@code postIntervalMillis}。
+     *
+     * <p>只查不记 —— 记录留给 {@link #markPostSubmitted}，在真正成功之后调用。
+     * 这样命中违规被 400 拒掉的一次不占额度，用户改完错字能马上再发。
+     *
+     * <p>用 429/42902：429 是「请求太频繁」的标准语义，前端按状态码就能识别；
+     * 42901 已被「今天的视频额度」占用，不混用。
+     */
+    private void ensurePostInterval(CommunityUser actor) {
+        if (postIntervalMillis <= 0) return;
+        Long last = lastSubmitAt.get(actor.userId());
+        if (last == null) return;
+        long elapsed = System.currentTimeMillis() - last;
+        if (elapsed < postIntervalMillis) {
+            long waitSeconds = Math.max(1L, (postIntervalMillis - elapsed + 999) / 1000);
+            throw new CommunityException(429, 42902, "发帖太频繁了，请等 " + waitSeconds + " 秒后再试");
+        }
+    }
+
+    private void markPostSubmitted(CommunityUser actor) {
+        if (postIntervalMillis > 0) lastSubmitAt.put(actor.userId(), System.currentTimeMillis());
     }
 
     private void ensureCanComment(CommunityUser actor) {

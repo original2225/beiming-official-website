@@ -204,9 +204,13 @@ export function NewPostPage() {
           ? '请先登录后再发帖。'
           : e instanceof ApiError && e.code === 40001
             ? '提交内容不符合要求，请检查标题与正文的长度。'
-            : e instanceof Error
+            : e instanceof ApiError && e.code === 42902
+              // 2026-12-09 起同一人 10 秒内只能发一帖。后端把「还要等几秒」写在
+              // message 里，直接用 —— 自己拼一句「稍后再试」等于让用户猜等多久。
               ? e.message
-              : '发布失败，请稍后重试。'
+              : e instanceof Error
+                ? e.message
+                : '发布失败，请稍后重试。'
       setSubmitError(message)
     } finally {
       setSubmitting(false)

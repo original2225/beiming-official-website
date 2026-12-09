@@ -50,7 +50,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "spring.autoconfigure.exclude=",
                 "spring.flyway.enabled=true",
-                "community.test-controls.enabled=false"
+                "community.test-controls.enabled=false",
+                "beiming.community.post-interval-seconds=0"
         }
 )
 @Testcontainers

@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"server.port=8132", "community.test-controls.enabled=true"})
+@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"server.port=8132", "community.test-controls.enabled=true", "beiming.community.post-interval-seconds=0"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class CommunityEngagementCoreExhaustiveContractTest {
