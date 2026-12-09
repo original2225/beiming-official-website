@@ -18,6 +18,7 @@
  */
 
 import { ART, watermarkOf, type ArtKey } from './watermarkSpec'
+import { WhaleLeap } from './WhaleLeap'
 
 interface GridProps {
   rows: readonly string[]
@@ -102,6 +103,12 @@ export function PixelWatermark({ pathname }: { pathname: string }) {
   // 颜色由 CSS 变量按模块给（见 index.css 的 [data-wm-*] 段），组件不判深浅主题：
   // 墨底用淡纸白、宣纸用淡墨，同一个数字在亮底上明显更扎眼，必须各调各的。
   const fill = 'var(--watermark-ink)'
+  // 每页给一套自己的慢节奏（2026-12-09 花蝉：水印要动起来、而且不同页面有不同动画）。
+  // 全站同一个 duration 会变成「整页一起呼吸」，像屏幕坏了；按路径算个稳定的种子，
+  // 同一页永远一致（刷新不跳节奏），不同页面之间错开 26s / 90s 的相位。
+  const seed = [...pathname].reduce((n, ch) => n + ch.charCodeAt(0), 0)
+  const floatDur = 38 + (seed % 27)
+  const driftDur = 150 + (seed % 90)
   // pattern id 带路径，避免同一次渲染里两个水印抢同一个 defs
   const patternId = `bm-wm-${spec.module}-${pathname.replace(/[^a-zA-Z0-9]/g, '') || 'root'}`
 
@@ -111,19 +118,34 @@ export function PixelWatermark({ pathname }: { pathname: string }) {
       data-wm-module={spec.module}
       className="pointer-events-none fixed inset-0 z-0 select-none"
     >
-      <ScatterLayer id={patternId} fill={fill} />
-
-      {/* 主图：位置 / 旋转 / 大小全部来自规格表，都内缩过，不会被视口边缘切成半个 */}
+      {/* 平铺层：极慢地斜向漂。这一层比视口四周各放大 320px，
+          漂到 -300px 时四边仍然盖满，不会露出没铺到的空档。 */}
       <div
-        className="absolute"
+        className="bm-wm-drift absolute -inset-[320px]"
+        style={{ animationDuration: `${driftDur}s` }}
+      >
+        <ScatterLayer id={patternId} fill={fill} />
+      </div>
+
+      {/* 主图：位置 / 旋转 / 大小全部来自规格表，都内缩过，不会被视口边缘切成半个。
+          浮沉做在外层、静态旋转留在内层 —— 两个 transform 写在同一个元素上，
+          keyframes 会整个覆盖 inline 的 rotate，图案会自己正过来一下。 */}
+      <div
+        className="bm-wm-float absolute"
         style={{
           ...cssOf(spec.pos),
           width: `clamp(${Math.round(spec.size * 0.62)}px, ${(spec.size / 12.8).toFixed(1)}vw, ${spec.size}px)`,
-          transform: spec.rot,
+          animationDuration: `${floatDur}s`,
+          animationDelay: `-${seed % 19}s`,
         }}
       >
-        <Figure art={spec.art} fill={fill} />
+        <div style={{ transform: spec.rot }}>
+          <Figure art={spec.art} fill={fill} />
+        </div>
       </div>
+
+      {/* 偶尔从左边、右边或者底下跃出来的一尾鲸（2026-12-09）。 */}
+      <WhaleLeap />
     </div>
   )
 }

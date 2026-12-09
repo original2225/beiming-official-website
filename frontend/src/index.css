@@ -2819,3 +2819,96 @@ nav.bm-nav:not(.bm-nav-overlay) {
   .bm-nav,
   .bm-nav-inner { transition-duration: 1ms; }
 }
+
+/* ── 背景层有了生命：水印极慢漂移/浮沉，偶尔一尾像素鲸跃出（2026-12-09 花蝉） ──
+ *
+ * 这里的时长（150~240s、38~65s、2.8~4.2s）不归交互动效那套 200ms/428ms 管：
+ * 那两档说的是「点一下之后多快变完」，这里说的是几十分钟才走一圈的背景呼吸。
+ * 只动 transform / opacity —— 这层是 fixed 全屏，动 left/top 会每帧重排。
+ */
+
+/* 鲸鱼的色相：跟水印一样淡，但它会动，淡到水印那个 5% 就看不见了，
+   所以给满 alpha 的色 + 由 opacity 收到 10%~16%。 */
+:root { --whale-ink: rgb(247, 245, 240); }
+.paper-light { --whale-ink: rgb(140, 82, 26); }
+
+.bm-wm-drift {
+  animation-name: bm-wm-drift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes bm-wm-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-300px, -300px, 0); }
+}
+
+.bm-wm-float {
+  animation-name: bm-wm-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes bm-wm-float {
+  0%,
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(0, -12px, 0) scale(1.035); }
+}
+
+.bm-whale {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--whale-size, 160px);
+  color: var(--whale-ink);
+  opacity: 0;
+  animation-duration: var(--whale-dur, 3200ms);
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+/* 横穿。顶点压在 40% 附近，前半程是「跃起」、后半程是「落回去」，
+   头尾各自压一点倾角，看起来才像在翻身，而不是一块图平移过去。 */
+@keyframes bm-whale-left {
+  0%   { transform: translate3d(-16vw, 58vh, 0) rotate(calc(var(--whale-tilt) + 10deg)) scale(0.86); opacity: 0; }
+  12%  { opacity: var(--whale-op); }
+  40%  { transform: translate3d(16vw, 12vh, 0) rotate(var(--whale-tilt)) scale(1); }
+  72%  { transform: translate3d(38vw, 30vh, 0) rotate(calc(var(--whale-tilt) - 8deg)) scale(0.96); }
+  90%  { opacity: var(--whale-op); }
+  100% { transform: translate3d(54vw, 64vh, 0) rotate(calc(var(--whale-tilt) - 16deg)) scale(0.88); opacity: 0; }
+}
+
+@keyframes bm-whale-right {
+  0%   { transform: translate3d(96vw, 56vh, 0) rotate(calc(var(--whale-tilt) - 12deg)) scale(0.86); opacity: 0; }
+  12%  { opacity: var(--whale-op); }
+  42%  { transform: translate3d(62vw, 10vh, 0) rotate(var(--whale-tilt)) scale(1); }
+  74%  { transform: translate3d(36vw, 32vh, 0) rotate(calc(var(--whale-tilt) + 8deg)) scale(0.95); }
+  90%  { opacity: var(--whale-op); }
+  100% { transform: translate3d(18vw, 62vh, 0) rotate(calc(var(--whale-tilt) + 16deg)) scale(0.88); opacity: 0; }
+}
+
+/* 从底下跃出：这是花蝉点名的那种「跃出水面」——出水时仰头，顶点把身子翻到接近侧躺，
+   落回去的时候尾巴朝上。 */
+@keyframes bm-whale-bottom {
+  0%   { transform: translate3d(44vw, 96vh, 0) rotate(6deg) scale(0.9); opacity: 0; }
+  10%  { opacity: var(--whale-op); }
+  18%  { transform: translate3d(45vw, 62vh, 0) rotate(-14deg) scale(0.97); }
+  46%  { transform: translate3d(47vw, 26vh, 0) rotate(calc(var(--whale-tilt) - 18deg)) scale(1); }
+  74%  { transform: translate3d(49vw, 58vh, 0) rotate(8deg) scale(0.95); }
+  88%  { opacity: var(--whale-op); }
+  100% { transform: translate3d(51vw, 98vh, 0) rotate(18deg) scale(0.9); opacity: 0; }
+}
+
+.bm-whale--left   { animation-name: bm-whale-left; }
+.bm-whale--right  { animation-name: bm-whale-right; }
+.bm-whale--bottom { animation-name: bm-whale-bottom; }
+
+/* 系统里关掉动效的人，水印停在原处、鲸鱼不出现。 */
+@media (prefers-reduced-motion: reduce) {
+  .bm-wm-drift,
+  .bm-wm-float { animation: none; }
+  .bm-whale { display: none; }
+}
