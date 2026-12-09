@@ -47,6 +47,7 @@ describe('account api adapters', () => {
         publicId: null,
         createdAt: undefined,
         username: 'steve',
+        displayName: 'Steve',
         role: 'ADMIN',
         permissions: ['NODE_READ'],
         minecraftName: 'SteveMC',

@@ -1826,11 +1826,14 @@ nav.bm-nav:not(.bm-nav-overlay) {
     box-shadow: inset 0 -2px 6px -2px rgb(0 0 0 / 0.35);
   }
 
+  /* 展开态左起点统一在 515（1440×900，面板 left=495、内边距 10）。
+     图标、头像圆、底部放大镜三者同一条：头像 padding 0 9px + border 1 = 10。
+     2026-12-09 花蝉授权只做对齐，不动 peek 态（宽 64 时三者中心 703 已精确居中）。 */
   .bm-drop.is-open .bm-drop-avatar {
     width: 100%;
     height: 46px;
     margin: 0;
-    padding: 0 6px;
+    padding: 0 9px;
     gap: 8px;
     border-radius: 14px;
     justify-content: flex-start;
@@ -2151,6 +2154,9 @@ nav.bm-nav:not(.bm-nav-overlay) {
   .bm-drop.is-open .bm-drop-label {
     flex: 1 1 auto;
     opacity: 1;
+    /* 右终点统一在 715。徽标 absolute 在项右上（right 10、最小宽 15），
+       文字不先留出这段就会钻到它底下。22 = 徽标 15 + 右距 10 − 3 的重叠容差。 */
+    padding-right: 22px;
   }
 
   /* ── 底部放大镜 → 搜索框 ── */
@@ -2169,6 +2175,16 @@ nav.bm-nav:not(.bm-nav-overlay) {
 
   .bm-drop.is-searching .bm-drop-search {
     gap: 6px;
+  }
+
+  /* 展开态：搜索栏从左排，不再居中。
+     2026-12-09 对齐修正 —— 收起态（peek，宽 64）放大镜中心 703 是精确居中的，
+     这一条**只在 is-open 作用域**，动它会把收起态带歪。
+     padding 0 10px 与面板内边距同值，放大镜左边就落在 495 + 10 = 505… 实际是
+     面板内容起点，和图标/头像同一条 515。 */
+  .bm-drop.is-open .bm-drop-search {
+    justify-content: flex-start;
+    padding: 0 10px;
   }
 
   /* 收起态搜索按钮同样精确居中（原来左 9 / 右 17） */
@@ -2725,11 +2741,14 @@ nav.bm-nav:not(.bm-nav-overlay) {
 }
 
 /* 侧栏「通知」项的未读徽标（2026-12-06）。收起态只有图标，徽标压在图标右上角；
-   展开态标签在右，徽标仍贴项右上，不跟着文字跑。 */
+   展开态标签在右，徽标仍贴项右上，不跟着文字跑。
+
+   右距 6 → 10（2026-12-09 对齐修正）：展开态项右内边距 10，徽标右边收在同一条线上，
+   就是 715。**定位方式 absolute 保留** —— 改 fixed/static 会让展开动画里徽标跳位。 */
 .bm-drop-badge {
   position: absolute;
   top: 3px;
-  right: 6px;
+  right: 10px;
   min-width: 15px;
   height: 15px;
   padding: 0 4px;

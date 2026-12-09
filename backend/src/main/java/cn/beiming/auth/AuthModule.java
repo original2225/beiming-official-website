@@ -617,6 +617,21 @@ class AuthLocalWebConfig {
         };
     }
 
+    /**
+     * 把「改名后同步档案快照」接到 auth 上（2026-12-10）。
+     *
+     * <p>方向是 auth → profile 单向：profile 不反向依赖 auth，所以用 {@code ObjectProvider}
+     * 参数注入就够，不需要静态持有者那一层（那个只用在真正成环的场景）。
+     *
+     * <p>实现可能不存在（切片测试只加载 auth）：此时 {@code getIfAvailable()} 返回 null，
+     * {@code wireProfileDisplayNameSync(null)} 让字段保持空，改名照旧成功。
+     */
+    @Bean
+    ApplicationRunner authProfileDisplayNameSyncWire(AuthStore store,
+                                                    ObjectProvider<cn.beiming.core.ProfileDisplayNameSync> sync) {
+        return args -> store.wireProfileDisplayNameSync(sync.getIfAvailable());
+    }
+
     @Bean
     AuthFlowEvidenceRecorder authFlowEvidenceRecorder() {
         return new NoopAuthFlowEvidenceRecorder();
@@ -1438,6 +1453,20 @@ class AuthStore implements AuthSessionResolver {
     AuthStore(AuthPersistence persistence, cn.beiming.notification.MailService mailService) {
         this.persistence = persistence;
         this.mailService = mailService;
+    }
+
+    /**
+     * 档案显示名同步入口。由 {@code @Bean} 在装配后调一次。
+     *
+     * <p>用 setter 而不是构造参数：{@code new AuthStore(persistence, mailService)} 在几十个测试里
+     * 被直接调用，改构造签名要同步改一遍；而测试本来就不需要档案快照。
+     *
+     * <p>取不到时字段为 null，改名照旧成功，只是快照不跟——不挡主流程。
+     */
+    private cn.beiming.core.ProfileDisplayNameSync profileDisplayNameSync;
+
+    void wireProfileDisplayNameSync(cn.beiming.core.ProfileDisplayNameSync sync) {
+        this.profileDisplayNameSync = sync;
     }
 
     synchronized void reset() {
@@ -2297,6 +2326,15 @@ class AuthStore implements AuthSessionResolver {
         } catch (RuntimeException exception) {
             target.displayName = oldDisplayName;
             throw exception;
+        }
+        // 账号名已经落库成功了，接下来把档案快照跟上。
+        // 这一步失败不回滚改名：快照落后于账号是「显示旧名」，回滚却会让用户以为根本没改成。
+        if (profileDisplayNameSync != null) {
+            try {
+                profileDisplayNameSync.syncDisplayName(target.id, trimmed, reason);
+            } catch (RuntimeException ignored) {
+                // 同步是尽力而为；公开名录下次改名或建档时会再对齐。
+            }
         }
         return userSummary(target);
     }

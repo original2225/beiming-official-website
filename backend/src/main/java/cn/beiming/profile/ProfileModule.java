@@ -514,6 +514,42 @@ class ProfileEvidenceConfig {
     }
 
     /**
+     * 改昵称后把档案快照跟上（2026-12-10）。
+     *
+     * <p>{@code profile_members.display_name_snapshot} 是建档那一刻从 {@code auth_users} 抄下来的，
+     * 此后没人同步：用户在自己档案页改昵称，公开名录、帖子/评论作者名永远停在旧名。
+     * 存量行更差——注册早期写进去的是 {@code Usr<uuid>} 占位串。
+     *
+     * <p>只改快照这一列，不碰 bio / 头像 / 分组：那些是用户在档案页自己维护的，不能被一次改名覆盖。
+     */
+    @Bean
+    cn.beiming.core.ProfileDisplayNameSync profileDisplayNameSync(ProfileStore store, ObjectProvider<JdbcTemplate> jdbcTemplate) {
+        JdbcTemplate jdbc = jdbcTemplate.getIfAvailable();
+        return (userId, displayName, reason) -> {
+            String memberId = store.memberIdOfUser(userId);
+            if (memberId == null) {
+                // 账号还没考核通过、没有档案：改名本身是成功的，快照无从同步，跳过。
+                return cn.beiming.core.ProfileDisplayNameSync.Result.skipped();
+            }
+            String next = displayName == null ? "" : displayName.trim();
+            if (next.isEmpty() || store.displayNameSnapshotOf(memberId).equals(next)) {
+                return cn.beiming.core.ProfileDisplayNameSync.Result.unchanged(memberId);
+            }
+            try {
+                store.replaceDisplayNameSnapshot(memberId, next);
+                if (jdbc != null) {
+                    jdbc.update("UPDATE profile_members SET display_name_snapshot = ?, updated_at = now() WHERE member_id = ?",
+                            next, memberId);
+                }
+            } catch (RuntimeException failure) {
+                // 改名已经落库成功，快照同步失败不该把它整体回滚——调用方只记一条日志。
+                return cn.beiming.core.ProfileDisplayNameSync.Result.failed(failure.getMessage());
+            }
+            return cn.beiming.core.ProfileDisplayNameSync.Result.updated(memberId);
+        };
+    }
+
+    /**
      * 成员号只读查询（2026-12-06）。
      *
      * <p>activity 的 {@code requiresMember} 报名资格需要知道账号有没有建档，但
@@ -1627,6 +1663,34 @@ class ProfileStore {
             view.put("avatarUrl", fallbackAvatar);
         }
         return view;
+    }
+
+    /** 账号对应的成员号；没有档案（PENDING_PROFILE）返回 null。 */
+    synchronized String memberIdOfUser(String userId) {
+        return memberIdByUserId.get(userId);
+    }
+
+    /** 档案当前的显示名快照；档案不存在时返回空串，方便调用方直接 equals 比较。 */
+    synchronized String displayNameSnapshotOf(String memberId) {
+        MemberProfile profile = profilesById.get(memberId);
+        return profile == null || profile.displayNameSnapshot == null ? "" : profile.displayNameSnapshot;
+    }
+
+    /**
+     * 只替换内存里的显示名快照，落库由调用方负责。
+     *
+     * <p>单独开一个方法而不是复用 {@code persistMemberWrite}：后者要 request/actor/审计，
+     * 而改名这条链上那些都已经在 auth 那边记过账了，重复记一条会让审计里出现两次改名。
+     */
+    synchronized void replaceDisplayNameSnapshot(String memberId, String displayName) {
+        MemberProfile profile = profilesById.get(memberId);
+        if (profile == null) {
+            return;
+        }
+        MemberProfile updated = profile.copy();
+        updated.displayNameSnapshot = displayName;
+        updated.updatedAt = now();
+        profilesById.put(memberId, updated);
     }
 
     synchronized Map<String, Object> updateSelf(AuthUser actor, HttpServletRequest request, Map<String, Object> body) {

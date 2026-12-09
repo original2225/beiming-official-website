@@ -37,6 +37,8 @@ export interface BackendUserSummary {
   publicId?: string | null
   createdAt?: string
   username: string
+  /** `/auth/me` 从 2026-12-10 起稳定返回显示名；老响应没有时按 username 显示。 */
+  displayName?: string
   roles?: string[]
   permissions?: string[]
   minecraftBinding?: BackendMinecraftBinding | null
@@ -66,6 +68,7 @@ export function mapBackendUser(user: BackendUserSummary): CurrentUser {
     publicId: user.publicId ?? null,
     createdAt: user.createdAt,
     username: user.username,
+    displayName: typeof user.displayName === 'string' && user.displayName ? user.displayName : undefined,
     role,
     permissions: (user.permissions ?? []) as OpsCapability[],
     minecraftName: minecraftBinding?.minecraftId,
@@ -149,7 +152,34 @@ export const bindMinecraft = (body: unknown) => {
 export const unbindMinecraft = () => del<unknown>(ep.auth.minecraftBinding(), { reason: 'USER_MINECRAFT_UNBIND' })
 
 // ── profile ──
-export const getMyProfile = () => get<ProfileView>(ep.profile.me())
+/**
+ * `/profile/me` 的后端原始形状。
+ *
+ * <p>后端这个端点是用 `LinkedHashMap` 拼出来的（见 `ProfileModule.accountView` / `adminProfile`），
+ * 不是 DTO 序列化：字段叫 `displayNameSnapshot`、`group`（对象），跟页面想要的
+ * `displayName` / `groupName` 不是一套。照 `ProfileView` 直读会静默拿到 `undefined`
+ * ——`tsc` 校验的是 interface，不校验运行时，所以这类错必须靠适配层拦住。
+ */
+interface RawMyProfile {
+  memberId?: string
+  displayNameSnapshot?: string | null
+  avatarUrl?: string | null
+  bio?: string | null
+  group?: { name?: string } | null
+  reviewDirection?: string | null
+  modpackTags?: string[]
+  onlineNow?: boolean
+  milestones?: unknown[]
+}
+
+export const getMyProfile = async (): Promise<ProfileView> => {
+  const raw = await get<RawMyProfile>(ep.profile.me())
+  return {
+    ...raw,
+    displayName: typeof raw.displayNameSnapshot === 'string' ? raw.displayNameSnapshot : undefined,
+    groupName: raw.group && typeof raw.group.name === 'string' ? raw.group.name : undefined,
+  }
+}
 export const updateMyProfile = (body: unknown) => patch<unknown>(ep.profile.me(), body)
 
 /**

@@ -38,6 +38,11 @@ export interface CurrentUser {
   /** 注册时间（ISO）。考核页的「注册记录」直接读它。 */
   createdAt?: string
   username: string
+  /**
+   * 显示名（中文昵称）。与 username 不同：username 同时是登录名和 MC 昵称，
+   * 只有 `[A-Za-z0-9_]`；displayName 是站内展示用的名字，可以是中文。
+   */
+  displayName?: string
   role: Role
   permissions: OpsCapability[]
   minecraftUuid?: string

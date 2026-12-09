@@ -330,7 +330,14 @@ export function ProfilePage() {
   }
 
   const avatarUrl = data?.avatarUrl ?? null
-  const displayName = data?.displayName || user?.username || '未命名'
+  /**
+   * 首屏标题的取值顺序：档案快照 → 账号显示名 → 用户名。
+   *
+   * <p>第三档只是兜底，不是常态：`username` 同时是登录名与 MC 昵称（产品决定，
+   * 只有 `[A-Za-z0-9_]`），拿它当标题会把中文用户显示成一串英文 id —— 2026-11-26
+   * 已经踩过一次。正常路径前两档必有一档命中。
+   */
+  const displayName = data?.displayName || user?.displayName || user?.username || '未命名'
   const roleLabel = user?.role ? (ROLE_LABEL[user.role] ?? user.role) : '成员'
   /** 对外展示 ID（丙午-0001）；老账号没有 publicId 时回落到内部 usr_ 主键。 */
   const accountId = user?.publicId || user?.userId || ''
