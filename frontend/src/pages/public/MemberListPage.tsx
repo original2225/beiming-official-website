@@ -273,8 +273,18 @@ export function MemberListPage() {
               <MemberAvatar member={member} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2 flex-wrap">
-                  <p className="font-display text-sm text-text-primary truncate">
-                    {member.displayName}
+                  <p className="flex items-center gap-1.5 font-display text-sm text-text-primary">
+                    {/* 2026-12-09：列表里直接能看出来谁在官网，不用点进去。
+                        和详情页那个「官网」行同一口径（5 分钟内有请求）。 */}
+                    {member.onlineNow && (
+                      <i
+                        role="img"
+                        aria-label="官网在线"
+                        title="官网在线"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-jade"
+                      />
+                    )}
+                    <span className="truncate">{member.displayName}</span>
                   </p>
                   {member.groupName && (
                     <span className="text-[10px] px-1.5 py-0.5 border border-rim text-ochre">

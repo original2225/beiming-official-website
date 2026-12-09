@@ -51,6 +51,10 @@ interface MemberDetailView {
   skinUrl?: string
   group?: MemberGroupView | null
   status?: string
+  /** 2026-12-09：官网在线（5 分钟内有请求），后端 publicSummary 统一给。 */
+  onlineNow?: boolean
+  /** 2026-12-09：正在哪台服玩；不在游戏里时为 null。 */
+  playingNow?: { serverName?: string; playerName?: string; joinedAt?: string } | null
   joinedAt?: string
   bio?: string
   reviewDirection?: string
@@ -237,8 +241,33 @@ export function MemberDetailPage() {
               </div>
 
               <aside className="min-w-0">
+                {/* 2026-12-09 花蝉：正在玩哪台服对别人也有用 —— 用来找人。
+                    所以做成一张卡片，把「在哪台服、游戏里叫什么」一起写出来，
+                    而不是只在标签上挂一句「正在游玩」。 */}
+                {member.playingNow && (
+                  <div className="mb-3 border border-jade/30 bg-jade/[0.06] p-3.5">
+                    <p className="text-[10px] tracking-[0.18em] text-jade">正在游玩</p>
+                    <p className="mt-1.5 text-[13px] text-text-primary">
+                      {member.playingNow.serverName || '游戏服'}
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-text-secondary">
+                      游戏里叫{' '}
+                      <span className="text-text-primary">
+                        {member.playingNow.playerName || member.minecraftId || '—'}
+                      </span>
+                      ，想找他直接进这台服就行。
+                    </p>
+                  </div>
+                )}
                 <div className="panel-ink p-4">
                   <h2 className="text-[11px] tracking-[0.18em] text-text-muted mb-1">档案</h2>
+                  <FactRow label="官网">
+                    {member.onlineNow ? (
+                      <span className="text-jade">在线</span>
+                    ) : (
+                      <span className="text-text-muted">离线</span>
+                    )}
+                  </FactRow>
                   <FactRow label="游戏 ID">
                     {member.minecraftId || <span className="text-text-muted">未登记</span>}
                   </FactRow>

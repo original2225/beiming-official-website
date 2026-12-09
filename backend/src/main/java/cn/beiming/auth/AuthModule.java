@@ -2636,6 +2636,9 @@ class AuthStore implements AuthSessionResolver {
             throw new ApiException(43116, HttpStatus.CONFLICT, "user deleted");
         }
         session.lastSeenAt = Instant.now();
+        // 2026-12-09：档案页只显示「是否在官网在线」，这是唯一可信的「人此刻在用官网」信号。
+        // 只写内存不落库，理由见 cn.beiming.core.OnlinePresence 的类注释。
+        cn.beiming.core.OnlinePresence.touch(session.userId);
         return new CurrentSession(token, session, user, session.expiresAt);
     }
 

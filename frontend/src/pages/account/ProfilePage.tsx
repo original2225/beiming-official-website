@@ -369,13 +369,13 @@ export function ProfilePage() {
         </div>
         {/* 2026-12-08 花蝉：后台入口只放在顶栏账户下拉里不合适 ——
             经常用的功能该有个明面上的按钮。这里按 HELPER+ 显示，
-            与 router.tsx 的 requiredRole 同口径。 */}
+            与 router.tsx 的 requiredRole 同口径。
+            2026-12-09 花蝉：描边太弱、看不出是按钮，文案也改成「管理后台」。
+            用 btn-ink 而不是赭石实心：赭石底配深字实测只有 3:1，达不到正文 4.5:1；
+            btn-ink 是靛蓝底 + 宣纸白（6.91:1），也是项目里既定的主按钮。 */}
         {canEnterAdmin && (
-          <Link
-            to={ROUTES.ADMIN}
-            className="shrink-0 rounded-md border border-ochre/40 px-3 py-1.5 text-xs font-medium text-ochre transition-colors hover:bg-ochre/10"
-          >
-            进入管理
+          <Link to={ROUTES.ADMIN} className="btn-ink shrink-0 text-xs">
+            管理后台
           </Link>
         )}
       </div>
@@ -555,9 +555,11 @@ export function ProfilePage() {
           </p>
         </div>
         <div className="bg-surface px-4 py-3">
-          <p className="text-[10px] tracking-wider text-text-muted">当前状态</p>
+          <p className="text-[10px] tracking-wider text-text-muted">官网状态</p>
           <p className="mt-1 font-display text-xl text-text-primary">
-            {summary?.playingNow ? <span className="text-jade">在线</span> : <span className="text-text-secondary">离线</span>}
+            {/* 2026-12-09 花蝉：这里只说「人在不在官网上」，不掺游戏在不在线 ——
+                游戏在线是另一件事，昵称旁边那个绿点讲。 */}
+            {data?.onlineNow ? <span className="text-jade">在线</span> : <span className="text-text-secondary">离线</span>}
           </p>
         </div>
       </div>

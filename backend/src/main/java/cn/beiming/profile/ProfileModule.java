@@ -100,7 +100,15 @@ class ProfileController {
 
     @GetMapping("/members/{memberId}")
     ResponseEntity<Map<String, Object>> publicMember(@PathVariable String memberId) {
-        return ok(store.publicMember(memberId));
+        Map<String, Object> detail = store.publicMember(memberId);
+        // 2026-12-09 花蝉：正在玩哪个服也对别人可见，用来找人。
+        // 只查这一张档案，不扩大成列表查询 —— 列表翻 20 个人不能变成 20 条 SQL。
+        String userId = store.userIdOf(memberId);
+        if (userId != null) {
+            Map<String, Object> playView = playSessions.view(userId, 1, 1);
+            detail.put("playingNow", ((Map<?, ?>) playView.get("summary")).get("playingNow"));
+        }
+        return ok(detail);
     }
 
     /**
@@ -113,7 +121,12 @@ class ProfileController {
         AuthUser current = auth.requireCurrent(request);
         String accountAvatar = accountAvatars.avatarUrlOf(current.userId);
         Map<String, Object> memberView = store.memberProfileOrNull(current.userId, accountAvatar);
-        return ok(memberView == null ? accountView(current.userId, accountAvatar) : memberView);
+        Map<String, Object> view = new java.util.LinkedHashMap<>(
+                memberView == null ? accountView(current.userId, accountAvatar) : memberView);
+        // 2026-12-09：自己页面那个「在线」也只表示在官网在线，和公开详情同一口径。
+        // 游戏里在不在玩由 /me/play-sessions 的 playingNow 单独说，不用 here 混着讲。
+        view.put("onlineNow", cn.beiming.core.OnlinePresence.isOnline(current.userId));
+        return ok(view);
     }
 
     /**
@@ -1579,6 +1592,17 @@ class ProfileStore {
         return publicDetail(profile);
     }
 
+    /**
+     * 成员档案对应的账号 id（2026-12-09）。
+     *
+     * <p>公开详情要补「正在游玩」就得查 {@code play_sessions}，那张表按 userId 建索引，
+     * 而公开接口刻意不吐 userId。给 controller 一条只读的转换，不把 userId 塞进返回体。
+     */
+    synchronized String userIdOf(String memberId) {
+        MemberProfile profile = profilesById.get(memberId);
+        return profile == null ? null : profile.userId;
+    }
+
     synchronized Map<String, Object> currentUserProfile(String userId) {
         return currentView(profileByUserId(userId));
     }
@@ -2134,6 +2158,9 @@ class ProfileStore {
                 "skinUrl", profile.skinUrl,
                 "group", groupSummary(profile.groupId),
                 "status", profile.status,
+                // 2026-12-09 花蝉：档案里那句「在线」以后只表示在官网在线（5 分钟内有请求），
+                // 别人看成员名录、点进详情都看得到；游戏在线另开一张「正在游玩」卡片。
+                "onlineNow", cn.beiming.core.OnlinePresence.isOnline(profile.userId),
                 "joinedAt", profile.joinedAt == null ? null : profile.joinedAt.toString(),
                 "bio", profile.bio == null ? null : profile.bio.substring(0, Math.min(160, profile.bio.length())),
                 "reviewDirection", profile.reviewDirection,

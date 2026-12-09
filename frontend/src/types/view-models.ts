@@ -176,6 +176,8 @@ export interface ProfileView {
   reviewDirection?: string | null
   /** 整合包服标签，最多 3 个 */
   modpackTags?: string[]
+  /** 2026-12-09：是否在官网在线（5 分钟内有请求）。游戏在线不看这个，看游玩记录的 playingNow。 */
+  onlineNow?: boolean
   milestones?: unknown[]
 }
 

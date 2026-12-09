@@ -234,6 +234,8 @@ export interface MemberSummary {
   avatarUrl?: string
   minecraftName?: string
   status?: string
+  /** 2026-12-09：是否在官网在线（5 分钟内有请求）。列表里的小绿点用它。 */
+  onlineNow?: boolean
   joinedAt?: string
   bio?: string
   featuredWorkCount?: number
