@@ -172,10 +172,13 @@ class CommunityController {
     Map<String, Object> publicPost(@PathVariable String postId,
                                    @RequestHeader(value = "Authorization", required = false) String authorization,
                                    HttpServletRequest request) {
-        Map<String, Object> view = store.publicPost(postId, request);
+        // 2026-12-09：作者本人要能看到自己那条待审帖。
+        // 改之前只有 APPROVED 能读，普通用户命中「可疑」词后点自己刚发的帖子是 404，
+        // 会以为发丢了然后重复提交 —— 评论早就是「作者可见 + 审核中标记」，帖子没跟上。
+        CommunityUser me = optionalUser(authorization);
+        Map<String, Object> view = store.publicPost(postId, me, request);
         // 2026-12-03：已登录时补「我是否点过赞」。之前不回传，用户点完赞一刷新按钮
         // 又显示「点赞」，再点一次其实是取消 —— 按钮在骗人。游客不带这个字段。
-        CommunityUser me = optionalUser(authorization);
         if (me != null) {
             view.put("likedByMe", store.hasPostLike(me.userId(), postId));
             // 收藏同理：不回传的话，收藏按钮刷新后又会变回「未收藏」，点一下反而是取消。
@@ -996,15 +999,32 @@ class CommunityStore {
         return pageRows(publicPostRows(query, page, pageSize, true), page, pageSize);
     }
 
-    Map<String, Object> publicPost(String postId, HttpServletRequest request) {
+    /**
+     * 公开详情。2026-12-09 起：作者本人也能打开自己那条 PENDING_REVIEW 的帖子，
+     * 响应里带 {@code pendingReview: true} 和 {@code status}，前端据此显示「审核中 · 仅自己可见」。
+     * 别人（含游客）读待审帖仍是 404 —— 否则等于没审。
+     */
+    Map<String, Object> publicPost(String postId, CommunityUser viewer, HttpServletRequest request) {
         PostRecord post = requirePost(postId);
-        if (!"APPROVED".equals(post.status)) throw new CommunityException(404, 49001, "post not found");
-        // 2026-12-03：原来是「同一指纹一辈子只算一次」，浏览量永远停在 1，
-        // 看板上「0 阅读 1 阅读」毫无变化。改成按 30 分钟时间桶去重：
-        // 同一个人隔一会儿再来算新的一次，刷屏也不会灌水。
-        String viewBucket = String.valueOf(java.time.Instant.now().getEpochSecond() / 1800L);
-        if (postViewFingerprints.add(postId + ":" + accessFingerprint(request) + "#" + viewBucket)) post.viewCount++;
-        return postView(post, false);
+        String viewerId = viewer == null ? null : viewer.userId();
+        boolean authorSelf = "PENDING_REVIEW".equals(post.status)
+                && viewerId != null
+                && post.author != null
+                && viewerId.equals(String.valueOf(post.author.get("userId")));
+        if (!"APPROVED".equals(post.status) && !authorSelf) {
+            throw new CommunityException(404, 49001, "post not found");
+        }
+        // 待审帖不记浏览：作者自己刷自己的稿不该攒阅读数。
+        if (!authorSelf) {
+            // 2026-12-03：原来是「同一指纹一辈子只算一次」，浏览量永远停在 1，
+            // 看板上「0 阅读 1 阅读」毫无变化。改成按 30 分钟时间桶去重：
+            // 同一个人隔一会儿再来算新的一次，刷屏也不会灌水。
+            String viewBucket = String.valueOf(java.time.Instant.now().getEpochSecond() / 1800L);
+            if (postViewFingerprints.add(postId + ":" + accessFingerprint(request) + "#" + viewBucket)) post.viewCount++;
+        }
+        Map<String, Object> view = postView(post, false);
+        if (authorSelf) view.put("pendingReview", true);
+        return view;
     }
 
     /** 当前用户是否点过这条帖子的赞。键格式与 setPostLike 一致：userId + ":POST:" + postId。 */
@@ -1289,19 +1309,19 @@ class CommunityStore {
         requireOwner(actor, post.authorUserId(), 49001);
         ensureCanWritePost(actor);
         if (!Set.of("DRAFT", "NEEDS_CHANGES", "PENDING_REVIEW").contains(post.status)) throw new CommunityException(409, 49011, "post state denied");
-        // 2026-12-09 花蝉：「管理员发的帖子应该只需要过敏感词检查之后就可以直接发布，
-        // 不需要另外的管理员审核」。
-        // 判据跟评论一致（CommentModeration 三级），但发布口径不同：
-        //   明确违规 → 拒绝且不入库；
-        //   STAFF（HELPER/ADMIN/OWNER）且只到「可疑」以下 → 直接 APPROVED，自己不审自己；
-        //   普通用户、或 STAFF 命中可疑词 → 仍进 PENDING_REVIEW 走人工。
-        // STAFF 命中可疑词不自动放行，是因为他们发的东西曝光权重更高，误发代价更大。
+        // 2026-12-09 花蝉：「普通用户的帖子如果没有敏感词也可以直接发布的，
+        // 有存疑的才需要交给管理员审核，不然这样发出去的消息到别人看到太慢了」。
+        // 所以这里不再按角色分叉，跟评论用同一套三级判定：
+        //   明确违规（BLOCK）→ 拒绝且不入库；
+        //   可疑（REVIEW）  → PENDING_REVIEW，进人工队列；
+        //   正常（PASS）    → 直接 APPROVED，谁发都一样。
+        // 早先那版「STAFF 才直发」的规则作废 —— 它让普通用户每条都排人工，
+        // 一个纯分享帖也要等管理员上线才有人看见。
         CommentModeration.Verdict verdict = CommentModeration.check(post.title + "\n" + post.body);
         if (verdict.blocked()) {
             throw new CommunityException(400, 49024, "帖子包含违规内容，请修改后再发");
         }
-        boolean selfPublish = actor != null && actor.roles() != null && isStaff(actor) && !verdict.needsReview();
-        post.status = selfPublish ? "APPROVED" : "PENDING_REVIEW";
+        post.status = verdict.needsReview() ? "PENDING_REVIEW" : "APPROVED";
         post.submittedAt = nowIso();
         post.updatedAt = nowIso();
         // lastPostAt 选在 submit 写，不选建草稿：

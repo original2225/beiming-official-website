@@ -143,10 +143,14 @@ class CommunityEngagementCoreContractHardeningGapTest {
         JsonNode post = performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("member-user-1-token")),
                 postBody("board-general", idempotencyKey), 201);
         String postId = post.at("/data/postId").asText();
-        performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
+        JsonNode submitted = performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
                 Map.of("idempotencyKey", idempotencyKey + "-submit"), 200);
-        performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve").header("Authorization", bearer("helper-token")),
-                reviewBody(idempotencyKey + "-approve"), 200);
+        // 2026-12-09：正常内容 submit 即 APPROVED，只有「可疑」内容才进人工；
+        // 这些用例要的是一个已发布帖子，所以只对待审的才补一次审核动作。
+        if ("PENDING_REVIEW".equals(submitted.at("/data/status").asText())) {
+            performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve").header("Authorization", bearer("helper-token")),
+                    reviewBody(idempotencyKey + "-approve"), 200);
+        }
         return postId;
     }
 

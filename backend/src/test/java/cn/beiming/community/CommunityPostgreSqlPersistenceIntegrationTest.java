@@ -108,6 +108,12 @@ class CommunityPostgreSqlPersistenceIntegrationTest {
         assertThat(post.at("/data/status").asText()).isEqualTo("DRAFT");
         String postId = post.at("/data/postId").asText();
 
+        // 2026-12-09：正常内容 submit 即 APPROVED，不会再走人工审核，
+        // 这条用例要核的是「审核动作也真落库（含 COMMUNITY_POST_APPROVED 审计）」，所以留一条可疑正文。
+        Map<String, Object> suspicious = new LinkedHashMap<>(postBody(boardId, "unused-for-patch"));
+        suspicious.put("body", "想一起玩的加我微信 abc12345 详聊。");
+        suspicious.put("idempotencyKey", "patch-" + randomKey());
+        exchange(HttpMethod.PATCH, "/api/v1/community/me/posts/" + postId, bearerHeaders("member-user-1-token", requestId("patch")), suspicious);
         exchange(HttpMethod.POST, "/api/v1/community/me/posts/" + postId + "/submit", bearerHeaders("member-user-1-token", requestId("submit")), Map.of("idempotencyKey", "submit-" + randomKey()));
         exchange(HttpMethod.PATCH, "/api/v1/community/admin/posts/" + postId + "/approve", bearerHeaders("helper-token", requestId("approve")), reviewBody("approve-" + randomKey()));
         JsonNode comment = exchange(HttpMethod.POST, "/api/v1/community/me/posts/" + postId + "/comments", bearerHeaders("member-user-2-token", requestId("comment")), Map.of("body", "PostgreSQL 评论证据", "idempotencyKey", "comment-" + randomKey()));

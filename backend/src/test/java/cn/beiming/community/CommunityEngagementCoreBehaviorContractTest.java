@@ -113,15 +113,13 @@ class CommunityEngagementCoreBehaviorContractTest {
                 Map.of("idempotencyKey", "post-update-1", "title", "更新后的工程建议", "body", "更新后的帖子正文"), 200);
         assertThat(updated.at("/data/title").asText()).isEqualTo("更新后的工程建议");
 
+        // 2026-12-09：正常内容不再排队等人工，submit 即发布（跟评论同一套三级初筛）。
         JsonNode submitted = performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
                 Map.of("idempotencyKey", "post-submit-1"), 200);
-        assertThat(submitted.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
-
-        JsonNode approved = performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve").header("Authorization", bearer("helper-token")),
-                reviewBody("post-approve-1"), 200);
-        assertThat(approved.at("/data/status").asText()).isEqualTo("APPROVED");
+        assertThat(submitted.at("/data/status").asText()).isEqualTo("APPROVED");
 
         JsonNode publicPost = performJson(get("/api/v1/community/posts/" + postId), 200);
+        assertThat(publicPost.at("/data/status").asText()).isEqualTo("APPROVED");
         assertThat(publicPost.at("/data/postId").asText()).isEqualTo(postId);
         assertNoSecrets(publicPost);
 
@@ -308,7 +306,14 @@ class CommunityEngagementCoreBehaviorContractTest {
         assertThat(notified.at("/data/notificationFailure/failureCode").asText()).isEqualTo("49220");
         assertNoSecrets(notified);
 
-        String rollbackPost = createAndSubmit("rollback-post-1");
+        // 2026-12-09 起正常内容 submit 即 APPROVED，不会再进人工队列；
+        // 这条用例要测的是「审核动作失败时状态保持不变」，所以必须让帖子真的处于待审。
+        Map<String, Object> rollbackBody = postBody("board-general", "rollback-post-1");
+        rollbackBody.put("body", "想一起玩的加我微信 abc12345 详聊。");
+        String rollbackPost = performJson(post("/api/v1/community/me/posts")
+                        .header("Authorization", bearer("member-user-1-token")), rollbackBody, 201)
+                .at("/data/postId").asText();
+        assertThat(submitPost(rollbackPost, "rollback-post-1-submit")).isEqualTo("PENDING_REVIEW");
         performJson(patch("/api/v1/community/admin/posts/" + rollbackPost + "/approve")
                         .header("Authorization", bearer("helper-token"))
                         .header("X-Test-Fail-Audit", "true"),
@@ -348,6 +353,10 @@ class CommunityEngagementCoreBehaviorContractTest {
         return performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("member-user-1-token")), postBody(boardId, idempotencyKey), 201);
     }
 
+    private JsonNode createPostAs(String token, String boardId, String idempotencyKey) throws Exception {
+        return performJson(post("/api/v1/community/me/posts").header("Authorization", bearer(token)), postBody(boardId, idempotencyKey), 201);
+    }
+
     private String createAndSubmit(String idempotencyKey) throws Exception {
         String postId = createPost("board-general", idempotencyKey).at("/data/postId").asText();
         submitPost(postId, idempotencyKey + "-submit");
@@ -358,15 +367,23 @@ class CommunityEngagementCoreBehaviorContractTest {
         return approvePost(createAndSubmit(idempotencyKey));
     }
 
+    /**
+     * 2026-12-09 起正常内容 submit 即 APPROVED，不再需要人工审核；
+     * 这些用例要的是「一个已发布的帖子」，所以这里幂等：已是 APPROVED 就直接返回。
+     */
     private String approvePost(String postId) throws Exception {
+        String status = performJson(get("/api/v1/community/posts/" + postId), 200).at("/data/status").asText();
+        if ("APPROVED".equals(status)) {
+            return postId;
+        }
         performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve").header("Authorization", bearer("helper-token")),
                 reviewBody(postId + "-approve"), 200);
         return postId;
     }
 
-    private void submitPost(String postId, String idempotencyKey) throws Exception {
-        performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
-                Map.of("idempotencyKey", idempotencyKey), 200);
+    private String submitPost(String postId, String idempotencyKey) throws Exception {
+        return performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
+                Map.of("idempotencyKey", idempotencyKey), 200).at("/data/status").asText();
     }
 
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
@@ -428,37 +445,56 @@ class CommunityEngagementCoreBehaviorContractTest {
     }
 
     /**
-     * 2026-12-09 花蝉：管理员发帖过敏感词即直接发布，不再自己审自己。
+     * 2026-12-09 花蝉：普通用户发帖，没有敏感词也直接发布；只有存疑的才交人工。
      *
-     * <p>三条必须同时成立，否则这个改动就等于开了个后门：
-     * HELPER 正常内容 → APPROVED；普通用户正常内容 → 仍 PENDING_REVIEW；
-     * 任何人命中明确违规词 → 400 且不入库。
+     * <p>四条必须同时成立，否则这个改动不是「提速」而是「开闸」：
+     * 普通用户正常内容 → APPROVED（这是本轮的核心诉求）；
+     * 普通用户命中可疑词（留联系方式）→ 仍 PENDING_REVIEW；
+     * 任何人命中明确违规 → 400 且不入库；
+     * 直发的帖子必须真的能查到，否则「直接发布」只是状态好看。
      */
     @Test
-    @DisplayName("STAFF 发帖过敏感词即直接发布，普通用户仍待审，违规内容一律拒绝")
-    void staffPostPublishesDirectlyWhileMemberStillNeedsReview() throws Exception {
-        String boardId = createBoard("staff-direct").at("/data/boardId").asText();
+    @DisplayName("普通用户发帖过敏感词即直接发布，可疑内容才进人工，违规一律拒绝")
+    void cleanMemberPostPublishesDirectlyWhileSuspiciousNeedsReview() throws Exception {
+        String boardId = createBoard("member-direct").at("/data/boardId").asText();
 
-        JsonNode staffPost = performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("helper-token")),
-                postBody(boardId, "staff-direct-post"), 201);
-        String staffPostId = staffPost.at("/data/postId").asText();
-        JsonNode staffSubmitted = performJson(post("/api/v1/community/me/posts/" + staffPostId + "/submit")
-                .header("Authorization", bearer("helper-token")), Map.of("idempotencyKey", "staff-direct-submit"), 200);
-        assertThat(staffSubmitted.at("/data/status").asText()).isEqualTo("APPROVED");
-        // 直发的帖子必须真的在公开列表里，否则「直接发布」只是状态好看
-        assertThat(performJson(get("/api/v1/community/posts/" + staffPostId), 200)
+        // 1. 普通用户，正常内容 → 直接发布
+        String cleanId = createPost(boardId, "member-clean-post").at("/data/postId").asText();
+        JsonNode cleanSubmitted = performJson(post("/api/v1/community/me/posts/" + cleanId + "/submit")
+                .header("Authorization", bearer("member-user-1-token")), Map.of("idempotencyKey", "member-clean-submit"), 200);
+        assertThat(cleanSubmitted.at("/data/status").asText()).isEqualTo("APPROVED");
+        // 公开接口读得到，才算真的发出去了
+        assertThat(performJson(get("/api/v1/community/posts/" + cleanId), 200)
                 .at("/data/status").asText()).isEqualTo("APPROVED");
 
-        // 普通用户不受影响
-        String memberPostId = createPost(boardId, "member-still-review").at("/data/postId").asText();
-        assertThat(performJson(post("/api/v1/community/me/posts/" + memberPostId + "/submit")
-                .header("Authorization", bearer("member-user-1-token")), Map.of("idempotencyKey", "member-still-review-submit"), 200)
+        // 2. 普通用户，正文留联系方式 → 可疑，进人工
+        Map<String, Object> suspicious = postBody(boardId, "member-suspicious-post");
+        suspicious.put("body", "想一起玩的加我微信 abc12345 详聊。");
+        String suspiciousId = performJson(post("/api/v1/community/me/posts")
+                .header("Authorization", bearer("member-user-1-token")), suspicious, 201).at("/data/postId").asText();
+        assertThat(performJson(post("/api/v1/community/me/posts/" + suspiciousId + "/submit")
+                .header("Authorization", bearer("member-user-1-token")), Map.of("idempotencyKey", "member-suspicious-submit"), 200)
                 .at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        // 待审帖作者自己必须能打开（带 pendingReview 标记），否则他会以为发丢了然后重复提交；
+        // 别人和游客读同一条仍是 404，否则等于没审。
+        JsonNode selfView = performJson(get("/api/v1/community/posts/" + suspiciousId)
+                .header("Authorization", bearer("member-user-1-token")), 200);
+        assertThat(selfView.at("/data/pendingReview").asBoolean()).isTrue();
+        assertThat(selfView.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        performJson(get("/api/v1/community/posts/" + suspiciousId)
+                .header("Authorization", bearer("member-user-2-token")), 404);
+        performJson(get("/api/v1/community/posts/" + suspiciousId), 404);
 
-        // STAFF 也不能绕过明确违规
-        Map<String, Object> blocked = postBody(boardId, "staff-blocked-post");
+        // 3. STAFF 也走同一套规则，不因为角色被特殊对待
+        String staffId = createPostAs("helper-token", boardId, "staff-clean-post").at("/data/postId").asText();
+        assertThat(performJson(post("/api/v1/community/me/posts/" + staffId + "/submit")
+                .header("Authorization", bearer("helper-token")), Map.of("idempotencyKey", "staff-clean-submit"), 200)
+                .at("/data/status").asText()).isEqualTo("APPROVED");
+
+        // 4. 明确违规谁发都拒绝
+        Map<String, Object> blocked = postBody(boardId, "member-blocked-post");
         blocked.put("body", "需要代开发票的联系我，价格好商量。");
-        performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("helper-token")), blocked, 400, 49024);
+        performJson(post("/api/v1/community/me/posts").header("Authorization", bearer("member-user-1-token")), blocked, 400, 49024);
     }
 
     private Map<String, Object> reviewBody(String idempotencyKey) {

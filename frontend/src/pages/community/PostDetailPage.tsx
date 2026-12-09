@@ -606,6 +606,17 @@ export function PostDetailPage() {
 
       {!loading && post && (
         <article className="flex flex-col gap-5">
+          {/* 2026-12-09：发帖改成「机器初筛通过就直发」后，普通用户也可能有帖子停在待审。
+              作者本人现在能打开自己那条（后端回 pendingReview: true），这里必须明说，
+              否则他会以为帖子已经公开、只是没人理。 */}
+          {postStatus === 'PENDING_REVIEW' && (
+            <div
+              className="rounded-lg border border-ochre/25 border-l-2 border-l-ochre bg-ochre/[0.09] px-4 py-2 text-sm text-text-secondary"
+              style={{ boxShadow: 'var(--shadow-1)' }}
+            >
+              审核中 · 仅自己可见。内容里可能有联系方式或链接之类需要人工确认的东西，管理员确认后就会对所有人公开。
+            </div>
+          )}
           <InkBanner
             title={post.title}
             seal="文"

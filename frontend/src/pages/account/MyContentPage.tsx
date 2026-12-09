@@ -217,7 +217,9 @@ export function MyContentPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline gap-2">
-                      {post.status === 'APPROVED' ? (
+                      {/* 2026-12-09：待审帖作者本人现在也能打开（后端回 pendingReview + 仅作者可见），
+                          所以它也做成链接 —— 点进去能看到「审核中 · 仅自己可见」，比干看着状态猜强。 */}
+                      {post.status === 'APPROVED' || post.status === 'PENDING_REVIEW' ? (
                         <Link
                           to={ROUTES.POST.replace(':postId', post.postId)}
                           className="truncate text-[15px] font-medium text-text-primary underline-offset-4 hover:text-ochre hover:underline"

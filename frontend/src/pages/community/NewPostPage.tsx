@@ -172,9 +172,9 @@ export function NewPostPage() {
       if (postId) {
         try {
           const submitted = await submitPost(postId)
-          // 2026-12-09：STAFF 发帖过敏感词即直接发布，不再自己审自己，
-          // 所以提示语要按后端回的状态分开说 —— 一律说「审核通过后会出现」
-          // 会让管理员发完帖在列表里找不到、以为丢了。
+          // 2026-12-09：发帖改成「机器初筛通过就直发」——普通用户和管理员同一套规则，
+          // 只有存疑内容才进人工。提示语必须按后端回的 status 分开说，
+          // 一律说「审核通过后会出现」会让直发的作者在列表里找不到、以为丢了。
           const status = (submitted as { status?: string } | null)?.status
           if (status === 'APPROVED') {
             setSelfPublished(true)

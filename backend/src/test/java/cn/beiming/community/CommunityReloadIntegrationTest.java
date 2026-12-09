@@ -117,6 +117,12 @@ class CommunityReloadIntegrationTest {
 
         Map<String, Object> submitBody = new LinkedHashMap<>();
         submitBody.put("idempotencyKey", "reload-submit-" + UUID.randomUUID());
+        // 2026-12-09：正常内容 submit 即 APPROVED，不再走人工审核；
+        // 这条用例要验证「审核动作产生的状态能活过模块重建」，所以先用可疑正文让它停在待审。
+        Map<String, Object> patchBody = new LinkedHashMap<>(postBody);
+        patchBody.put("body", "想一起玩的加我微信 abc12345 详聊。");
+        patchBody.put("idempotencyKey", "reload-patch-" + UUID.randomUUID());
+        send(HttpMethod.PATCH, "/api/v1/community/me/posts/" + postId, patchBody, "user-token", 200);
         send(HttpMethod.POST, "/api/v1/community/me/posts/" + postId + "/submit", submitBody, "user-token", 200);
 
         // ---- 写入：管理员审核通过 ----

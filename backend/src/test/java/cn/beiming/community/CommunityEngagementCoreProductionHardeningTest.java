@@ -41,6 +41,10 @@ class CommunityEngagementCoreProductionHardeningTest {
                 postBody("board-general", "prod-post-1"), 201);
         String postId = created.at("/data/postId").asText();
 
+        // 2026-12-09：正常内容 submit 即 APPROVED，审核动作不会再被执行，这条用例就测不到控制头了。
+        // 用可疑正文让它停在待审，审核动作才会真的走一遍（这条用例验的是「生产环境忽略测试控制头」）。
+        performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
+                Map.of("body", "想一起玩的加我微信 abc12345 详聊。", "idempotencyKey", "prod-post-suspicious"), 200);
         performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
                 Map.of("idempotencyKey", "prod-submit-1"), 200);
         JsonNode approved = performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve")

@@ -81,14 +81,20 @@ class CommunityEngagementCoreExhaustiveContractTest {
         String postId = created.at("/data/postId").asText();
         performJson(patch("/api/v1/community/admin/posts/" + postId + "/approve").header("Authorization", bearer("helper-token")),
                 reviewBody("draft-approve-denied"), 409, 49011);
-        submitPost(postId, "state-post-submit-1");
+        // 2026-12-09：正常内容 submit 即 APPROVED，状态机后半段（不可改 / 退回 / 再批准）就测不到了。
+        // 这条用例专门覆盖审核流转，所以故意留一条可疑内容让它停在 PENDING_REVIEW。
+        performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
+                Map.of("body", "想一起玩的加我微信 abc12345 详聊。", "idempotencyKey", "state-post-suspicious"), 200);
+        assertThat(submitPost(postId, "state-post-submit-1")).isEqualTo("PENDING_REVIEW");
         performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
                 Map.of("title", "待审不可改", "idempotencyKey", "pending-update-denied"), 409, 49011);
         performJson(patch("/api/v1/community/admin/posts/" + postId + "/request-changes").header("Authorization", bearer("helper-token")),
                 reviewBody("request-changes-1"), 200);
         performJson(patch("/api/v1/community/me/posts/" + postId).header("Authorization", bearer("member-user-1-token")),
-                Map.of("body", "按审核意见修改", "idempotencyKey", "needs-changes-update"), 200);
-        submitPost(postId, "needs-changes-submit");
+                Map.of("body", "按审核意见修改，想加我微信 abc12345 详聊。", "idempotencyKey", "needs-changes-update"), 200);
+        // 这条用例覆盖「退回 → 修改 → 重投 → 批准」整条审核流转，所以正文仍留可疑词；
+        // 若改成正常内容，submit 就直接 APPROVED，后面的 approve 会 409（2026-12-09 新规则）。
+        assertThat(submitPost(postId, "needs-changes-submit")).isEqualTo("PENDING_REVIEW");
         approvePost(postId, "needs-changes-approve");
         performJson(patch("/api/v1/community/me/posts/" + postId + "/withdraw").header("Authorization", bearer("member-user-1-token")),
                 Map.of("reason", "公开后不能撤回", "idempotencyKey", "withdraw-approved-denied"), 409, 49011);
@@ -242,8 +248,11 @@ class CommunityEngagementCoreExhaustiveContractTest {
     private String createAndApprove(String idempotencyKey) throws Exception {
         JsonNode post = createPost("board-general", idempotencyKey);
         String postId = post.at("/data/postId").asText();
-        submitPost(postId, idempotencyKey + "-submit");
-        approvePost(postId, idempotencyKey + "-approve");
+        // 2026-12-09：正常内容 submit 即 APPROVED，只有「可疑」内容才进人工；
+        // 这些用例要的是一个已发布帖子，所以只对待审的才补一次审核动作。
+        if ("PENDING_REVIEW".equals(submitPost(postId, idempotencyKey + "-submit"))) {
+            approvePost(postId, idempotencyKey + "-approve");
+        }
         return postId;
     }
 
@@ -266,9 +275,9 @@ class CommunityEngagementCoreExhaustiveContractTest {
         return commentId;
     }
 
-    private void submitPost(String postId, String idempotencyKey) throws Exception {
-        performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
-                Map.of("idempotencyKey", idempotencyKey), 200);
+    private String submitPost(String postId, String idempotencyKey) throws Exception {
+        return performJson(post("/api/v1/community/me/posts/" + postId + "/submit").header("Authorization", bearer("member-user-1-token")),
+                Map.of("idempotencyKey", idempotencyKey), 200).at("/data/status").asText();
     }
 
     private void approvePost(String postId, String idempotencyKey) throws Exception {
