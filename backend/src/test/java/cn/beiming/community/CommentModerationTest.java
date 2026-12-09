@@ -29,15 +29,29 @@ class CommentModerationTest {
         // 插空格、加符号、全角，都先归一化再判定
         assertThat(CommentModeration.check("代 开 发 票，需要的联系").blocked()).isTrue();
         assertThat(CommentModeration.check("傻 * 逼 一样的问题").needsReview()).isTrue();
-        assertThat(CommentModeration.check("ｈｔｔｐ://example.com/a").needsReview()).isTrue();
+        // 2026-12-09：外链不再算可疑，全角也一样放行
+        assertThat(CommentModeration.check("ｈｔｔｐ://example.com/a").needsReview()).isFalse();
     }
 
     @Test
     void suspiciousCommentsGoToHumanReview() {
         assertThat(CommentModeration.check("有意者加我微信详聊").needsReview()).isTrue();
         assertThat(CommentModeration.check("我的企鹅 123456789").needsReview()).isTrue();
-        assertThat(CommentModeration.check("看这里 https://t.cn/abc123").needsReview()).isTrue();
         assertThat(CommentModeration.check("aaaaaaaaaaaaaaaa").needsReview()).isTrue();
+    }
+
+    /**
+     * 2026-12-09 花蝉定的：链接本身不是风险信号，外链从「可疑」里摘掉了。
+     * MC 社区里贴 mod 站、GitHub、资源站是日常，拦掉等于把正常分享也排队。
+     */
+    @Test
+    void plainLinksDoNotTriggerReview() {
+        assertThat(CommentModeration.check("这个模组在 mcmod.cn 上有，搜名字就找到了").needsReview()).isFalse();
+        assertThat(CommentModeration.check("官网 github.com 上有开源代码吗").needsReview()).isFalse();
+        assertThat(CommentModeration.check("刚看了个红石塔教程 bilibili.com/video/BV1xx411c7mD").needsReview()).isFalse();
+        assertThat(CommentModeration.check("看这里 https://t.cn/abc123").needsReview()).isFalse();
+        // 但「链接 + 加我微信」这种引流式写法仍然进人工
+        assertThat(CommentModeration.check("加我微信 abc12345，点这里 https://t.cn/abc123").needsReview()).isTrue();
     }
 
     @Test

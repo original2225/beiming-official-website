@@ -245,13 +245,21 @@ class CommunityRequestDatabaseFlowIntegrationTest {
                 Map.of("idempotencyKey", purpose + "-submit-" + randomKey())
         );
         assertThat(submitted.statusCode()).isEqualTo(200);
-        TestHttpResponse approved = exchange(
-                HttpMethod.PATCH,
-                "/api/v1/community/admin/posts/" + postId + "/approve",
-                bearerHeaders("helper-token", "req-setup-approve-" + purpose + "-" + FLOW_ID),
-                reviewBody(purpose + "-approve-" + randomKey())
-        );
-        assertThat(approved.statusCode()).isEqualTo(200);
+        // 2026-12-09 起普通用户正常内容提交即 APPROVED（只按敏感词三级初筛，不按角色）。
+        // 这里本来的目的只是「先造一条已发布帖子」去验证评论/举报链路，不测审核流程，
+        // 所以按实际状态走：只有真的停在待审才补一次审核，已直发就直接返回。
+        String status = objectMapper.readTree(submitted.body()).at("/data/status").asText();
+        if ("PENDING_REVIEW".equals(status)) {
+            TestHttpResponse approved = exchange(
+                    HttpMethod.PATCH,
+                    "/api/v1/community/admin/posts/" + postId + "/approve",
+                    bearerHeaders("helper-token", "req-setup-approve-" + purpose + "-" + FLOW_ID),
+                    reviewBody(purpose + "-approve-" + randomKey())
+            );
+            assertThat(approved.statusCode()).isEqualTo(200);
+        } else {
+            assertThat(status).isEqualTo("APPROVED");
+        }
         return postId;
     }
 
