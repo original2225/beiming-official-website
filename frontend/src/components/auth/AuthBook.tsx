@@ -302,21 +302,9 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
     <div className="fixed inset-0 z-50 flex overflow-y-auto py-6">
       <div className="auth-backdrop" onClick={onClose} />
 
-      {/* 墨边位移贴图：feTurbulence 生成噪声、feDisplacementMap 把圆边揉成墨边。
-          三套不同 seed / 频率，给不同墨核用 —— 所有核共用一套噪声时，边缘会长得一模一样，
-          叠在一起又变成一个大圆。filterUnits=userSpaceOnUse 给足范围，否则墨边被裁。 */}
-      <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
-        {[
-          { id: 'bm-ink-displace-a', seed: 11, freq: '0.009 0.014', scale: 96 },
-          { id: 'bm-ink-displace-b', seed: 29, freq: '0.013 0.008', scale: 110 },
-          { id: 'bm-ink-displace-c', seed: 47, freq: '0.006 0.011', scale: 84 },
-        ].map((f) => (
-          <filter key={f.id} id={f.id} filterUnits="userSpaceOnUse" x="-900" y="-900" width="2700" height="2700">
-            <feTurbulence type="fractalNoise" baseFrequency={f.freq} numOctaves="4" seed={f.seed} result="bm-noise" />
-            <feDisplacementMap in="SourceGraphic" in2="bm-noise" scale={f.scale} xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        ))}
-      </svg>
+      {/* 墨边位移滤镜不在这里定义了 —— 2026-12-11 提到 components/common/InkFilters，
+          由 App.tsx 挂一次。原来写在这儿的版本只有登录/注册页能找到 filter，
+          别处引用 url(#bm-ink-displace-*) 会指空，墨退化成光边圆。 */}
 
       <div
         className="bm-book mx-auto my-auto"

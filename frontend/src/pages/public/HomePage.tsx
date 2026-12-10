@@ -10,6 +10,7 @@ import { WaterDropSidebar } from '../../components/layout/WaterDropSidebar'
 import { AuthBook } from '../../components/auth/AuthBook'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
+import { InkMark } from '../../components/common/InkMark'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuthStore } from '../../store/authStore'
 import * as pub from '../../api/modules/public'
@@ -98,6 +99,12 @@ function HeroSection() {
         className="absolute inset-0"
         style={{ background: 'radial-gradient(ellipse 62% 52% at 50% 42%, rgba(8, 12, 18, .66), rgba(8, 12, 18, .30) 46%, transparent 76%)' }}
       />
+      {/* 落墨（2026-12-11）：首页是深色视差页，没有纸，而且背景是像素风景 ——
+          白雾实测两版都被读成「脏斑」（边缘体现不出体积，只是把方块糊成灰）。
+          改用同一套核生成的**不规则暗**压在标题区：絮状边、浓淡不均，
+          读作云影而不是灰块，也顶替了下面那个正圆压暗的一部分。
+          尺寸与不透明度偏保守，属「待花蝉定」。 */}
+      <InkMark tone="shade" size={980} opacity={0.5} className="left-1/2 top-[41%] -translate-x-1/2 -translate-y-1/2" />
       <div className="relative z-10 text-center w-full px-6 py-24">
         {/* 标题底（2026-12-08 初版）曾被做成一块半透明矩形墨牌；同日花蝉看到截图后指出
             「黑框太明显，与背景不协调」—— 灰瓦背景上出现硬边方块，比原来更抢眼。

@@ -1340,6 +1340,50 @@ nav.bm-nav:not(.bm-nav-overlay) {
   .bm-ink-lobe--1 { filter: url(#bm-ink-displace-b); }
   .bm-ink-lobe--2 { filter: url(#bm-ink-displace-c); }
 
+  /* 暗底上的墨（2026-12-11）：
+     深色门面页（首页视差、未登录页）没有纸，黑墨落上去等于看不见。
+     同一套核，颜色翻成宣纸白 —— 暗处能读到的只有「月白/雾气」，这也正是水墨里
+     「留白」在暗底上的对应。颜色全部由 rice token 经 color-mix 得到，不新增 hex。
+     遮罩与滤镜原样复用，所以边缘依旧是絮状、依旧由 2~3 个核咬合。 */
+  /* 亮底照片上的墨（2026-12-11）：像素风景上铺白雾会被读成「脏斑」（实测两版），
+     但水墨里本来就有一路是「浓墨压暗」。用同一套核生成**不规则的暗**，
+     替换/叠在正圆压暗之上 —— 边缘絮状、浓淡不均，读作云影或阴影，
+     而不是一块被羽化的灰。这也符合 2026-12-08 那条教训：
+     有纹理的背景上要「羽化的暗」，不要「硬边的块」。 */
+  .ink-mark--shade .bm-ink-lobe {
+    background:
+      radial-gradient(circle at 50% 47%,
+        color-mix(in srgb, var(--color-ink-900) 72%, transparent) 0%,
+        color-mix(in srgb, var(--color-ink-900) 72%, transparent) 46%,
+        color-mix(in srgb, var(--color-ink-900) 48%, transparent) 68%,
+        color-mix(in srgb, var(--color-ink-900) 25%, transparent) 82%,
+        color-mix(in srgb, var(--color-ink-900) 10%, transparent) 95%,
+        transparent 99%),
+      radial-gradient(circle at 50% 47%,
+        transparent 0 56%,
+        color-mix(in srgb, var(--color-ink-900) 36%, transparent) 66%,
+        transparent 76%),
+      radial-gradient(circle at 42% 58%, color-mix(in srgb, var(--color-ink-600) 28%, transparent) 0%, transparent 72%),
+      radial-gradient(circle at 59% 40%, color-mix(in srgb, var(--color-ink-800) 24%, transparent) 0%, transparent 62%);
+  }
+
+  .ink-mark--dark .bm-ink-lobe {
+    background:
+      radial-gradient(circle at 50% 47%,
+        color-mix(in srgb, var(--color-rice-50) 62%, transparent) 0%,
+        color-mix(in srgb, var(--color-rice-50) 62%, transparent) 46%,
+        color-mix(in srgb, var(--color-rice-50) 40%, transparent) 68%,
+        color-mix(in srgb, var(--color-rice-50) 22%, transparent) 82%,
+        color-mix(in srgb, var(--color-rice-50) 9%, transparent) 95%,
+        transparent 99%),
+      radial-gradient(circle at 50% 47%,
+        transparent 0 56%,
+        color-mix(in srgb, var(--color-rice-50) 30%, transparent) 66%,
+        transparent 76%),
+      radial-gradient(circle at 42% 58%, color-mix(in srgb, var(--color-indigo-light) 22%, transparent) 0%, transparent 72%),
+      radial-gradient(circle at 59% 40%, color-mix(in srgb, var(--color-ochre) 14%, transparent) 0%, transparent 62%);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .bm-ink { transition: none; }
   }
