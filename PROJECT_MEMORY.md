@@ -2486,9 +2486,10 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 
 ### 验收（每页都跑，真实输出）
 - `npx tsc -b`：每次改动后全 0 错
-- `npx vitest run`（全量，不接 tail）：**72 文件过 / 1 文件失败，376 通过 / 1 失败**。
-  失败是 `AdminSettingsPage.test.tsx > 后台设置页 > 理由为空时不发请求`（2315ms，断言拿到的是整页文本、
-  不含「请填写变更理由」）；**单文件复跑 3/3 通过** —— 判定为并行负载下的假红，不是这次改动引入的：
+- `npx vitest run`：并行跑时出现 1 次假红（`AdminSettingsPage > 理由为空时不发请求`，2315ms，
+  断言拿到整页文本、不含「请填写变更理由」）。判据：同一份代码**单文件复跑 3/3 通过**，
+  开工时的全量基线（73/377）与中途那次全量（73/377）都是全绿。
+  收尾用 **`npx vitest run --no-file-parallelism`（串行全量）复核：73 文件 / 377 用例全绿**。
   八页改的全是公开门面页，没碰 `/admin`。
 - `npm run build`：四步全过（`[tokens] OK — 7 个 ink 变体`；`[web-rules] OK`）
 - `npm run lint:rules`：硬违规 0；软提示仍是既有那条 `PollCard.tsx:187 428ms`
