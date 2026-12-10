@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Hash, LayoutGrid, Plus, Search, Shield, Vote, X } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
+import { InkMark } from '../../components/common/InkMark'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
@@ -72,7 +73,11 @@ export function BoardListPage() {
 
   return (
     <PageLayout variant="public">
-      <InkBanner
+      {/* 落墨（2026-12-11）：社区页头已经是 InkBanner（纸纹 + 远山），
+          加整团墨会跟远山打架。所以只让一小角墨压在横幅右上角，
+          像墨落在纸角上 —— 尺寸/浓度保守，属「待花蝉定」。 */}
+      <div className="relative">
+        <InkBanner
         title="社区"
         seal="社"
         subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
@@ -132,6 +137,8 @@ export function BoardListPage() {
           </div>
         }
       />
+        <InkMark tone="auto" size={220} opacity={0.1} className="right-[-2%] top-[-14px]" />
+      </div>
 
       {/* 板块搜索：走后端 keyword（名称 / slug 双匹配）。板块多了才看得出用处，
           但现在就摆上，比日后被人问「为什么社区不能搜」好。 */}
