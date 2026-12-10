@@ -134,10 +134,15 @@
   /* 磨砂颗粒。backdrop-filter 只糊背景，表面不加颗粒就是光滑塑料。 */
   --glass-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23g)' opacity='0.085'/></svg>");
 
-  /* 宣纸 */
-  --color-rice-50: #F7F5F0;
-  --color-rice-100: #EDE8DD;
-  --color-rice-200: #E0D8C8;
+  /* 宣纸（2026-12-10 花蝉：要「宣纸的白 + 一点暖」，不是米黄卡纸）
+     三档是宣纸的三种状态：纸白 / 纸面 / 压深一档的页底。
+     色相没动（≈86°，还是同一个暖），动的是亮度与色度：
+     旧 #EDE8DD 在 OKLCH 是 L .932 / C .0156，比宣纸暗一档、色度多一半；
+     现在是 L .940 / C .0120 —— 黄还在，但不是「晒过的牛皮纸」。
+     改这三个数，纸色主题与登录页一起变（.paper-light 的 surface 系引用它们）。 */
+  --color-rice-50: #F8F7F3;
+  --color-rice-100: #EFEBE2;
+  --color-rice-200: #E2DCD0;
 
   /* 点缀 */
   --color-cinnabar: #B93A3A;
@@ -152,7 +157,7 @@
      原来在 6 个文件里各写一遍 hex，改一处漏五处。 */
   --color-paper-ink: #1F2A30;       /* 浅纸上的主文字（原 #1F2A30） */
   --color-paper-muted: #6B7B85;     /* 浅纸上的次要文字 / 占位（原 #6B7B85） */
-  --color-paper-bg: #FCFCF8;        /* 拆信纸卡面（原 #FCFCF8） */
+  --color-paper-bg: #FCFBF7;        /* 拆信纸卡面（原 #FCFCF8） */
   --color-jade-deep: #3F7F68;       /* 浅纸上的成功文字（原 #3F7F68，比 --color-jade 深，白底才够对比） */
   /* 深色顶栏里的次一级导航文字（原 #CFCABE）：比 text-secondary 再冷一点，
      压住「像可点按钮」的米黄感。 */
@@ -166,8 +171,8 @@
   /* 浅纸上的错误文字：原 #B93A3A 压在 10% 朱砂底上只有 4.4:1（2026-12-08）。 */
   --color-danger-paper: #9B2B2B;
   /* 拆信纸的两端渐变（原 TearSheet.tsx 内联）与浅色主色的 33% 描边 */
-  --color-tear-top: #FFFDF4;
-  --color-tear-bottom: #E8E1CE;
+  --color-tear-top: #FEFDF8;
+  --color-tear-bottom: #E9E4D8;
   --color-indigo-border: #2E5A6B55;
 
   /* 墨色（2026-12-08 登录卡「墨迹渗开」用）：
@@ -626,10 +631,14 @@
  */
 .paper-light {
   /* 表面 */
-  --color-surface: #EDE8DD;          /* 宣纸底 */
-  --color-surface-light: #F7F5F0;    /* 米白，卡片悬停 */
-  --color-surface-dark: #E0D8C8;     /* 页面底色（比纸面略深一档） */
-  --color-surface-glass: #F7F5F0B8;
+  /* 纸面三档直接引用宣纸变量（2026-12-10）：
+     以前这里是三份独立的 hex，登录页用的是 :root 的 --color-rice-100，
+     改一处漏一处就会出现「登录页还是米黄、别的页已经变白」。
+     现在宣纸只在 rice 三档定义一次，这里只做映射。 */
+  --color-surface: var(--color-rice-100);      /* 宣纸底 */
+  --color-surface-light: var(--color-rice-50); /* 纸白，卡片悬停 */
+  --color-surface-dark: var(--color-rice-200); /* 页面底色（比纸面略深一档） */
+  --color-surface-glass: #F8F7F3B8;
   /* 纸面主题才是"白玻璃"：宣纸底没有彩光可透，得让卡片自带白度 */
   --glass-tint: rgba(255, 255, 255, 0.62);
   --glass-tint-end: rgba(255, 255, 255, 0.32);
@@ -654,7 +663,7 @@
      冷白感去掉大半，仍读得出一张压在上面的纸。层次主要靠 rounded-lg +
      post-card-paper 的阴影，不再单靠底色差。
      深色主题的 #363636 不动。 */
-  --color-surface-elevated: #FAF8F3;
+  --color-surface-elevated: #FAF9F6;
 
   /* 纸面上的「墨」：边框、分隔线的基色。@theme 里给的是纸白（供深色主题），
      这里换回墨黑，`border-ink/10` 才是一道真正的淡墨线（2026-12-03 修）。 */
@@ -689,7 +698,9 @@
   --color-indigo-ink: #2E5A6B;
   --color-cinnabar-ink: #A32E2E;
   --color-ochre-ink: #96551F;
-  --color-jade-ink: #3A7D66;
+  /* 2026-12-10 复算：#3A7D66 压在宣纸底其实只有 3.99:1 —— 注释里那个 4.55 是按
+     更亮的 #F7F5F0 算的，纸底比它暗，一直没达标。压到 #357259 = 4.77:1。 */
+  --color-jade-ink: #357259;
 
   /* 描边与高亮：深色下是「白色 8%」，浅色下必须反过来用黑 */
   --color-rim: rgba(26, 26, 26, 0.10);
