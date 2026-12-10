@@ -1067,11 +1067,14 @@ nav.bm-nav:not(.bm-nav-overlay) {
     position: absolute;
     inset: 0;
     /* 2026-12-08 花蝉：原来整页压暗 + 虚化，跟全站的纸面不在一个世界。
-       改成整页纸面，但要比卡片暗两档 —— 否则底下那两张纸的露边
-       跟背景同色，叠纸看不出来（实测背景 (228,223,211) 时露边不可见）。
-       现在是「桌上摊着一叠纸」：桌面最深、叠纸中间、卡面最亮。 */
-    background:
-      radial-gradient(120% 92% at 50% 42%, var(--color-rice-200) 0%, #C9BFA9 62%, #B8AC94 100%);
+       当时改成整页不透明纸面（桌面最深、叠纸中间、卡面最亮）。
+       2026-12-10 花蝉：「登录背景只做背景虚化就行，现在都看不到背景了」——
+       改成「半透明纸色 + 背景虚化」：底下的水墨晕染（InkWashBg）透过纸色看得见，
+       但被 blur 糊掉细节，卡片仍是画面里最亮的一层。
+       注意别再把 background 写成不透明的 —— 一不透明，虚化就等于没做。 */
+    background: rgb(237 232 221 / 0.18);
+    -webkit-backdrop-filter: blur(10px) saturate(105%);
+    backdrop-filter: blur(10px) saturate(105%);
   }
 
   .panel-rice {

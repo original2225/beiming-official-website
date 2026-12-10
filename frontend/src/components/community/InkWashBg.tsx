@@ -1,9 +1,12 @@
 /**
  * 社区浅色主题下的水墨晕染背景
  * 包含：宣纸底纹、墨色/赭石/黛蓝晕染、边角水墨山形装饰
+ *
+ * `strength`：`page`（默认，社区页常驻用，极淡）｜`stage`（登录页等无正文的整屏场景，
+ * 墨团加深一档才看得出来 —— 登录页 2026-12-10 花蝉要求「背景要看得见，只做虚化」）。
  */
-
-export function InkWashBg() {
+export function InkWashBg({ strength = 'page' }: { strength?: 'page' | 'stage' }) {
+  const stage = strength === 'stage'
   return (
     // ⚠ 层级：不能用 -z-10。
     // 父容器（AppShell 的 min-h-screen）带着不透明的 bg-surface-dark，负 z-index 会被
@@ -42,15 +45,15 @@ export function InkWashBg() {
 
       {/* 浓墨晕染 blob */}
       <div
-        className="ink-blob bg-indigo/20 w-[44rem] h-[44rem] -top-24 -left-24"
+        className={`ink-blob w-[44rem] h-[44rem] -top-24 -left-24 ${stage ? 'bg-indigo/40' : 'bg-indigo/20'}`}
         style={{ animationDelay: '0s' }}
       />
       <div
-        className="ink-blob bg-ochre/15 w-[36rem] h-[36rem] top-[25%] -right-24"
+        className={`ink-blob w-[36rem] h-[36rem] top-[25%] -right-24 ${stage ? 'bg-ochre/28' : 'bg-ochre/15'}`}
         style={{ animationDelay: '-7s' }}
       />
       <div
-        className="ink-blob bg-ink-600/10 w-[52rem] h-[52rem] -bottom-32 left-[15%]"
+        className={`ink-blob w-[52rem] h-[52rem] -bottom-32 left-[15%] ${stage ? 'bg-ink-600/26' : 'bg-ink-600/10'}`}
         style={{ animationDelay: '-14s' }}
       />
 

@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthBook } from '../../components/auth/AuthBook'
+import { InkWashBg } from '../../components/community/InkWashBg'
 import { useAuthStore } from '../../store/authStore'
 import { ROUTES } from '../../constants/routes'
 
@@ -32,7 +33,16 @@ export function LoginPage() {
   const close = () => navigate(from, { replace: true })
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center">
+    // relative + isolate：给 InkWashBg 的 z-0 一个层叠上下文，
+    // 否则它的 fixed 层会落到父容器背景之后（同 AppShell 那处注释）。
+    <div
+      className="relative isolate min-h-screen overflow-hidden flex items-center justify-center"
+      style={{ backgroundColor: 'var(--color-rice-100)' }}
+    >
+      {/* 2026-12-10 花蝉：背景要能看见，只做虚化。
+          底层铺全站同一套水墨晕染（stage 档，比社区页常驻那层深一档），
+          虚化交给 .auth-backdrop 的 backdrop-filter。 */}
+      <InkWashBg strength="stage" />
       <AuthBook
         open
         page={mode}

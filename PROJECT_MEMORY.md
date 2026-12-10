@@ -2341,3 +2341,36 @@ PATCH /api/v1/onboarding/me/direction {"reviewDirection":"REDSTONE","serverType"
 （h1 48 / h2 36 / h3 24）。项目在 `index.css` 的 `@theme` 里定义了 `--text-h2: 2.25rem`，
 Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**，所以 `grep dist` 查不到
 不代表类不存在——先查 `index.css` 的 `@theme`。改成 `text-h2` 后实测 36px/700。
+
+---
+
+## 2026-12-10 晚：登录页背景改回「看得见的水墨 + 只做虚化」
+
+### 花蝉的原话与判断
+「登录背景只做背景虚化就行的，现在都看不到背景了」——12-08 为了和全站纸面统一，
+`.auth-backdrop` 被改成**不透明** `radial-gradient`，底下什么都没有，虚化等于没做：
+用户看到的是一块米色平色，「背景」彻底消失。
+
+### 改法（一处 CSS + 两个组件）
+| 落点 | 改动 |
+|---|---|
+| `pages/account/LoginPage.tsx` | 根容器 `bg-surface` 换成 `var(--color-rice-100)` 宣纸底，加 `relative isolate`，挂 `<InkWashBg strength="stage" />` |
+| `components/community/InkWashBg.tsx` | 新增 `strength?: 'page' / 'stage'`；stage 把三团墨从 `indigo/20 · ochre/15 · ink-600/10` 加深到 `40 · 28 · 26`。默认值不变，社区页零影响 |
+| `index.css` `.auth-backdrop` | 不透明渐变 → `rgb(237 232 221 / .18)` + `backdrop-filter: blur(10px) saturate(105%)` |
+
+### 踩坑（复看时别再犯）
+1. **`backdrop-filter` 的前提是「背后有东西」**。背景写成不透明色（或父容器纯色），
+   blur 采样到的就是一个平色，视觉上等于没做。要改虚化先确认背后真有图层。
+2. **InkWashBg 的默认档是给「有正文的常驻页面」的，登录页直接搬会淡到看不见**：
+   墨团本身 alpha 只有 .10–.20，`.ink-blob` 的 keyframes 还把 opacity 压在 .3–.45，
+   再叠一层纸色遮罩 → 只剩「一片均匀米色」。这才有 `stage` 档。
+3. 登录页是独立路由（`app/router.tsx:182`，不在 AppShell 里），**本来就没有**
+   `InkWashBg` / `PixelWatermark`，别以为挂了 AppShell 就自动有背景。
+4. `InkWashBg` 的 `z-0` 需要父容器 `relative isolate`，否则会画到父容器背景之后（老坑）。
+
+### 验收（实跑）
+- `npm run build` 四步过（`[tokens] OK`，web-rules 只剩 PollCard 428ms 旧软提示）
+- `npx vitest run` → **73 文件 / 377 用例全绿**
+- 部署三段，宿主 `index-aNNvqMYs.js` / `index-DBURmdpe.css` == 容器内同名，容器 healthy
+- 真机 1440×900：登录页背景可见四团墨（左上灰绿、右上暖米、左下冷灰、右下暖沙），
+  卡片清楚不显脏；首页点「登录」弹出同一本册子，遮罩虽降到 .18、blur 仍够压住背景
