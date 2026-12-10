@@ -189,7 +189,9 @@ interface Family {
 const FAMILY: Record<WatermarkModule, Family> = {
   public: { arts: ['SCROLL', 'PICK', 'PENG', 'FLAG'] },
   status: { arts: ['SIGNAL', 'TORCH'] },
-  community: { arts: ['CHAT', 'QUOTE', 'KUN'] },
+  // KUN 不放进任何背景家族：它是「时不时跃出边框」的专属彩蛋（2026-12-10 花蝉），
+  // 背景主图再放同一头，一眼就看得出重了。
+  community: { arts: ['CHAT', 'QUOTE', 'FLAG'] },
   account: { arts: ['SEAL', 'MEMBER', 'FLAG'] },
   admin: { arts: ['COMPASS', 'CAL', 'FLAG'] },
   ops: { arts: ['COMPASS', 'SIGNAL'] },
@@ -215,7 +217,7 @@ const PINNED: Record<string, { art?: ArtKey; pos?: string; rot?: string; size?: 
   '/resources': { art: 'SCROLL', pos: 'right:6%;bottom:9%', rot: 'rotate(6deg)', size: 134 },
   '/members': { art: 'MEMBER', pos: 'left:5%;top:8%', rot: 'rotate(-4deg)', size: 146 },
   '/status': { art: 'SIGNAL', pos: 'right:6%;bottom:9%', rot: 'rotate(0deg)', size: 152 },
-  '/community': { art: 'KUN', pos: 'left:5%;bottom:9%', rot: 'rotate(-4deg)', size: 126 },
+  '/community': { art: 'CHAT', pos: 'left:5%;bottom:9%', rot: 'rotate(-4deg)', size: 126 },
   '/exam': { art: 'SEAL', pos: 'right:6%;top:8%', rot: 'rotate(-10deg)', size: 148 },
   '/me/exams': { art: 'SEAL', pos: 'right:6%;top:8%', rot: 'rotate(-10deg)', size: 148 },
   '/admin': { art: 'COMPASS', pos: 'left:5%;bottom:7%', rot: 'rotate(12deg)', size: 148 },

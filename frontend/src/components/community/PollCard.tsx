@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { cn } from '../../utils/cn'
 import { type CommunityPoll, canVote } from '../../pages/community/communityAdapters'
 
@@ -10,6 +11,10 @@ interface PollCardProps {
   requireLogin?: () => void
   isAuthenticated: boolean
   busy?: boolean
+  /** compact：广场列表里的卡片；detail：详情页，标题升到 h1 档、封面和选项配图放大。 */
+  size?: 'compact' | 'detail'
+  /** 给了就把标题变成链接，列表里靠它点进详情。 */
+  detailHref?: string
 }
 
 /** 结果什么时候能看到 —— 决定「看不到票数」时那句提示该说什么。 */
@@ -30,7 +35,16 @@ function hiddenHint(poll: CommunityPoll): string {
  * 票数用 null 代表「看不到」。别把 null 当 0 渲染成空条 —— 那是两件事，
  * 一个是「还没投所以不告诉你」，一个是「真的没人选」。
  */
-export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: PollCardProps) {
+export function PollCard({
+  poll,
+  onVote,
+  requireLogin,
+  isAuthenticated,
+  busy,
+  size = 'compact',
+  detailHref,
+}: PollCardProps) {
+  const detail = size === 'detail'
   const [selected, setSelected] = useState<string[]>([])
   const [otherText, setOtherText] = useState('')
   const votable = canVote(poll)
@@ -88,7 +102,18 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
   return (
     <section className="panel-ink p-card" aria-label="投票">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="font-display text-base text-text-primary">{poll.title}</h3>
+        {detail ? (
+          <h1 className="font-display text-h2 text-text-primary">{poll.title}</h1>
+        ) : detailHref ? (
+          <Link
+            to={detailHref}
+            className="font-display text-base text-text-primary transition-colors duration-200 hover:text-ochre"
+          >
+            {poll.title}
+          </Link>
+        ) : (
+          <h3 className="font-display text-base text-text-primary">{poll.title}</h3>
+        )}
         <span className={cn(
           'shrink-0 rounded-full border px-2 py-0.5 text-[10px] tracking-wider',
           // 2026-12-09 实测：绿色系在浅纸上最高只有 3.99:1（jade-deep 3.87 / jade-ink 3.99），
@@ -102,7 +127,9 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
       </div>
 
       {poll.description && (
-        <p className="mt-2 text-xs leading-relaxed text-text-secondary">{poll.description}</p>
+        <p className={cn('mt-2 leading-relaxed text-text-secondary', detail ? 'text-sm' : 'text-xs')}>
+          {poll.description}
+        </p>
       )}
 
       {poll.coverImages.length > 0 && (
@@ -112,7 +139,12 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
               key={`${url}-${index}`}
               src={url}
               alt={`${poll.title} 封面 ${index + 1}`}
-              className="h-24 w-auto shrink-0 rounded-md border border-ink/10 object-cover"
+              className={cn(
+                'shrink-0 rounded-md border border-ink/10 object-cover',
+                detail ? 'h-64' : 'h-24',
+                // 详情页只有一张封面时铺满整行；多张才横滑，否则右边空一大块。
+                detail && poll.coverImages.length === 1 ? 'w-full' : 'w-auto',
+              )}
               loading="lazy"
             />
           ))}
@@ -135,8 +167,9 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
                 disabled={!votable}
                 aria-pressed={picked || mine}
                 className={cn(
-                  'relative w-full overflow-hidden rounded-lg border px-3 py-4 text-left',
+                  'relative w-full overflow-hidden rounded-lg border text-left',
                   'transition-colors duration-200',
+                  detail ? 'px-4 py-5' : 'px-3 py-4',
                   votable
                     ? 'cursor-pointer border-ink/15 hover:border-indigo/45'
                     : 'cursor-default border-ink/10',
@@ -170,19 +203,26 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
                       <img
                         src={option.imageUrl}
                         alt=""
-                        className="h-9 w-9 shrink-0 rounded-sm border border-ink/10 object-cover"
+                        className={cn(
+                          'shrink-0 rounded-sm border border-ink/10 object-cover',
+                          detail ? 'h-12 w-12' : 'h-9 w-9',
+                        )}
                         loading="lazy"
                       />
                     )}
                     <span className={cn(
-                      'truncate text-sm',
+                      'truncate',
+                      detail ? 'text-base' : 'text-sm',
                       leading ? 'font-medium text-text-primary' : 'text-text-primary',
                     )}>
                       {option.label}
                     </span>
                     {mine && <span className="shrink-0 text-[10px] text-indigo-ink">已选</span>}
                   </span>
-                  <span className="shrink-0 font-display text-xs tabular-nums text-text-secondary">
+                  <span className={cn(
+                    'shrink-0 font-display tabular-nums text-text-secondary',
+                    detail ? 'text-sm' : 'text-xs',
+                  )}>
                     {count !== null ? `${count} 票` : hiddenHint(poll)}
                   </span>
                 </span>

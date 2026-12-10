@@ -53,6 +53,8 @@ export const ROUTES = {
   POLLS: '/community/polls',
   /** 发起投票（单独发起，不挂帖子） */
   NEW_POLL: '/community/polls/new',
+  /** 独立投票的详情页。静态段 /new 与 :pollId 不冲突，React Router 静态优先。 */
+  POLL_DETAIL: '/community/polls/:pollId',
   /** 社区管理台：审核帖子、处理举报、复查评论。HELPER 及以上。 */
   COMMUNITY_MODERATION: '/community/moderation',
 

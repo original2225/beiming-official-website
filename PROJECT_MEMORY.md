@@ -2300,6 +2300,20 @@ PATCH /api/v1/onboarding/me/direction {"reviewDirection":"REDSTONE","serverType"
 `WhaleLeap.tsx` 里跃出的那头从手绘 22×12 换成参考图剪影降采样出来的 57×22（518 格），
 尺寸跟着调大到 175–280（bottom 230–320）。低于 170px 时尾巴会糊成一根棍，**别往下调**。
 
+**同日再改（花蝉给了定稿素材）：** 手绘网格再来一版也还是「按我的弄」，他把原型图发来，
+直接改用 `src/assets/kunpeng/` 的定稿 PNG（B 极简小翼版，240×91，单色 + alpha）：
+
+- 形状在 alpha 通道里 → 用 CSS `mask` 上色，颜色仍走 `--whale-ink` / `--watermark-ink`，
+  换主题/模块不用重导图；`image-rendering: pixelated` 必须写，否则放大糊一圈。
+- **鲲鹏只当「跃出彩蛋」，不进背景家族。** 第一版我把它当背景平铺，被当场否：
+  「背景的像素水印不能全是这个鲲鹏，和以前一样的每页都是不同的像素MC物件……
+  这个鲲只是做时不时跃出边框的彩蛋，你这样背景的水印重复性太高并且太密集了」。
+- `/community` 原来 pin 的是 `art: 'KUN'`，跟彩蛋同一头鲸；改成 `CHAT`，并把 KUN 从
+  `FAMILY.community` 里摘掉。实测 6 个页面拿到 6 种不同 rect 数（22/26/36/39/55/56）。
+- 实心版在纸白底上比轮廓版「吃」背景：0.18 和 0.28 都被判「像脏斑」，**0.36–0.46** 才
+  一眼看得出是个跃出来的实影，同时不压正文。
+- 平铺层没有改用鲲鹏小砖，仍是 `DUST`（密度一高就成壁纸）。
+
 ### 验收口径
 
 - `V42` 先在事务里 dry-run 再回滚，确认四条 ALTER 都能过才让它真跑（`flyway 42 success=t`）。
@@ -2307,3 +2321,23 @@ PATCH /api/v1/onboarding/me/direction {"reviewDirection":"REDSTONE","serverType"
   用 customText 投票 → 选项数 2→3 → 重启后端再读，图与封面都在。
 - 独立投票**没有详情页**，前端只有 `/community/polls` 列表和 `/community/polls/new`；
   `/community/polls/:id` 会落 404。卡片在列表里展示。
+
+### 补：独立投票详情页（同日，花蝉说「可以做个详情页」）
+
+- 新增 `/community/polls/:pollId` → `PollDetailPage.tsx`。前端原来只有列表和发起页，
+  详情地址是 404，投票没法单独发给别人。
+- **不重写卡片**：`PollCard` 加 `size='detail'`，标题升 h2 档、封面 h-64、选项配图 48px、选项 padding 加大；
+  交互逻辑（四态/其他/票数条）一份代码两处用。
+- 列表里点标题进详情：`PollCard` 加 `detailHref`，给了就把标题变成 `Link`。
+
+**两个真 bug 顺手修了：**
+
+1. `PollListPage` 的 `onVote={(optionIds) => handleVote(...)}` 把 `customText` 吞了——
+   列表里填「其他」不会生效，只有详情页能填。签名改成 `(optionIds, customText)`。
+2. 详情页封面一开始是 `h-64 w-auto`，只有一张时右边空掉一半（实测 524 / 卡片 1168）。
+   改成单张 `w-full`、多张才 `w-auto` 横滑。
+
+**字号坑（下次别再踩）：** 详情页标题我最初写 `text-3xl`，实测 30px —— 不在七级表里
+（h1 48 / h2 36 / h3 24）。项目在 `index.css` 的 `@theme` 里定义了 `--text-h2: 2.25rem`，
+Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**，所以 `grep dist` 查不到
+不代表类不存在——先查 `index.css` 的 `@theme`。改成 `text-h2` 后实测 36px/700。

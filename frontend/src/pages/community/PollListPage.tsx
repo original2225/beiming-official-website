@@ -109,7 +109,8 @@ export function PollListPage() {
                 poll={poll}
                 isAuthenticated={isAuthenticated}
                 busy={busyId === poll.pollId}
-                onVote={(optionIds) => handleVote(poll.pollId, optionIds)}
+                detailHref={ROUTES.POLL_DETAIL.replace(':pollId', poll.pollId)}
+                onVote={(optionIds, customText) => handleVote(poll.pollId, optionIds, customText)}
                 requireLogin={() => {
                   window.location.href = `${ROUTES.LOGIN}?next=${encodeURIComponent(ROUTES.POLLS)}`
                 }}

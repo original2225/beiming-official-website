@@ -25,9 +25,19 @@ describe('水印规格表', () => {
   it('不同模块用不同图案家族', () => {
     expect(watermarkOf('/announcements').art).toBe('SCROLL')
     expect(watermarkOf('/status').art).toBe('SIGNAL')
-    expect(watermarkOf('/community').art).toBe('KUN')
+    expect(watermarkOf('/community').art).toBe('CHAT')
     expect(watermarkOf('/exam').art).toBe('SEAL')
     expect(watermarkOf('/admin').art).toBe('COMPASS')
+  })
+
+  // 2026-12-10：鲲鹏改成「时不时跃出边框」的专属彩蛋，不再当任何页面的背景图案。
+  // 背景主图再摆同一头鲸，一眼就看得出重了 —— 这条断言守着别再放回去。
+  it('KUN 不进任何背景图案家族（它是跃出彩蛋专属）', () => {
+    const paths = ['/', '/announcements', '/guides', '/status', '/community',
+      '/community/polls', '/exam', '/admin', '/ops', '/me/profile', '/zzz']
+    for (const path of paths) {
+      expect(watermarkOf(path).art).not.toBe('KUN')
+    }
   })
 
   it('同一路径反复算结果稳定，且未登记的页面也有确定的规格', () => {

@@ -2877,6 +2877,22 @@ nav.bm-nav:not(.bm-nav-overlay) {
 :root { --whale-ink: rgb(247, 245, 240); }
 .paper-light { --whale-ink: rgb(140, 82, 26); }
 
+/* 偶尔跃出的那头用实心版（跃动时要有实体感），颜色继承 .bm-whale 的 --whale-ink。 */
+.bm-whale-art {
+  width: 100%;
+  aspect-ratio: 240 / 91;
+  background-color: currentColor;
+  -webkit-mask-image: url('./assets/kunpeng/kunpeng-solid-240.png');
+  mask-image: url('./assets/kunpeng/kunpeng-solid-240.png');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  image-rendering: pixelated;
+}
+
 .bm-wm-drift {
   animation-name: bm-wm-drift;
   animation-timing-function: linear;
