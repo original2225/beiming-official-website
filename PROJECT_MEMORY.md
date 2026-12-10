@@ -2266,3 +2266,44 @@ PATCH /api/v1/onboarding/me/direction {"reviewDirection":"REDSTONE","serverType"
 - `docker ps --format` 在 MSYS 下参数被当多余参数拒；用 `docker ps -a` 直接看即可。
 - 判「容器跑的是新代码」仍用三件套：源码在盘、`StartedAt` 晚于 mtime、宿主 jar md5 == 容器 jar md5
   （本轮 `720c4ae9d904c634d2609a9a5b142d6c`）。
+
+---
+
+## 2026-12-10 下午：投票功能扩到「图文/多封面/其他自填/三档可见性」
+
+提交 `970ffc8`（已推，两端 SHA 一致）。后端 786/786、前端 376/376 全过。
+
+### 做了什么
+
+| 需求 | 落点 |
+| --- | --- |
+| 每个选项配一张图 | `PollOption.imageUrl`，存在 `options_payload` 每项的 jsonb 键里，**不加列** |
+| 整张投票多张封面 | `V42` 加 `cover_images jsonb NOT NULL DEFAULT '[]'` |
+| 「其他」自己填 | `allow_other` 列 + `vote` 接 `customText`，投完把自填内容并成一个新选项 |
+| 票数三档可见 | `resultsVisibility` 加 `CLOSED_ONLY`（重建 CHECK，历史 `AFTER_VOTE`/`ALWAYS` 不受影响） |
+| 投票卡放发帖页右侧 | `lg:grid-cols-[minmax(0,1fr)_360px]`，实测左 776 / 右 360、两边 top 都是 327 |
+| 社区页独立发起入口 | `BoardListPage` 加「投票」「发起投票」两个 Link |
+
+另抽出 `PollComposer.tsx`，发帖页与 `/community/polls/new` 共用同一套字段，
+避免以后加字段改两处走样。
+
+### 三处容易踩的点（都已处理，复看时别再改回去）
+
+1. **`pollSnapshotView` 必须显式带 `imageUrl` / `coverImages`**。它是落库快照，
+   选项整块 jsonb 化，漏了就是「库里在、重启没」——已实测重启后端后图与封面仍在。
+2. **`customText` 的合并要在「已投」校验之后**，否则重复提交会把别人的自填选项留在票里。
+3. **`PollCard` 里「其他」输入框不能用裸 `outline-none`**，`npm run lint:rules` 会报
+   缺 focus-visible 替代（本轮就报了一次，已补 `focus-visible:ring-1 ring-indigo/50`）。
+
+### 顺手做的：鲸鱼彩蛋换成真鲲鹏
+
+`WhaleLeap.tsx` 里跃出的那头从手绘 22×12 换成参考图剪影降采样出来的 57×22（518 格），
+尺寸跟着调大到 175–280（bottom 230–320）。低于 170px 时尾巴会糊成一根棍，**别往下调**。
+
+### 验收口径
+
+- `V42` 先在事务里 dry-run 再回滚，确认四条 ALTER 都能过才让它真跑（`flyway 42 success=t`）。
+- 端到端脚本：上传图 → 建票（带封面/选项图/allowOther/CLOSED_ONLY）→ 开放 → 读回 →
+  用 customText 投票 → 选项数 2→3 → 重启后端再读，图与封面都在。
+- 独立投票**没有详情页**，前端只有 `/community/polls` 列表和 `/community/polls/new`；
+  `/community/polls/:id` 会落 404。卡片在列表里展示。
