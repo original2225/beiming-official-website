@@ -13,6 +13,8 @@
  * ⚠ 必须先挂 <InkFilters />（App.tsx 已挂）。少了它，`filter: url(#…)` 指空，
  * 墨就退化成一个光边圆 —— 看得见墨，却没有絮状边。
  */
+import { useAuthStore } from '../../store/authStore'
+
 const LOBES = [
   // 主核：落在中心，最浓
   { ox: 0, oy: 0, d: 1, w: 1, rot: -8, squash: 1.04, seed: 0 },
@@ -36,13 +38,18 @@ export function InkMark({
    * 底色取向：纸面（深墨，登录后的浅色页）| 暗底（宣纸白墨，深色视差页）。
    * 同一套核、同一套滤镜，只换颜色 —— 暗底上没有黑墨可看。
    */
-  tone?: 'paper' | 'dark' | 'shade'
+  tone?: 'auto' | 'paper' | 'dark' | 'shade'
   className?: string
 }) {
+  // auto：跟着纸面主题走 —— 登录后的公开页是宣纸（深墨），未登录是深色壳（月白墨）。
+  // 判据与 AppShell 的 paper 一致（那边是 isAuthenticated && !staff，公开页不需要后半段）。
+  const authed = useAuthStore((state) => state.isAuthenticated)
+  const resolved = tone === 'auto' ? (authed ? 'paper' : 'dark') : tone
+
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute ${tone === 'paper' ? '' : `ink-mark--${tone}`} ${className}`}
+      className={`pointer-events-none absolute ${resolved === 'paper' ? '' : `ink-mark--${resolved}`} ${className}`}
       style={{ width: size, height: size, opacity }}
     >
       {LOBES.map((l, i) => (
