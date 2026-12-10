@@ -678,8 +678,9 @@ export function PostDetailPage() {
               审核中 · 仅自己可见。内容里可能有联系方式或链接之类需要人工确认的东西，管理员确认后就会对所有人公开。
             </div>
           )}
-          <div className="relative">
-          <InkBanner
+          <div className="relative isolate">
+                    <InkMark tone="auto" size={380} opacity={0.34} className="right-0 top-0 -z-10" />
+                    <InkBanner
             title={post.title}
             seal="文"
             subtitle={
@@ -692,7 +693,7 @@ export function PostDetailPage() {
           />
             {/* 落墨（2026-12-11）：与社区首页同一处理 —— 标题已经是 InkBanner，
                 墨只压右上角一小团，不做整幅，避免与纸纹/远山打架。 */}
-            <InkMark tone="auto" size={340} opacity={0.10} className="right-[6%] top-[8%]" />
+            
           </div>
 
           {post.tags.length > 0 && (

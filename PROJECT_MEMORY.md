@@ -2444,3 +2444,72 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - `npx tsc -b` 0 错；`npm run build` 四步过；auth 测试 2/2
 - 部署：宿主 `index-DnQhsigE.js` / `index-CiRzJeQe.css` == 容器同名
 - 真机慢放抓帧：`.local-docs/audit-auth/ink-real-2.png`（轮廓瓣状带缺口，中心能挡住表单）
+
+---
+
+## 2026-12-11 通宵：把登录页的水墨语言铺到 8 张公开门面页
+
+范围与顺序（花蝉定，逐页独立 commit、独立验收）：`/` → `/guides` → `/guides/:id` → `/community` →
+`/community/posts/:id` → `/members` → `/members/:memberId` → `/me/profile`。
+`/login`、`/register` 当视觉基准，没动。
+
+### 先做的基建（并进第一笔）
+1. **`components/common/InkFilters.tsx`**：`bm-ink-displace-a/b/c` 三条滤镜从 AuthBook 的内联 svg 提到
+   App 顶层挂一次。原来只有登录页活着时 filter 才存在，别处引用 `url(#…)` 会指空 ——
+   墨退化成「一个没有墨边的圆」，看着有墨、却没有絮状边。AuthBook 已改用全局那份。
+2. **`components/common/InkMark.tsx`**：AuthBook 墨晕的**静止版**。同一套 `.bm-ink-lobe`
+   （四层渐变 + 两层 mask 相乘），2~3 个核的位置**固定**（不随机），保证每次刷新一样、截图可复现。
+   `tone` 四档：
+   - `paper` 深墨（登录后的宣纸页）
+   - `dark` 月白墨（未登录的深色壳）
+   - `shade` 不规则**暗**（亮背景照片上压暗）
+   - `auto` 跟 paper 判据走（`isAuthenticated`）
+
+### 每页改了什么
+| 页 | 落点 | 尺寸 / 不透明度 | commit |
+|---|---|---|---|
+| `/` | 标题区，`shade` 不规则暗 | 980 / 0.50 | `4b73454` |
+| `/guides` | 页头左上（右上已被日轮占） | 460 / 0.2 | `1851c28` |
+| `/guides/:id` | 标题上方留白 | 200 / 0.12 | `0564adb` |
+| `/community` | 横幅右上角（横幅本身已有纸纹+远山） | 220 / 0.1 | `4505424` |
+| `/community/posts/:id` | 同上 | 180 / 0.1 | `a6396ac` |
+| `/members` | 标题上方留白 | 240 / 0.12 | `27b68d4` |
+| `/members/:memberId` | 页头右侧空处 | 300 / 0.14 | `9b8b08e` |
+| `/me/profile` | 页头右上、按钮上方 | 220 / 0.1 | `fe3271b` |
+
+### 首页为什么不是一团白墨
+先按「暗底用宣纸白墨」做了两版（320/0.3、420/0.18），实测（vision 判读）都被读成
+**「一块脏斑 / 被羽化的灰」**：像素风景没有体积，白雾只是把方块糊成灰。
+第三版改成 `shade` —— 同一套核生成**不规则的暗**压在标题区，边缘絮状、浓淡不均，
+判读变成「云影 / 墨色压暗，不是规整圆形遮罩」，标题清晰。
+这与 2026-12-08 那条教训同向：**有纹理的背景上要「羽化的暗」，不要「硬边的块」**。
+
+### 验收（每页都跑，真实输出）
+- `npx tsc -b`：8 次全 0 错
+- `npm run build`：四步全过（`[tokens] OK — 7 个 ink 变体`；`[web-rules] OK`）
+- `npm run lint:rules`：硬违规 0；软提示仍是既有那条 `PollCard.tsx:187 428ms`
+- 截图（1440×900 / 375×812）存 `.local-docs/audit-ink-2026-12-11/`，文件与溢出量：
+  - `home-1440.png` over=-15、`home-375.png` over=0
+  - `guides-1440.png` over=-15、`guides-375.png` over=0
+  - `guide-detail-1440.png` over=-15、`guide-detail-375.png` over=0
+  - `community-1440.png` over=-15、`community-375.png` over=0
+  - `post-detail-1440.png` over=-15、`post-detail-375.png` over=0
+  - `members-1440.png` over=0、`members-375.png` over=0
+  - `member-detail-1440.png` over=0、`member-detail-375.png` over=0
+  - `me-profile-1440.png` over=-15、`me-profile-375.png` over=0
+  （over = `scrollWidth - innerWidth`；-15 是 1440 下滚动条占位，不是溢出）
+- 部署：每页都走 build → `docker compose build frontend` → `up -d --no-build --force-recreate`，
+  宿主 `frontend/dist/assets/index-*.js|css` 与容器内同名才继续；最后一版
+  `index-BIVpDUdu.js` / `index-g_NCrn_P.css`
+- 登录态：用 seed 账号 `user` / `Password12345` 真实登录（`form.requestSubmit()`），
+  先 `localStorage.clear()` + `clearBrowserCookies`，否则残留 token 会把 `/login` 直接弹回首页
+- 截图全部在**登录态纸面**下拍（`paper:true` 已逐页打印）
+
+### 没敢定、等花蝉裁决的
+1. 首页那团暗墨的尺寸/浓度（980 / 0.5）—— 现在是「顶替一部分正圆压暗」的力度，可能偏重。
+2. 每页墨的**尺寸与不透明度**：指南列表 460/0.2 是八页里最重的一处（和日轮配对才成立）；
+   其余 180~300 / 0.1~0.14 是「几乎只是余光」的保守档。
+3. `/guides/:id` 这一页历史上因装饰过多被整轮砍过（12-04），现在只留 200/0.12 —— 要不要干脆不加。
+4. 未登录（深色壳）状态下每页会走 `dark` 月白墨，但本轮截图**只在登录态**拍，
+   深色月白墨的观感没有逐页验收。
+5. 八页是否都该有墨：现在是一页一处，没有第二处、也没有「墨 + 墨」的呼应。

@@ -76,8 +76,9 @@ export function BoardListPage() {
       {/* 落墨（2026-12-11）：社区页头已经是 InkBanner（纸纹 + 远山），
           加整团墨会跟远山打架。所以只让一小角墨压在横幅右上角，
           像墨落在纸角上 —— 尺寸/浓度保守，属「待花蝉定」。 */}
-      <div className="relative">
-        <InkBanner
+      <div className="relative isolate">
+              <InkMark tone="auto" size={420} opacity={0.34} className="right-0 top-0 -z-10" />
+              <InkBanner
         title="社区"
         seal="社"
         subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
@@ -137,7 +138,7 @@ export function BoardListPage() {
           </div>
         }
       />
-        <InkMark tone="auto" size={380} opacity={0.10} className="right-[6%] top-[8%]" />
+        
       </div>
 
       {/* 板块搜索：走后端 keyword（名称 / slug 双匹配）。板块多了才看得出用处，
