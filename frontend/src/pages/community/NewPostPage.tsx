@@ -32,6 +32,8 @@ import {
   type TopicView,
 } from '../../api/modules/community'
 import { createPoll } from '../../api/modules/community'
+import { PollComposer, buildPollPayload, emptyPollDraft } from '../../components/community/PollComposer'
+import type { PollDraft } from '../../components/community/PollComposer'
 import { ROUTES } from '../../constants/routes'
 import { ApiError } from '../../types/api'
 import { toBoard, type CommunityBoard } from './communityAdapters'
@@ -93,8 +95,8 @@ export function NewPostPage() {
   const [prefilling, setPrefilling] = useState(false)
   // 2026-12-09 花蝉要的第二种入口：发帖时顺手带一个投票。
   // 留空表示这篇帖子不带投票；填了才在提交成功后建一张 DRAFT 投票挂上去。
-  const [pollTitle, setPollTitle] = useState('')
-  const [pollOptions, setPollOptions] = useState<string[]>(['', ''])
+  // 投票草稿整块交给 PollComposer 管，页面只关心「要不要带」和「提交时交给后端」。
+  const [pollDraft, setPollDraft] = useState<PollDraft>(emptyPollDraft)
   const [pollOpen, setPollOpen] = useState(false)
   const [searchParams] = useSearchParams()
   const editTarget = searchParams.get('edit') ?? ''
@@ -262,17 +264,13 @@ export function NewPostPage() {
       // 投票要挂在这张帖子上（后端 createOwnPoll 会校验归属）。
       // 建失败不能把已经发出去的帖子回滚：帖子是真发出去了，这里只提示投票没带上。
       if (postId && pollOpen) {
-        const labels = pollOptions.map((item) => item.trim()).filter((item) => item !== '')
-        if (pollTitle.trim() && labels.length >= 2) {
+        // 草稿不合格（没标题/选项不足）就不建，也不影响帖子本身。
+        const built = buildPollPayload(pollDraft)
+        if (built.ok) {
           try {
             await createPoll({
               postId,
-              title: pollTitle.trim(),
-              options: labels.map((label) => ({ label })),
-              multipleChoice: false,
-              minChoices: 1,
-              maxChoices: 1,
-              resultsVisibility: 'AFTER_VOTE',
+              ...built.payload,
               reason: '发帖时附带投票',
               idempotencyKey: newIdempotencyKey(),
             })
@@ -393,7 +391,7 @@ export function NewPostPage() {
 
       {prefilling && <LoadingState text="正在读取原帖内容" />}
 
-      <form onSubmit={handleSubmit} className="max-w-3xl flex flex-col gap-4" noValidate>
+      <form onSubmit={handleSubmit} className="max-w-6xl flex flex-col gap-4" noValidate>
         {draftPostId && (
           <div className="border border-ochre/50 bg-ochre/10 px-3 py-2 text-sm text-text-secondary">
             帖子已保存为草稿。修改内容请到「我的帖子」编辑，此处可直接重新提交审核。
@@ -406,6 +404,13 @@ export function NewPostPage() {
           </div>
         )}
 
+        {/* 2026-12-10 花蝉：正文与投票卡并排，右边不再空着。
+            投票是独立一栏，所以不再用折叠面板挤在正文下面。 */}
+        <div
+          className={`grid items-start gap-4 ${
+            !editingPostId && !draftPostId ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : ''
+          }`}
+        >
         <div className="panel-glass p-4 flex flex-col gap-4">
           <FormField label="板块" error={fieldErrors.boardId}>
             <select
@@ -588,61 +593,54 @@ export function NewPostPage() {
             {fieldErrors.body && <span className="text-xs text-cinnabar">{fieldErrors.body}</span>}
           </div>
 
-          {/* 2026-12-09：发帖顺带投票（第二种入口：也能在 /community/polls/new 单独发起）。
-              默认收起 —— 多数帖子不带投票，展开会挤掉正文。 */}
-          {!editingPostId && !draftPostId && (
-            <div className="flex flex-col gap-2 rounded-lg border border-rim px-3 py-3">
-              <button
-                type="button"
-                onClick={() => setPollOpen((open) => !open)}
-                className="flex w-fit items-center gap-1.5 text-xs text-text-secondary transition-colors duration-200 hover:text-ochre"
-              >
-                <span>{pollOpen ? '−' : '+'}</span>
-                {pollOpen ? '不附带投票了' : '给这篇帖子附带一个投票'}
-              </button>
+        </div>
 
+        {/* 2026-12-10 花蝉：投票卡独立一栏放右边，跟正文顶部齐平。
+            编辑已有帖子时不出现 —— 投票不能事后补挂。 */}
+        {!editingPostId && !draftPostId && (
+          <aside className="panel-glass flex flex-col gap-3 p-4 lg:sticky lg:top-6">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-display uppercase tracking-wider text-text-muted">投票（可选）</span>
               {pollOpen && (
-                <div className="flex flex-col gap-2">
-                  <input
-                    value={pollTitle}
-                    onChange={(event) => setPollTitle(event.target.value)}
-                    maxLength={80}
-                    placeholder="投票标题，例如：下个版本先做哪个玩法"
-                    className="rounded-lg border border-rim bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-200 focus:border-indigo"
-                  />
-                  {pollOptions.map((option, index) => (
-                    <input
-                      key={index}
-                      value={option}
-                      onChange={(event) =>
-                        setPollOptions((prev) => prev.map((item, i) => (i === index ? event.target.value : item)))
-                      }
-                      maxLength={80}
-                      placeholder={`选项 ${index + 1}`}
-                      className="rounded-lg border border-rim bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors duration-200 focus:border-indigo"
-                    />
-                  ))}
-                  {pollOptions.length < 10 && (
-                    <button
-                      type="button"
-                      onClick={() => setPollOptions((prev) => [...prev, ''])}
-                      className="w-fit text-xs text-text-muted transition-colors duration-200 hover:text-ochre"
-                    >
-                      + 加一个选项
-                    </button>
-                  )}
-                  <span className="text-[11px] text-text-muted">
-                    投票建好后是草稿状态，管理员开放后才对外。标题与至少两个选项都填了才会建。
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPollOpen(false)}
+                  className="text-xs text-text-muted transition-colors duration-200 hover:text-cinnabar"
+                >
+                  移除
+                </button>
               )}
             </div>
-          )}
+            {pollOpen ? (
+              <>
+                <PollComposer value={pollDraft} onChange={setPollDraft} compact />
+                <span className="text-[11px] text-text-muted">
+                  投票建好后是草稿，管理员开放后才对外。
+                </span>
+              </>
+            ) : (
+              <>
+                <p className="text-xs leading-relaxed text-text-muted">
+                  想让看帖的人一起选点什么，就在这里建一个投票：能配图、能限时、能设多选。
+                  不带投票也能正常发帖。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPollOpen(true)}
+                  className="inline-flex w-fit items-center gap-1.5 rounded-full border border-rim px-3 py-1 text-xs text-text-secondary transition-colors duration-200 hover:border-ochre hover:text-ochre"
+                >
+                  <span>+</span>
+                  添加投票
+                </button>
+              </>
+            )}
+          </aside>
+        )}
 
           <button
             type="submit"
             disabled={submitting}
-            className="btn-ink text-sm inline-flex items-center gap-2 self-start"
+            className="btn-ink text-sm inline-flex items-center gap-2 self-start lg:col-span-2"
           >
             <Send size={14} />
             {submitting

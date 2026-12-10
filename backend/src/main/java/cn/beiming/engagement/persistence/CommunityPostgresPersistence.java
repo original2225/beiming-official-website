@@ -234,29 +234,32 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
 
     private void upsertPoll(Map<String, Object> poll) {
         jdbc.update("""
-                INSERT INTO community_polls(id, poll_id, post_id, title, description, status, options_payload, multiple_choice, min_choices, max_choices, eligible_visibility, anonymous_result, results_visibility, vote_count, opens_at, closes_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO community_polls(id, poll_id, post_id, title, description, status, options_payload, cover_images, multiple_choice, min_choices, max_choices, eligible_visibility, anonymous_result, results_visibility, allow_other, vote_count, opens_at, closes_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (poll_id) DO UPDATE SET
                     title = EXCLUDED.title,
                     description = EXCLUDED.description,
                     status = EXCLUDED.status,
                     options_payload = EXCLUDED.options_payload,
+                    cover_images = EXCLUDED.cover_images,
                     multiple_choice = EXCLUDED.multiple_choice,
                     min_choices = EXCLUDED.min_choices,
                     max_choices = EXCLUDED.max_choices,
                     eligible_visibility = EXCLUDED.eligible_visibility,
                     anonymous_result = EXCLUDED.anonymous_result,
                     results_visibility = EXCLUDED.results_visibility,
+                    allow_other = EXCLUDED.allow_other,
                     vote_count = EXCLUDED.vote_count,
                     opens_at = EXCLUDED.opens_at,
                     closes_at = EXCLUDED.closes_at,
                     updated_at = EXCLUDED.updated_at
                 """, UUID.randomUUID(), text(poll, "pollId"), text(poll, "postId"), text(poll, "title"), text(poll, "description"),
-                text(poll, "status"), json(poll.get("options")), Boolean.TRUE.equals(poll.get("multipleChoice")),
+                text(poll, "status"), json(poll.get("options")), json(poll.get("coverImages")), Boolean.TRUE.equals(poll.get("multipleChoice")),
                 intValue(poll.get("minChoices"), 1), intValue(poll.get("maxChoices"), 1), text(poll, "eligibleVisibility"),
                 Boolean.TRUE.equals(poll.get("anonymousResult")),
                 // 缺省 AFTER_VOTE：老快照没这个字段时按「投完才可见」存，跟 PollRecord 的默认值一致。
                 text(poll, "resultsVisibility") == null ? "AFTER_VOTE" : text(poll, "resultsVisibility"),
+                Boolean.TRUE.equals(poll.get("allowOther")),
                 intValue(poll.get("voteCount"), 0),
                 ts(text(poll, "opensAt")), ts(text(poll, "closesAt")), ts(text(poll, "createdAt")), ts(text(poll, "updatedAt")));
     }
@@ -514,10 +517,11 @@ public class CommunityPostgresPersistence implements CommunityPersistence {
     public List<Map<String, Object>> loadPolls() {
         return jdbc.queryForList("""
                 SELECT poll_id AS "pollId", post_id AS "postId", title, description, status,
-                       options_payload::text AS "options", multiple_choice AS "multipleChoice",
+                       options_payload::text AS "options", cover_images::text AS "coverImages",
+                       multiple_choice AS "multipleChoice",
                        min_choices AS "minChoices", max_choices AS "maxChoices",
                        eligible_visibility AS "eligibleVisibility", anonymous_result AS "anonymousResult",
-                       results_visibility AS "resultsVisibility",
+                       results_visibility AS "resultsVisibility", allow_other AS "allowOther",
                        vote_count AS "voteCount", opens_at AS "opensAt", closes_at AS "closesAt",
                        created_at AS "createdAt", updated_at AS "updatedAt"
                 FROM community_polls

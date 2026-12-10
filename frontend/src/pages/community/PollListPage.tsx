@@ -45,11 +45,11 @@ export function PollListPage() {
   }, [load])
 
   // 列表里投票完就地更新那一条，不整页重拉——整页重拉会让滚动位置和分页跳。
-  const handleVote = async (pollId: string, optionIds: string[]) => {
+  const handleVote = async (pollId: string, optionIds: string[], customText?: string) => {
     setVoteError('')
     setBusyId(pollId)
     try {
-      const updated = await votePoll(pollId, optionIds, `vote-${pollId}-${Date.now()}`)
+      const updated = await votePoll(pollId, optionIds, `vote-${pollId}-${Date.now()}`, customText)
       const next = toPoll(updated)
       if (next && data) {
         // useRequest 的 data 是只读快照，这里用 setState 的方式得走 run 的替换；

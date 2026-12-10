@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Hash, LayoutGrid, Plus, Search, Shield, X } from 'lucide-react'
+import { Hash, LayoutGrid, Plus, Search, Shield, Vote, X } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -77,7 +77,7 @@ export function BoardListPage() {
         seal="社"
         subtitle="浏览板块，参与讨论，分享你的 Minecraft 见闻。"
         action={
-          <div className="flex items-center gap-2 self-start">
+          <div className="flex flex-wrap items-center gap-2 self-start">
             {canModerate && (
               <Link
                 to={ROUTES.COMMUNITY_MODERATION}
@@ -105,6 +105,22 @@ export function BoardListPage() {
             >
               <Hash size={14} />
               话题
+            </Link>
+            {/* 2026-12-10 花蝉：投票要有自己在社区里的入口，不能只藏在帖子详情里。
+                两个入口分开 —— 「投票」看广场（游客也能看），「发起投票」直接建。 */}
+            <Link
+              to={ROUTES.POLLS}
+              className="btn-ink-ghost text-xs inline-flex items-center gap-2"
+            >
+              <Vote size={14} />
+              投票
+            </Link>
+            <Link
+              to={ROUTES.NEW_POLL}
+              className="btn-ink-ghost text-xs inline-flex items-center gap-2"
+            >
+              <Plus size={14} />
+              发起投票
             </Link>
             <Link
               to={ROUTES.NEW_POST}

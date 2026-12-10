@@ -1775,7 +1775,9 @@ class CommunityStore {
         poll.maxChoices = intBody(body, "maxChoices", 1);
         poll.eligibleVisibility = enumBody(body, "eligibleVisibility", VISIBILITIES, "PUBLIC");
         poll.anonymousResult = boolBody(body, "anonymousResult", true);
-        poll.resultsVisibility = enumBody(body, "resultsVisibility", Set.of("ALWAYS", "AFTER_VOTE"), "AFTER_VOTE");
+        poll.resultsVisibility = enumBody(body, "resultsVisibility", Set.of("ALWAYS", "AFTER_VOTE", "CLOSED_ONLY"), "AFTER_VOTE");
+        poll.allowOther = boolBody(body, "allowOther", false);
+        poll.coverImages = coverImageList(body);
         poll.opensAt = optionalInstant(body, "opensAt");
         poll.closesAt = optionalInstant(body, "closesAt");
         validatePollWindow(poll.opensAt, poll.closesAt);
@@ -1836,11 +1838,37 @@ class CommunityStore {
         if (!"OPEN".equals(poll.status)) throw new CommunityException(409, 49020, "poll not open");
         ensurePollEligible(actor, poll);
         ensurePollWithinWindow(poll);
-        List<String> optionIds = looseStringList(body, "optionIds", poll.minChoices, poll.maxChoices, 100);
+        String voteKey = actor.userId() + ":" + pollId;
+        // 先判已投：下面处理「其他」时会往 poll.options 里加新选项，
+        // 已投的人再提交一次会让这个副作用留下来。
+        if (pollVotes.containsKey(voteKey)) throw new CommunityException(409, 49020, "already voted");
+        // min 传 0 —— 开了「其他」又没勾任何现有选项时，只填的 customText 也要能成立。
+        // 上下限在并入 customText 之后统一校验，否则「单选 + 填其他」会被判成 0 个选项。
+        List<String> optionIds = new ArrayList<>(looseStringList(body, "optionIds", 0, poll.maxChoices, 100));
+        if (poll.allowOther) {
+            String customText = optionalString(body, "customText", 80);
+            if (customText != null && !customText.isBlank()) {
+                // 同文本并入同一个选项：两条「想玩 1.22」是一票，不该各占一行。
+                String label = customText.trim();
+                PollOption target = null;
+                for (PollOption option : poll.options) {
+                    if (label.equals(option.label)) { target = option; break; }
+                }
+                if (target == null) {
+                    target = new PollOption();
+                    target.optionId = "option-" + (++idSeq);
+                    target.label = label;
+                    poll.options.add(target);
+                }
+                if (!optionIds.contains(target.optionId)) optionIds.add(target.optionId);
+            }
+        }
+        if (optionIds.size() < poll.minChoices || optionIds.size() > poll.maxChoices) {
+            throw new CommunityException(400, 40001, "invalid optionIds");
+        }
         Set<String> available = new LinkedHashSet<>();
         for (PollOption option : poll.options) available.add(option.optionId);
         if (!available.containsAll(optionIds)) throw new CommunityException(409, 49020, "invalid option");
-        String voteKey = actor.userId() + ":" + pollId;
         if (pollVotes.putIfAbsent(voteKey, List.copyOf(optionIds)) != null) throw new CommunityException(409, 49020, "already voted");
         for (PollOption option : poll.options) {
             if (optionIds.contains(option.optionId)) option.voteCount++;
@@ -2867,7 +2895,7 @@ class CommunityStore {
         List<Map<String, Object>> options = new ArrayList<>();
         for (PollOption option : poll.options) {
             Map<String, Object> optionView = linkedMap("optionId", option.optionId,
-                    "label", option.label, "description", option.description);
+                    "label", option.label, "description", option.description, "imageUrl", option.imageUrl);
             optionView.put("voteCount", option.voteCount);
             options.add(optionView);
         }
@@ -2891,12 +2919,16 @@ class CommunityStore {
                 : pollVotes.getOrDefault(viewer.userId() + ":" + poll.pollId, List.of());
         boolean hasVoted = !myOptions.isEmpty();
         boolean closed = !"OPEN".equals(poll.status);
-        boolean revealCounts = closed || hasVoted || "ALWAYS".equals(poll.resultsVisibility);
+        // 三档：ALWAYS 一直公开；AFTER_VOTE 投过就公开（防没投的人跟风）；
+        // CLOSED_ONLY 连投过的人也要等到结束（防所有人中途被票数带节奏）。
+        boolean revealCounts = closed
+                || "ALWAYS".equals(poll.resultsVisibility)
+                || ("AFTER_VOTE".equals(poll.resultsVisibility) && hasVoted);
 
         List<Map<String, Object>> options = new ArrayList<>();
         for (PollOption option : poll.options) {
             Map<String, Object> optionView = linkedMap("optionId", option.optionId,
-                    "label", option.label, "description", option.description);
+                    "label", option.label, "description", option.description, "imageUrl", option.imageUrl);
             // 未到公开时机时给 null，而不是 0 —— 0 会被读成「这项没人投」，
             // null 才是「还不知道」，前端据 null 显示「投票后可见」。
             optionView.put("voteCount", revealCounts ? option.voteCount : null);
@@ -2915,6 +2947,8 @@ class CommunityStore {
                 "eligibleVisibility", poll.eligibleVisibility,
                 "anonymousResult", poll.anonymousResult,
                 "resultsVisibility", poll.resultsVisibility,
+                "coverImages", poll.coverImages,
+                "allowOther", poll.allowOther,
                 "voteCount", revealCounts ? poll.voteCount : null,
                 "hasVoted", hasVoted,
                 "myOptions", myOptions,
@@ -3039,9 +3073,28 @@ class CommunityStore {
             option.label = Objects.toString(map.get("label"), "");
             if (option.label.isBlank() || option.label.length() > 80) throw new CommunityException(400, 40001, "invalid option label");
             option.description = string(map.get("description"));
+            option.imageUrl = string(map.get("imageUrl"));
             options.add(option);
         }
         return options;
+    }
+
+    /**
+     * 投票封面图，最多 6 张。
+     * 只收非空短字符串 —— 这个值会原样进 options_payload 旁边的 jsonb，
+     * 不做收窄的话调用方塞什么结构都能存进去，回读时前端拿到 object 会炸。
+     */
+    private List<String> coverImageList(Map<String, Object> body) {
+        List<String> images = new ArrayList<>();
+        Object raw = body.get("coverImages");
+        if (!(raw instanceof List<?> list)) return images;
+        for (Object item : list) {
+            String url = item instanceof String s ? s.trim() : "";
+            if (url.isEmpty() || url.length() > 500) continue;
+            images.add(url);
+            if (images.size() >= 6) break;
+        }
+        return images;
     }
 
     private Map<String, Object> linkedContent(Map<String, Object> body) {
@@ -3658,6 +3711,7 @@ class CommunityStore {
             parsed.optionId = text(option, "optionId");
             parsed.label = text(option, "label");
             parsed.description = text(option, "description");
+            parsed.imageUrl = text(option, "imageUrl");
             parsed.voteCount = intValue(option.get("voteCount"), 0);
             poll.options.add(parsed);
         }
@@ -3668,6 +3722,8 @@ class CommunityStore {
         poll.anonymousResult = truthy(row.get("anonymousResult"));
         String resultsVisibility = text(row, "resultsVisibility");
         poll.resultsVisibility = resultsVisibility == null ? "AFTER_VOTE" : resultsVisibility;
+        for (String cover : stringList(row.get("coverImages"))) poll.coverImages.add(cover);
+        poll.allowOther = truthy(row.get("allowOther"));
         poll.voteCount = intValue(row.get("voteCount"), 0);
         poll.opensAt = iso(row.get("opensAt"));
         poll.closesAt = iso(row.get("closesAt"));
@@ -4146,6 +4202,10 @@ class PollRecord {
      * 截至这个字段只对 OPEN 状态的投票有意义，CLOSED 之后一律全公开。
      */
     String resultsVisibility = "AFTER_VOTE";
+    /** 投票级封面图，多张。选项级配图在 PollOption.imageUrl 上，两者不是一回事。 */
+    List<String> coverImages = new ArrayList<>();
+    /** 允许投票人自己填一个「其他」；填过且没有同名选项时，会作为新选项并入 options。 */
+    boolean allowOther;
     int voteCount;
     String opensAt;
     String closesAt;
@@ -4157,6 +4217,8 @@ class PollOption {
     String optionId;
     String label;
     String description;
+    /** 选项配图。存在 options_payload 这个 jsonb 里，所以不需要单独加列。 */
+    String imageUrl;
     int voteCount;
 }
 

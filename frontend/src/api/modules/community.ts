@@ -176,5 +176,15 @@ export const getPoll = (pollId: string) => get<unknown>(ep.community.poll(pollId
 export const createPoll = (body: Record<string, unknown>) => post<unknown>(ep.community.mePolls(), body)
 
 /** 投票。`optionIds` 数量必须落在 minChoices ~ maxChoices 之间。 */
-export const votePoll = (pollId: string, optionIds: string[], idempotencyKey: string) =>
-  post<unknown>(ep.community.mePollVotes(pollId), { optionIds, idempotencyKey })
+export const votePoll = (
+  pollId: string,
+  optionIds: string[],
+  idempotencyKey: string,
+  /** 只在投票开了「其他」且本人自己填了东西时才有值。 */
+  customText?: string,
+) =>
+  post<unknown>(ep.community.mePollVotes(pollId), {
+    optionIds,
+    idempotencyKey,
+    ...(customText ? { customText } : {}),
+  })

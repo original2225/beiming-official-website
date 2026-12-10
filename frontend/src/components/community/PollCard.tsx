@@ -4,11 +4,18 @@ import { type CommunityPoll, canVote } from '../../pages/community/communityAdap
 
 interface PollCardProps {
   poll: CommunityPoll
-  onVote: (optionIds: string[]) => Promise<void>
+  /** customText 只在发起人开了「其他」且投票人自己填了东西时才有值。 */
+  onVote: (optionIds: string[], customText?: string) => Promise<void>
   /** 未登录时点投票 → 交给上层跳登录，而不是静默失败 */
   requireLogin?: () => void
   isAuthenticated: boolean
   busy?: boolean
+}
+
+/** 结果什么时候能看到 —— 决定「看不到票数」时那句提示该说什么。 */
+function hiddenHint(poll: CommunityPoll): string {
+  if (poll.resultsVisibility === 'CLOSED_ONLY') return '结束后可见'
+  return '投票后可见'
 }
 
 /**
@@ -25,9 +32,11 @@ interface PollCardProps {
  */
 export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: PollCardProps) {
   const [selected, setSelected] = useState<string[]>([])
+  const [otherText, setOtherText] = useState('')
   const votable = canVote(poll)
   const closed = poll.status !== 'OPEN'
   const revealed = poll.voteCount !== null
+  const trimmedOther = otherText.trim()
 
   const maxCount = useMemo(() => {
     const counts = poll.options.map((option) => option.voteCount ?? 0)
@@ -41,29 +50,40 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
 
   const toggle = (optionId: string) => {
     if (!votable) return
+    // 单选时勾了实例选项，「其他」就不再算数 —— 否则会变成两票，后端直接拒。
     if (!poll.multipleChoice) {
+      setOtherText('')
       setSelected([optionId])
       return
     }
     setSelected((prev) => {
       if (prev.includes(optionId)) return prev.filter((id) => id !== optionId)
       // 到上限就不再加了，但允许取消 —— 否则选满了还点得动会让人以为坏了
-      if (prev.length >= poll.maxChoices) return prev
+      if (prev.length + (trimmedOther ? 1 : 0) >= poll.maxChoices) return prev
       return [...prev, optionId]
     })
   }
+
+  const onOtherChange = (value: string) => {
+    setOtherText(value)
+    // 单选：「其他」一旦有内容，就把已点的选项让出来，避免凑成两票。
+    if (!poll.multipleChoice && value.trim() !== '') setSelected([])
+  }
+
+  // 「其他」算一票，所以上下限按「勾选的 + 自己填的」合并判断。
+  const pickedTotal = selected.length + (trimmedOther !== '' ? 1 : 0)
+  const canSubmit = votable && pickedTotal >= poll.minChoices && pickedTotal <= poll.maxChoices
 
   const handleVote = async () => {
     if (!isAuthenticated) {
       requireLogin?.()
       return
     }
-    if (selected.length < poll.minChoices || selected.length > poll.maxChoices) return
-    await onVote(selected)
+    if (!canSubmit) return
+    await onVote(selected, trimmedOther !== '' ? trimmedOther : undefined)
     setSelected([])
+    setOtherText('')
   }
-
-  const canSubmit = votable && selected.length >= poll.minChoices && selected.length <= poll.maxChoices
 
   return (
     <section className="panel-ink p-card" aria-label="投票">
@@ -83,6 +103,20 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
 
       {poll.description && (
         <p className="mt-2 text-xs leading-relaxed text-text-secondary">{poll.description}</p>
+      )}
+
+      {poll.coverImages.length > 0 && (
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+          {poll.coverImages.map((url, index) => (
+            <img
+              key={`${url}-${index}`}
+              src={url}
+              alt={`${poll.title} 封面 ${index + 1}`}
+              className="h-24 w-auto shrink-0 rounded-md border border-ink/10 object-cover"
+              loading="lazy"
+            />
+          ))}
+        </div>
       )}
 
       <ul className="mt-3 space-y-2">
@@ -132,6 +166,14 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
                     >
                       {(picked || mine) && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                     </span>
+                    {option.imageUrl && (
+                      <img
+                        src={option.imageUrl}
+                        alt=""
+                        className="h-9 w-9 shrink-0 rounded-sm border border-ink/10 object-cover"
+                        loading="lazy"
+                      />
+                    )}
                     <span className={cn(
                       'truncate text-sm',
                       leading ? 'font-medium text-text-primary' : 'text-text-primary',
@@ -141,7 +183,7 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
                     {mine && <span className="shrink-0 text-[10px] text-indigo-ink">已选</span>}
                   </span>
                   <span className="shrink-0 font-display text-xs tabular-nums text-text-secondary">
-                    {count !== null ? `${count} 票` : '投票后可见'}
+                    {count !== null ? `${count} 票` : hiddenHint(poll)}
                   </span>
                 </span>
               </button>
@@ -153,13 +195,28 @@ export function PollCard({ poll, onVote, requireLogin, isAuthenticated, busy }: 
         })}
       </ul>
 
+      {/* 「其他」：只有发起人开了才出现，且只在能投票时给输入框。
+          投过之后不再给编辑入口 —— 一人一票，后端也不接受第二次。 */}
+      {poll.allowOther && votable && (
+        <label className="mt-2 flex items-center gap-2 rounded-lg border border-dashed border-ink/20 px-3 py-2">
+          <span className="shrink-0 text-xs text-text-muted">其他</span>
+          <input
+            value={otherText}
+            onChange={(event) => onOtherChange(event.target.value)}
+            maxLength={80}
+            placeholder="都不合适？自己写一个"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted focus-visible:ring-1 focus-visible:ring-indigo/50"
+          />
+        </label>
+      )}
+
       <div className="mt-3 flex items-center justify-between gap-3">
         <p className="text-[11px] text-text-muted">
           {poll.multipleChoice
             ? `最多选 ${poll.maxChoices} 项${poll.minChoices > 1 ? `，至少 ${poll.minChoices} 项` : ''}`
             : '单选'}
           {revealed && poll.voteCount !== null && ` · 共 ${poll.voteCount} 人参与`}
-          {!revealed && ' · 投票后可见结果'}
+          {!revealed && ` · ${hiddenHint(poll)}`}
           {alreadyVotedHint(closed, poll.myOptions.length)}
         </p>
         {votable && (

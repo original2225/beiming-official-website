@@ -477,12 +477,12 @@ export function PostDetailPage() {
    * 投票。成功之后直接拿后端返回的新视图刷新这张卡 —— 不要本地票数 +1，
    * 结果可见性（AFTER_VOTE / ALWAYS）和「一共几人参与」都以接口为准。
    */
-  const handleVote = async (optionIds: string[]) => {
+  const handleVote = async (optionIds: string[], customText?: string) => {
     if (!poll) return
     setPollError('')
     setPollBusy(true)
     try {
-      const updated = await votePoll(poll.pollId, optionIds, `vote-${poll.pollId}-${Date.now()}`)
+      const updated = await votePoll(poll.pollId, optionIds, `vote-${poll.pollId}-${Date.now()}`, customText)
       setPoll(toPoll(updated))
     } catch (err) {
       setPollError(err instanceof ApiError ? err.message : '投票失败，请稍后再试。')

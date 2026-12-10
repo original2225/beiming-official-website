@@ -234,6 +234,8 @@ export interface CommunityPollOption {
   optionId: string
   label: string
   description?: string
+  /** 选项配图。空/缺失表示不带图。 */
+  imageUrl?: string
   /** null = 投完才可见且当前阅者还没投；0 = 真的没人投 */
   voteCount: number | null
 }
@@ -249,8 +251,12 @@ export interface CommunityPoll {
   multipleChoice: boolean
   minChoices: number
   maxChoices: number
-  /** ALWAYS = 一直可见；AFTER_VOTE = 投完才可见 */
+  /** ALWAYS 一直可见；AFTER_VOTE 投完才可见；CLOSED_ONLY 结束后才可见 */
   resultsVisibility: string
+  /** 投票级封面图，多张。跟选项配图不是一回事。 */
+  coverImages: string[]
+  /** 允许投票人自己填「其他」 */
+  allowOther: boolean
   /** 总票数；null 表示还没到公开时机 */
   voteCount: number | null
   hasVoted: boolean
@@ -272,6 +278,7 @@ export function toPoll(value: unknown): CommunityPoll | null {
       optionId: asString(option.optionId) ?? '',
       label: asString(option.label) ?? '',
       description: asString(option.description),
+      imageUrl: asString(option.imageUrl),
       // 关键：null 和 0 必须区分开。0 是「这项真的没人投」，null 是「你还看不到」。
       voteCount: typeof option.voteCount === 'number' && Number.isFinite(option.voteCount)
         ? option.voteCount
@@ -289,6 +296,8 @@ export function toPoll(value: unknown): CommunityPoll | null {
     minChoices: asNumber(raw.minChoices) || 1,
     maxChoices: asNumber(raw.maxChoices) || 1,
     resultsVisibility: asString(raw.resultsVisibility) ?? 'AFTER_VOTE',
+    coverImages: asStringList(raw.coverImages),
+    allowOther: raw.allowOther === true,
     voteCount: typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) ? raw.voteCount : null,
     hasVoted: raw.hasVoted === true,
     myOptions: asStringList(raw.myOptions),
