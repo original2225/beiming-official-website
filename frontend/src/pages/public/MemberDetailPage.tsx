@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
+import { InkMark } from '../../components/common/InkMark'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
@@ -124,6 +125,9 @@ export function MemberDetailPage() {
     <PageLayout variant="public">
       <div className="relative">
         <BackNav to={ROUTES.MEMBERS} label="成员名录" />
+        {/* 落墨（2026-12-11）：头像与姓名在左，墨落在右侧空处，不与头像块叠。
+            这一页本来就挂了超大头像，墨只做背景层，尺寸/浓度保守，待花蝉定。 */}
+        <InkMark tone="auto" size={300} opacity={0.14} className="right-0 top-0" />
 
         {loading && <LoadingState />}
 
