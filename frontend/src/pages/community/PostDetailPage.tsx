@@ -20,6 +20,7 @@ import {
   X, Bookmark } from 'lucide-react'
 import { BackNav } from '../../components/content/BackNav'
 import { PageLayout } from '../../components/layout/PageLayout'
+import { InkMark } from '../../components/common/InkMark'
 import { Prose } from '../../components/content/Prose'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -677,6 +678,7 @@ export function PostDetailPage() {
               审核中 · 仅自己可见。内容里可能有联系方式或链接之类需要人工确认的东西，管理员确认后就会对所有人公开。
             </div>
           )}
+          <div className="relative">
           <InkBanner
             title={post.title}
             seal="文"
@@ -688,6 +690,10 @@ export function PostDetailPage() {
               ) : undefined
             }
           />
+            {/* 落墨（2026-12-11）：与社区首页同一处理 —— 标题已经是 InkBanner，
+                墨只压右上角一小团，不做整幅，避免与纸纹/远山打架。 */}
+            <InkMark tone="auto" size={180} opacity={0.1} className="right-0 top-[-10px]" />
+          </div>
 
           {post.tags.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
