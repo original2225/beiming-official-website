@@ -692,7 +692,7 @@ export function PostDetailPage() {
           />
             {/* 落墨（2026-12-11）：与社区首页同一处理 —— 标题已经是 InkBanner，
                 墨只压右上角一小团，不做整幅，避免与纸纹/远山打架。 */}
-            <InkMark tone="auto" size={180} opacity={0.1} className="right-0 top-[-10px]" />
+            <InkMark tone="auto" size={340} opacity={0.10} className="right-[6%] top-[8%]" />
           </div>
 
           {post.tags.length > 0 && (
