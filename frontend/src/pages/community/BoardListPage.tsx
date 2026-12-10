@@ -137,7 +137,7 @@ export function BoardListPage() {
           </div>
         }
       />
-        <InkMark tone="auto" size={220} opacity={0.1} className="right-[-2%] top-[-14px]" />
+        <InkMark tone="auto" size={380} opacity={0.10} className="right-[6%] top-[8%]" />
       </div>
 
       {/* 板块搜索：走后端 keyword（名称 / slug 双匹配）。板块多了才看得出用处，
