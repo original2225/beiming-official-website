@@ -1271,53 +1271,63 @@ nav.bm-nav:not(.bm-nav-overlay) {
     opacity: 1;
   }
 
-  /* 墨团本体：900px 大圆，靠 scale 从小到大渗开。
-     2026-12-10 花蝉：不再是「圆心固定在上沿中点」的一团 —— 换页时随机 2~3 个着墨点
-     （AuthBook.buildPlumes），每团自己的 left/top/尺寸由内联样式给，这里的
-     left/top/margin 只是单团兜底值。尺寸也可能缩到 790/680，渐变按百分比算，随便缩放。
-     ⚠ 不能做成 1px 再放大：SVG 滤镜区域按元素盒算，1px 的滤镜区只有 1.6px，
-       位移后的墨边整片被裁掉、整团不可见（2026-12-08 踩过）。
+  /* 着墨点容器：只负责定位，本身不画东西。 */
+  .bm-ink-plume {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  /* 一个「墨核」。
+     2026-12-10 花蝉：墨不能是纯圆 —— 一个着墨点由 2~3 个大小、位置、浓度都不同的核
+     咬合出来；每个核长短轴不同、扩散时还在微微转，轮廓一路都在变，不会是「圆放大」。
+     ⚠ 不能做成 1px 再放大：SVG 滤镜按元素盒栅格化，盒太小墨边会整片糊掉（2026-12-08 踩过）。
      墨不是纯黑 —— 四层叠：
        ① 浓墨核（中心最深，向外逐级减淡）
        ② 边缘积墨圈（咖啡环：墨在边界被纸纤维挡住、水先跑掉，颜料积在那一圈）
        ③④ 两处淡墨晕（圆心偏移，让墨「淌」得不均匀）
-     再叠一层噪声遮罩做飞白。 */
-  .bm-ink-blob {
+     遮罩两层相乘：细噪声做飞白（墨面透纸），粗噪声咬边（轮廓出现絮状缺口）。 */
+  .bm-ink-lobe {
     position: absolute;
-    left: 50%;
-    top: 0;
-    width: 900px;
-    height: 900px;
-    margin-left: -450px;
-    margin-top: -450px;
     border-radius: 50%;
     background:
       radial-gradient(circle at 50% 47%,
         var(--color-ink-wash-1) 0%,
-        var(--color-ink-wash-2) 30%,
-        var(--color-ink-wash-3) 48%,
-        var(--color-ink-wash-4) 62%,
-        var(--color-ink-wash-5) 76%,
-        transparent 90%),
+        var(--color-ink-wash-1) 46%,
+        var(--color-ink-wash-2) 68%,
+        var(--color-ink-wash-3) 82%,
+        var(--color-ink-wash-4) 90%,
+        var(--color-ink-wash-5) 95%,
+        transparent 99%),
       radial-gradient(circle at 50% 47%,
-        transparent 0 40%,
-        var(--color-ink-ring) 48%,
-        transparent 58%),
+        transparent 0 56%,
+        var(--color-ink-ring) 66%,
+        transparent 76%),
       radial-gradient(circle at 42% 58%, var(--color-ink-veil) 0%, transparent 72%),
       radial-gradient(circle at 59% 40%, var(--color-ink-veil) 0%, transparent 62%);
     /* 飞白：噪声写进 alpha 通道（0.55~1.0），墨面有浓淡颗粒、局部透纸。
        ⚠ 不能引用文档里的 <mask>：0×0 的 svg 里 mask 渲染尺寸为 0，等于没有。
        必须自包含 data URI。 */
-    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.55 0.92 0.98 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>");
-    mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.55 0.92 0.98 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>");
-    mask-size: 100% 100%;
-    mask-repeat: no-repeat;
-    /* 墨边不规则：feTurbulence + feDisplacementMap 把圆边揉成墨边（不用 clip-path 直边） */
-    filter: url(#bm-ink-displace);
-    transform: scale(0);
+    -webkit-mask-image:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.82 0.95 0.99 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>"),
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='e' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.007 0.009' numOctaves='3' seed='7' result='n'/><feColorMatrix in='n' type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.85 1 1 0.95 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23e)'/></svg>");
+    mask-image:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='g' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='5' seed='19' result='n1'/><feTurbulence type='fractalNoise' baseFrequency='0.055 0.06' numOctaves='4' seed='41' result='n2'/><feComposite in='n1' in2='n2' operator='arithmetic' k1='0.55' k2='0.45' k3='0' k4='0' result='mix'/><feColorMatrix in='mix' type='saturate' values='0' result='gray'/><feComponentTransfer in='gray'><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.82 0.95 0.99 1 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23g)'/></svg>"),
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'><filter id='e' x='0' y='0' width='900' height='900' filterUnits='userSpaceOnUse'><feTurbulence type='fractalNoise' baseFrequency='0.007 0.009' numOctaves='3' seed='7' result='n'/><feColorMatrix in='n' type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='0' intercept='1'/><feFuncG type='linear' slope='0' intercept='1'/><feFuncB type='linear' slope='0' intercept='1'/><feFuncA type='table' tableValues='0.85 1 1 0.95 1'/></feComponentTransfer></filter><rect width='900' height='900' filter='url(%23e)'/></svg>");
+    /* 两层遮罩相乘：细的管飞白、粗的咬边 */
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+    mask-size: 100% 100%, 100% 100%;
+    mask-repeat: no-repeat, no-repeat;
+    -webkit-mask-size: 100% 100%, 100% 100%;
+    -webkit-mask-repeat: no-repeat, no-repeat;
+    /* 墨边不规则：三套不同 seed 的 feTurbulence + feDisplacementMap（AuthBook 内联 SVG） */
+    transform: translate(-50%, -50%) scale(0);
     transform-origin: 50% 50%;
     will-change: transform, opacity;
   }
+  .bm-ink-lobe--0 { filter: url(#bm-ink-displace-a); }
+  .bm-ink-lobe--1 { filter: url(#bm-ink-displace-b); }
+  .bm-ink-lobe--2 { filter: url(#bm-ink-displace-c); }
 
   @media (prefers-reduced-motion: reduce) {
     .bm-ink { transition: none; }

@@ -43,7 +43,34 @@ const INK_MIN_POINTS = 2
 const INK_MAX_POINTS = 3
 
 /**
- * 一团墨。
+ * 一团墨里的一个「墨核」。
+ *
+ * 花蝉 2026-12-10：墨不能是纯圆 —— 真墨落纸是一小滴浓核先渗，再沿纸纤维
+ * 分叉、被纤维挡住的地方积成深边，所以轮廓一定是好几个大小不一的核
+ * 相互咬合出来的，不是把一个圆等比放大。
+ */
+interface InkLobe {
+  /** 相对团圆心的偏移（以团径为 1） */
+  ox: number
+  oy: number
+  /** 本核的基准直径（px）。放大到头约 1.6 倍，既盖得住卡，滤镜栅格也不会被拉糊 */
+  size: number
+  /** 浓度（主核满墨，副核淡一档） */
+  weight: number
+  /** 起跑延迟（ms）：主核先落，副核晚 40~130ms */
+  delay: number
+  /** 用哪一套噪声（0/1/2）—— 三个 seed，边缘不重复 */
+  seed: number
+  /** 盖满整卡要放到的 scale */
+  cover: number
+  /** 长轴/短轴比，0.88~1.12，扩散时不是一个正圆 */
+  squash: number
+  /** 扩散过程中的微转（deg） */
+  spin: number
+}
+
+/**
+ * 一团墨（一个着墨点），内含 2~3 个墨核。
  *
  * 花蝉 2026-12-10 定：不固定从顶部开始，卡片内部随机 2~3 个着墨点；
  * 先慢后快（墨刚触纸只洇开一点点，后半程才铺满）；先重墨后轻墨（第一团最深、先落，
@@ -53,21 +80,22 @@ interface InkPlume {
   /** 圆心在卡片内的相对位置（0~1） */
   x: number
   y: number
-  /** 墨团本体直径（px）。与 index.css .bm-ink-blob 的 900 基准同量级 */
+  /** 这团墨的基准直径（px） */
   size: number
-  /** 起始浓度：1 / 0.82 / 0.64 —— 先重后轻 */
+  /** 起始浓度：1 / 0.84 / 0.68 —— 先重后轻 */
   weight: number
   /** 起跑延迟（ms）：0 / 90 / 180 —— 重墨先落 */
   delay: number
-  /** 这团盖满整卡需要放到的 scale（由圆心到最远卡角算出） */
-  cover: number
+  /** 2~3 个墨核，轮廓由它们咬合出来 */
+  lobes: InkLobe[]
 }
 
 export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps) {
   const [scale, setScale] = useState(1)
   const [plumes, setPlumes] = useState<InkPlume[]>([])
   const cardRef = useRef<HTMLDivElement>(null)
-  const plumeEls = useRef<(HTMLDivElement | null)[]>([])
+  /** 墨核元素，key = `${团序号}-${核序号}` */
+  const lobeEls = useRef<Record<string, HTMLDivElement | null>>({})
   const rafRef = useRef<number | null>(null)
   /** 墨盖满之后要换到的那一页 */
   const pendingRef = useRef<AuthPage | null>(null)
@@ -116,14 +144,11 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
     return () => { document.body.style.overflow = prev }
   }, [open])
 
-  /** 一团墨要盖满整卡需要放到的 scale：圆心到最远卡角的距离 / 半径，留 10% 余量 */
-  const coverScaleFor = (x: number, y: number, size: number, w: number, h: number) => {
-    const dx = Math.max(x, 1 - x) * w
-    const dy = Math.max(y, 1 - y) * h
-    return (Math.sqrt(dx * dx + dy * dy) / (size / 2)) * 1.1
-  }
-
-  /** 随机 2~3 个着墨点：位置散在卡片内部，第一团最重、最先起跑 */
+  /**
+   * 随机 2~3 个着墨点，每个点 2~3 个墨核。
+   * 主核落在着墨点上、最浓最先；副核偏出去 0~45% 团径、更小更淡、晚 40~130ms ——
+   * 它们咬合出来的轮廓自然不是圆，扩散时还会互相追着长。
+   */
   const buildPlumes = (): InkPlume[] => {
     const card = cardRef.current
     const w = card?.clientWidth ?? 520
@@ -131,21 +156,50 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
     const span = INK_MAX_POINTS - INK_MIN_POINTS + 1
     const count = INK_MIN_POINTS + Math.floor(Math.random() * span)
     const list: InkPlume[] = []
+
     for (let i = 0; i < count; i += 1) {
       // 落在卡内 24%~76%：贴着边会像「从边缝漏进来」，不像落墨
       const x = 0.24 + Math.random() * 0.52
       const y = 0.24 + Math.random() * 0.52
-      const size = 900 - i * 110
-      list.push({
-        x,
-        y,
-        size,
-        // 先重后轻：第一团满墨，后两团依次淡一档
-        weight: 1 - i * 0.18,
-        // 重墨先落，轻墨稍晚
-        delay: i * 90,
-        cover: coverScaleFor(x, y, size, w, h),
-      })
+      const size = 760 - i * 90
+      const weight = 1 - i * 0.16
+      const delay = i * 90
+      const lobeCount = 2 + (Math.random() < 0.5 ? 1 : 0)
+      const lobes: InkLobe[] = []
+
+      for (let j = 0; j < lobeCount; j += 1) {
+        const main = j === 0
+        // 副核朝随机方向偏出去，两个副核不会叠在同一边
+        const angle = (Math.PI * 2 * j) / Math.max(1, lobeCount) + Math.random() * 1.2
+        const dist = main ? 0 : 0.18 + Math.random() * 0.27
+        const ox = Math.cos(angle) * dist
+        const oy = Math.sin(angle) * dist
+        const cx = x * w + ox * size
+        const cy = y * h + oy * size
+        // 基准直径按「盖满这张卡要走多远」倒推：放大到头约 1.6~1.8 倍。
+        // 不能拿 200px 的小盒去放大 6 倍 —— SVG 滤镜按元素盒栅格化，会整片糊。
+        const reach = Math.max(
+          Math.hypot(cx, cy),
+          Math.hypot(w - cx, cy),
+          Math.hypot(cx, h - cy),
+          Math.hypot(w - cx, h - cy),
+        )
+        const base = Math.min(1500, Math.max(520, (reach * 2) / 1.45))
+        lobes.push({
+          ox,
+          oy,
+          size: base,
+          // 副核比主核淡，但仍在同一团里 —— 咬合处会叠出一道深边，像积墨
+          weight: weight * (main ? 1 : 0.5 + Math.random() * 0.28),
+          delay: delay + (main ? 0 : 40 + Math.random() * 90),
+          seed: j % 3,
+          cover: (reach / (base / 2)) * 1.06,
+          squash: 0.88 + Math.random() * 0.24,
+          spin: (Math.random() - 0.5) * 34,
+        })
+      }
+
+      list.push({ x, y, size, weight, delay, lobes })
     }
     return list
   }
@@ -173,23 +227,32 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
    */
   useEffect(() => {
     if (plumes.length === 0) return
-    const lastDelay = Math.max(...plumes.map((p) => p.delay))
+    // 摊平成一维：每个墨核走自己的曲线，谁先落、谁长多快都不一样
+    const lobes = plumes.flatMap((p, i) =>
+      p.lobes.map((lobe, j) => ({ lobe, key: `${i}-${j}` })),
+    )
+    const lastDelay = Math.max(...lobes.map((x) => x.lobe.delay))
     const span = Math.max(1, INK_IN_MS - lastDelay)
     const t0 = performance.now()
 
     const seep = () => {
       const now = performance.now() - t0
       let done = true
-      plumes.forEach((p, i) => {
-        const el = plumeEls.current[i]
+      lobes.forEach(({ lobe, key }) => {
+        const el = lobeEls.current[key]
         if (!el) return
-        const t = Math.min(1, Math.max(0, (now - p.delay) / span))
+        const t = Math.min(1, Math.max(0, (now - lobe.delay) / span))
         if (t < 1) done = false
         // 先慢后快：t² —— 墨刚触纸只洇开一小圈，后半程才铺满
         const eased = t * t
-        el.style.transform = `scale(${(p.cover * eased).toFixed(4)})`
+        const sx = lobe.cover * eased
+        // 长短轴不同 + 一路微微转：扩散不是一个正圆等比放大
+        const sy = sx * lobe.squash
+        el.style.transform =
+          `translate(-50%, -50%) rotate(${(lobe.spin * t).toFixed(2)}deg) ` +
+          `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
         // 重墨一上来就浓，轻墨随扩散渐显
-        el.style.opacity = String(Math.min(1, p.weight * (0.45 + 0.55 * t)))
+        el.style.opacity = String(Math.min(1, lobe.weight * (0.62 + 0.38 * t)))
       })
       if (!done) {
         rafRef.current = requestAnimationFrame(seep)
@@ -205,11 +268,15 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
       const absorb = () => {
         const u = Math.min(1, (performance.now() - t1) / INK_OUT_MS)
         const eased = 1 - Math.pow(1 - u, 3)
-        plumes.forEach((p, i) => {
-          const el = plumeEls.current[i]
+        lobes.forEach(({ lobe, key }) => {
+          const el = lobeEls.current[key]
           if (!el) return
-          el.style.transform = `scale(${(p.cover * (1 + 0.3 * eased)).toFixed(4)})`
-          el.style.opacity = String(Math.max(0, p.weight * (1 - eased)))
+          const sx = lobe.cover * (1 + 0.32 * eased)
+          const sy = sx * lobe.squash
+          el.style.transform =
+            `translate(-50%, -50%) rotate(${lobe.spin.toFixed(2)}deg) ` +
+            `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+          el.style.opacity = String(Math.max(0, lobe.weight * (1 - eased)))
         })
         if (u < 1) {
           rafRef.current = requestAnimationFrame(absorb)
@@ -236,12 +303,19 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
       <div className="auth-backdrop" onClick={onClose} />
 
       {/* 墨边位移贴图：feTurbulence 生成噪声、feDisplacementMap 把圆边揉成墨边。
-          filterUnits=userSpaceOnUse 给足范围，否则墨团边缘会被裁掉。 */}
+          三套不同 seed / 频率，给不同墨核用 —— 所有核共用一套噪声时，边缘会长得一模一样，
+          叠在一起又变成一个大圆。filterUnits=userSpaceOnUse 给足范围，否则墨边被裁。 */}
       <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
-        <filter id="bm-ink-displace" filterUnits="userSpaceOnUse" x="-700" y="-700" width="2300" height="2300">
-          <feTurbulence type="fractalNoise" baseFrequency="0.009 0.014" numOctaves="4" seed="11" result="bm-noise" />
-          <feDisplacementMap in="SourceGraphic" in2="bm-noise" scale="78" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
+        {[
+          { id: 'bm-ink-displace-a', seed: 11, freq: '0.009 0.014', scale: 96 },
+          { id: 'bm-ink-displace-b', seed: 29, freq: '0.013 0.008', scale: 110 },
+          { id: 'bm-ink-displace-c', seed: 47, freq: '0.006 0.011', scale: 84 },
+        ].map((f) => (
+          <filter key={f.id} id={f.id} filterUnits="userSpaceOnUse" x="-900" y="-900" width="2700" height="2700">
+            <feTurbulence type="fractalNoise" baseFrequency={f.freq} numOctaves="4" seed={f.seed} result="bm-noise" />
+            <feDisplacementMap in="SourceGraphic" in2="bm-noise" scale={f.scale} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        ))}
       </svg>
 
       <div
@@ -260,13 +334,13 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
             <RegisterPageContent onClose={onClose} onSwitchToLogin={() => switchTo('login')} />
           </div>
 
-          {/* 墨层：盖在两面之上，只在换页那约 1 秒出现。每团墨自带随机圆心。 */}
+          {/* 墨层：盖在两面之上，只在换页那约 1 秒出现。
+              每个着墨点是 n 个大小/位置/浓度不同的墨核，轮廓由它们咬合出来，不是圆。 */}
           <div className="bm-ink" data-on={plumes.length > 0 ? 'true' : 'false'} aria-hidden="true">
             {plumes.map((p, i) => (
               <div
                 key={i}
-                ref={(el) => { plumeEls.current[i] = el }}
-                className="bm-ink-blob"
+                className="bm-ink-plume"
                 style={{
                   left: `${p.x * 100}%`,
                   top: `${p.y * 100}%`,
@@ -274,9 +348,23 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
                   height: p.size,
                   marginLeft: -p.size / 2,
                   marginTop: -p.size / 2,
-                  opacity: 0,
                 }}
-              />
+              >
+                {p.lobes.map((l, j) => (
+                  <div
+                    key={j}
+                    ref={(el) => { lobeEls.current[`${i}-${j}`] = el }}
+                    className={`bm-ink-lobe bm-ink-lobe--${l.seed}`}
+                    style={{
+                      left: `${50 + l.ox * 100}%`,
+                      top: `${50 + l.oy * 100}%`,
+                      width: l.size,
+                      height: l.size,
+                      opacity: 0,
+                    }}
+                  />
+                ))}
+              </div>
             ))}
           </div>
         </div>
