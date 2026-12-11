@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
-import { InkMark } from '../../components/common/InkMark'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -122,10 +121,6 @@ export function MemberListPage() {
 
   return (
     <PageLayout variant="public">
-      {/* 落墨（2026-12-11）：页头只有标题 + 计数，墨落在标题上方留白，
-          不压字、不与下面的 InkStroke 抢。尺寸/浓度保守，待花蝉定。 */}
-      <div className="relative">
-        <InkMark tone="auto" size={240} opacity={0.12} className="left-[6%] top-[-52px]" />
       <div className="flex items-start justify-between gap-4 flex-wrap mb-2">
         <h1 className="font-display text-2xl text-indigo flex items-center gap-2">
           <Seal text="成" />
@@ -134,7 +129,6 @@ export function MemberListPage() {
         {data && (
           <span className="text-xs text-text-muted mt-2">共 {data.total} 位公开成员</span>
         )}
-      </div>
       </div>
       <InkStroke className="mb-6" />
 

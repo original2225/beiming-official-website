@@ -12,7 +12,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
-import { InkMark } from '../../components/common/InkMark'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { FormField } from '../../components/forms/FormField'
 import { useRequest } from '../../hooks/useRequest'
@@ -370,10 +369,6 @@ export function ProfilePage() {
 
   return (
     <PageLayout variant="account">
-      {/* 落墨（2026-12-11）：个人档案页头右侧是「管理后台」按钮，
-          墨放到按钮上方的留白里，不压标题也不压按钮。尺寸/浓度保守，待花蝉定。 */}
-      <div className="relative">
-        <InkMark tone="auto" size={220} opacity={0.1} className="right-0 -top-[58px]" />
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-xl text-text-primary">个人档案</h1>
@@ -390,7 +385,6 @@ export function ProfilePage() {
             管理后台
           </Link>
         )}
-      </div>
       </div>
 
       {loading && <LoadingState />}

@@ -20,7 +20,7 @@ export default function App() {
     <BrowserRouter>
       <AppProviders>
         <ScrollRestoration />
-        {/* 墨边位移滤镜全站定义一次：AuthBook 与各门面页的 InkMark 都引用这几个 id。
+        {/* 墨边位移滤镜全站定义一次：登录/注册卡的换页墨引用这几个 id。
             挂在这里而不是某个页面里 —— 换页时它不会被卸载，滤镜不会中途消失。 */}
         <InkFilters />
         <AppRouter />

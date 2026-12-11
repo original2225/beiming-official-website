@@ -7,7 +7,6 @@ import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { GuideSun } from '../../components/guide/GuideWatermark'
-import { InkMark } from '../../components/common/InkMark'
 import { stripGuideMarks } from '../../lib/guideTitle'
 import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
@@ -262,10 +261,6 @@ export function GuideDetailPage() {
         <BackNav to={ROUTES.GUIDES} label="指南" />
 
         <div className="relative">
-          {/* 落墨（2026-12-11）：详情页此前因装饰过多被砍过一轮（12-04「装饰全部撤退」），
-              所以这里只放一小团、极淡，落在标题上方的留白里，不压字、不与正文抢。
-              尺寸/浓度：待花蝉定。 */}
-          <InkMark tone="auto" size={200} opacity={0.12} className="left-[38%] top-[-56px]" />
           {loading && <LoadingState />}
 
           {!loading && error && (

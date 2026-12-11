@@ -296,7 +296,7 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
     }
     rafRef.current = requestAnimationFrame(seep)
     // plumes 只在换页时整批替换，switchPageRef 指向最新回调，不需要别的依赖
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [plumes])
 
   if (!open) return null
@@ -325,43 +325,46 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
             <LoginPageContent onClose={onClose} onSwitchToRegister={() => switchTo('register')} />
           </div>
           <div className="bm-face" style={faceStyle(page === 'register')} aria-hidden={page !== 'register'}>
-            <RegisterPageContent onClose={onClose} onSwitchToLogin={() => switchTo('login')} />
-          </div>
+          <RegisterPageContent onClose={onClose} onSwitchToLogin={() => switchTo('login')} />
+        </div>
+      </div>
 
-          {/* 墨层：盖在两面之上，只在换页那约 1 秒出现。
-              每个着墨点是 n 个大小/位置/浓度不同的墨核，轮廓由它们咬合出来，不是圆。 */}
-          <div className="bm-ink" data-on={plumes.length > 0 ? 'true' : 'false'} aria-hidden="true">
-            {plumes.map((p, i) => (
-              <div
-                key={i}
-                className="bm-ink-plume"
-                style={{
-                  left: `${p.x * 100}%`,
-                  top: `${p.y * 100}%`,
-                  width: p.size,
-                  height: p.size,
-                  marginLeft: -p.size / 2,
-                  marginTop: -p.size / 2,
-                }}
-              >
-                {p.lobes.map((l, j) => (
-                  <div
-                    key={j}
-                    ref={(el) => { lobeEls.current[`${i}-${j}`] = el }}
-                    className={`bm-ink-lobe bm-ink-lobe--${l.seed}`}
-                    style={{
-                      left: `${50 + l.ox * 100}%`,
-                      top: `${50 + l.oy * 100}%`,
-                      width: l.size,
-                      height: l.size,
-                      opacity: 0,
-                    }}
-                  />
-                ))}
-              </div>
+      {/* 墨层（2026-12-11 花蝉）：从卡里搬到 bm-book 上 —— 卡是 overflow:hidden 的，
+          墨永远出不了卡边。放到书这一层，才能「染到卡片边角以外」，但盒子只多出一圈 56px，
+          再远就收住，不会把整页染脏。
+          只在换页那约 1 秒出现。
+            每个着墨点是 n 个大小/位置/浓度不同的墨核，轮廓由它们咬合出来，不是圆。 */}
+        <div className="bm-ink" data-on={plumes.length > 0 ? 'true' : 'false'} aria-hidden="true">
+          {plumes.map((p, i) => (
+            <div
+              key={i}
+              className="bm-ink-plume"
+              style={{
+                left: `${p.x * 100}%`,
+                top: `${p.y * 100}%`,
+                width: p.size,
+                height: p.size,
+                marginLeft: -p.size / 2,
+                marginTop: -p.size / 2,
+              }}
+            >
+              {p.lobes.map((l, j) => (
+                <div
+                  key={j}
+                  ref={(el) => { lobeEls.current[`${i}-${j}`] = el }}
+                  className={`bm-ink-lobe bm-ink-lobe--${l.seed}`}
+                  style={{
+                    left: `${50 + l.ox * 100}%`,
+                    top: `${50 + l.oy * 100}%`,
+                    width: l.size,
+                    height: l.size,
+                    opacity: 0,
+                  }}
+                />
+              ))}
+            </div>
             ))}
           </div>
-        </div>
       </div>
     </div>
   )

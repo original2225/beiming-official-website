@@ -18,7 +18,6 @@ import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
-import { InkMark } from '../../components/common/InkMark'
 import { GuideSun, GuideTide } from '../../components/guide/GuideWatermark'
 import { GuideTitle } from '../../components/guide/GuideTitle'
 import { type GuideMark } from '../../lib/guideTitle'
@@ -351,10 +350,6 @@ export function GuideListPage() {
     <PageLayout variant="public">
       <div className="relative">
         <GuideSun />
-        {/* 落墨（2026-12-11）：指南页右上已经被日轮占着（420px 赭色余晖），
-            所以墨落在左上、大半出画 —— 一轻一重分在两侧，比堆在同一角干净。
-            尺寸/浓度取保守档，属「待花蝉定」。 */}
-        <InkMark tone="auto" size={460} opacity={0.2} className="left-[-4%] top-0" />
 
         <div className="relative">
           <div className="mb-2 flex flex-wrap items-start justify-between gap-4">
