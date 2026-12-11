@@ -451,6 +451,25 @@ class CrossPlatformNotificationApiContractTest {
                 "Remove-Item -Recurse", "rmdir /s", "rd /s", "del /s", "jdbc:");
     }
 
+    @Test
+    @DisplayName("后台路由与模板映射列表：鉴权分级、分页、详情不存在")
+    void adminReadsCoverRoutesAndTemplateMappings() throws Exception {
+        for (String path : List.of(
+                "/api/v1/cross-platform-notification/admin/routes",
+                "/api/v1/cross-platform-notification/admin/template-mappings")) {
+            performJson(get(path), 401, 41000);
+            performJson(get(path).header("Authorization", bearer("user-token")), 403, 42001);
+            performJson(get(path).header("Authorization", bearer("cpn-admin-no-cap-token")), 403, 42002);
+            JsonNode body = performJson(get(path).header("Authorization", bearer("cpn-viewer-token")), 200);
+            assertThat(body.at("/data/items").isArray()).isTrue();
+            performJson(get(path).param("page", "-1")
+                    .header("Authorization", bearer("cpn-viewer-token")), 400, 40002);
+        }
+
+        performJson(get("/api/v1/cross-platform-notification/admin/template-mappings/no-such-20261212")
+                .header("Authorization", bearer("cpn-viewer-token")), 404);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))

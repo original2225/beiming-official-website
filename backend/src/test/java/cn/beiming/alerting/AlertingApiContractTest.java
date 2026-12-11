@@ -322,6 +322,23 @@ class AlertingApiContractTest {
                 "rmdir /s", "rd /s", "del /s", "jdbc:", "authorized_keys", "id_rsa", ".env");
     }
 
+    @Test
+    @DisplayName("GET /alerting/routes：未登录 401、普通用户 403/42001、无能力 403/42002、只读角色可分页读取")
+    void routesListRequiresCapabilityAndPages() throws Exception {
+        performJson(get("/api/v1/alerting/routes"), 401, 41000);
+        performJson(get("/api/v1/alerting/routes").header("Authorization", bearer("user-token")), 403, 42001);
+        performJson(get("/api/v1/alerting/routes").header("Authorization", bearer("alert-no-cap-token")), 403, 42002);
+
+        JsonNode body = performJson(get("/api/v1/alerting/routes")
+                .header("Authorization", bearer("alert-viewer-token")), 200);
+        assertThat(body.at("/data/items").isArray()).isTrue();
+
+        performJson(get("/api/v1/alerting/routes").param("page", "-1")
+                .header("Authorization", bearer("alert-viewer-token")), 400, 40002);
+        performJson(get("/api/v1/alerting/routes").param("sort", "bad")
+                .header("Authorization", bearer("alert-viewer-token")), 400, 40003);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))
