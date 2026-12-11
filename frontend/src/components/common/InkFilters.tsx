@@ -9,8 +9,9 @@
  * 三套 seed / 频率是给不同墨核轮换用的：共用一套噪声时，几个核的边缘会长得一模一样，
  * 叠起来又变回一个大圆（2026-12-10 花蝉：「墨能不能不规则，不要是纯圆的」）。
  *
- * filterUnits=userSpaceOnUse + 足够大的区域：滤镜默认按元素盒的 -10%~120% 裁，
- * 墨核放大后边缘会被切掉一截（2026-12-08 踩过）。
+ * 区域用相对元素盒的 -35%~135%：默认的 -10%~120% 太紧，位移后的墨边会被切掉一截
+ * （2026-12-08 踩过）；固定成 2700×2700 的绝对区域又会让每颗核都按 2700² 栅格化，
+ * 六七颗同时动就是几百 MB 纹理（2026-12-11 换页卡顿的根因之一）。
  */
 const FILTERS = [
   { id: 'bm-ink-displace-a', seed: 11, freq: '0.009 0.014', scale: 96 },
@@ -22,7 +23,7 @@ export function InkFilters() {
   return (
     <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
       {FILTERS.map((f) => (
-        <filter key={f.id} id={f.id} filterUnits="userSpaceOnUse" x="-900" y="-900" width="2700" height="2700">
+        <filter key={f.id} id={f.id} x="-35%" y="-35%" width="170%" height="170%">
           <feTurbulence type="fractalNoise" baseFrequency={f.freq} numOctaves="4" seed={f.seed} result="bm-noise" />
           <feDisplacementMap in="SourceGraphic" in2="bm-noise" scale={f.scale} xChannelSelector="R" yChannelSelector="G" />
         </filter>

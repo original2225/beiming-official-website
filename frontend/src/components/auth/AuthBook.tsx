@@ -161,10 +161,14 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
       // 落在卡内 24%~76%：贴着边会像「从边缝漏进来」，不像落墨
       const x = 0.24 + Math.random() * 0.52
       const y = 0.24 + Math.random() * 0.52
-      const size = 760 - i * 90
+      // 2026-12-11：团径从 760 收到 620 —— 花蝉说「颜色太重」，大面积淡墨只会更像灰雾，
+      // 收面积、保住浓度，读起来才是「一笔墨」而不是「整块暗纱」。
+      const size = 620 - i * 70
       const weight = 1 - i * 0.16
       const delay = i * 90
-      const lobeCount = 2 + (Math.random() < 0.5 ? 1 : 0)
+      // 2026-12-11：一颗核就是一个带 SVG 滤镜 + 遮罩的合成层，3 颗太贵（换页卡顿）。
+      // 固定 2 颗 —— 主核 + 一颗副核，咬合出来的轮廓依旧不规则。
+      const lobeCount = 2
       const lobes: InkLobe[] = []
 
       for (let j = 0; j < lobeCount; j += 1) {
@@ -176,15 +180,17 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
         const oy = Math.sin(angle) * dist
         const cx = x * w + ox * size
         const cy = y * h + oy * size
-        // 基准直径按「盖满这张卡要走多远」倒推：放大到头约 1.6~1.8 倍。
+        // 基准直径按「盖满这张卡要走多远」倒推：放大到头约 1.5~1.8 倍。
         // 不能拿 200px 的小盒去放大 6 倍 —— SVG 滤镜按元素盒栅格化，会整片糊。
+        // 2026-12-11：上限从 1500 降到 1000 —— 每颗核的滤镜纹理随直径平方涨，
+        // 1500px 的核一颗就几十 MB，六七颗同时扩散会把 GPU 拖到掉帧。
         const reach = Math.max(
           Math.hypot(cx, cy),
           Math.hypot(w - cx, cy),
           Math.hypot(cx, h - cy),
           Math.hypot(w - cx, h - cy),
         )
-        const base = Math.min(1500, Math.max(520, (reach * 2) / 1.45))
+        const base = Math.min(1000, Math.max(430, (reach * 2) / 1.55))
         lobes.push({
           ox,
           oy,
