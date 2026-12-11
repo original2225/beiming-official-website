@@ -2546,3 +2546,36 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 ### 待花蝉定的
 - 0.86 与 620 团径 / 2 核的实际观感：本轮改完只跑了构建与测试，没有重新截图。
 - 墨允许出卡 56px；嫌溢出多/少，改 `.bm-ink` 的 `inset` 一个数。
+
+## 2026-12-11 深夜：无人值守三笔（后台窄屏基线 / 后台懒加载 / API 对账）
+
+花蝉 23:30 交办的无人值守 goal：三块确定性技术债 + 一份对账，每块做完 commit + push。实际执行 23:36–00:0x。
+
+### 第 1 块 N1：后台 21 页窄屏基线（只记录不改码，无代码提交）
+- 先把 `8263b06`（撤八页铺墨 + 登录卡墨层外扩）重建部署，宿主 `dist/assets/index-D1-aAoSR.js` 与容器同名。
+- 21 页 × 375/768 全量截图 + `scrollWidth - innerWidth`：**溢出全部 0**（768 的 -15 是滚动条占位）。42 张图 `narrow-2026-12-11/`，表 `audit-narrow-2026-12-11.md`。
+- 假信号一条：`h1` 的 `textContent` 会读出「考考核后台」「指指南管理」——首字是 `span[aria-hidden=true]` 的朱红印章，不是文案 bug。
+
+### 第 2 块 N3：admin 20 页懒加载（`aa87e29`）
+- `router.tsx`：20 个 Admin 页改 `React.lazy`，新增 `adminShell()`（只在内容区包 Suspense，侧栏不闪），21 条后台路由换过去；公开页/用户中心/运维页不动。
+- 主包 `index-*.js` **700,689 → 501,474 字节（-28.4%）**；进 /admin 只额外加载 `AdminOverviewPage` 3.1KB + `adminLabels` 6.6KB。
+- 验收：tsc 0 错 / vitest 串行 **73 文件 377 用例全绿**（239s）/ build 四步过 / 21 页 × 375、768 复测 0 溢出 / 容器与宿主产物同名。
+- 记录 `audit-n3-2026-12-11.md`，复测图 `narrow-2026-12-11-after/`。
+- **新发现（未改，等话）**：`/admin/content` 375px 下表格列被挤成竖排（类型/分类逐字换行、作者列折行），无横向溢出但可读性差。
+
+### 第 3 块：API 文档 ↔ 实现双向对账（只报不改，无代码提交）
+- 文档 774 个 `(方法,路径)` 对，实现 796 个。
+- **A 类（文档有、代码无）真实缺失 0 条**：`pin|unpin` 是合并写法、content/resource 的 `PATCH /approve` 是段落简写（真实是 `/admin/items/{id}/approve`）、`/admin/admin/*` 是前缀拼接噪音、`me/contacts` 与 `onboarding/applications/direct` 属跨模块归属表述。
+- **B 类（代码有、文档没写）29 条**：用户面 8 条（`auth/email/code`、`me/email/code|verify`、`community/me/posts`、`me/favorites`、`me/media`、`media/{file}`、`whitelist/admin/applications/{id}/probation`，前 7 条前端都在调），运维面 21 条（各 core 的 `/health`、`/admin/readiness`、`/admin/http-smoke/run`、`/admin/production-readiness`、`/admin/mounts`、gateway 四端点）。
+- 报告：`.local-docs/api-audit-2026-12-11.md`，脚本 `cache/scratch/api-audit2.py`（临时，不入库）。
+
+### 环境事实：Docker Hub 不可达，前端镜像是用临时 base 重建的
+- `docker compose build frontend` 失败在 `eclipse-temurin:21-jre-alpine` 拉取（`registry-1.docker.io ... EOF`），本地也无该基础镜像。
+- 绕过：`docker tag` 旧前端镜像为 `beiming-frontend-base:local`，用 `cache/scratch/Dockerfile.frontend-local`（`FROM` 它 + `COPY dist`）重建 `beiming-official-website-frontend:latest`，再 `up -d --no-build --force-recreate`。
+- **副作用**：当前前端镜像的基座里残留上一版 `index-D1-aAoSR.js` 等旧文件（不影响引用）。网络恢复后应按原 `frontend/Dockerfile` 重建一次。
+
+### 待花蝉定
+1. `docs/api-reference.md` 的 16 处简写路径（`PATCH /approve` 等）要不要补全。
+2. B 类 29 条要不要补进 API 文档（用户面 8 条建议补，运维面可合并小节）。
+3. `/admin/content` 375px 表格挤压要不要改成窄屏卡片。
+4. 工作板 N2（`/register` 孤儿常量）仍等你拍板。
