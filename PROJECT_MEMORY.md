@@ -2569,10 +2569,11 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - **B 类（代码有、文档没写）29 条**：用户面 8 条（`auth/email/code`、`me/email/code|verify`、`community/me/posts`、`me/favorites`、`me/media`、`media/{file}`、`whitelist/admin/applications/{id}/probation`，前 7 条前端都在调），运维面 21 条（各 core 的 `/health`、`/admin/readiness`、`/admin/http-smoke/run`、`/admin/production-readiness`、`/admin/mounts`、gateway 四端点）。
 - 报告：`.local-docs/api-audit-2026-12-11.md`，脚本 `cache/scratch/api-audit2.py`（临时，不入库）。
 
-### 环境事实：Docker Hub 不可达，前端镜像是用临时 base 重建的
-- `docker compose build frontend` 失败在 `eclipse-temurin:21-jre-alpine` 拉取（`registry-1.docker.io ... EOF`），本地也无该基础镜像。
-- 绕过：`docker tag` 旧前端镜像为 `beiming-frontend-base:local`，用 `cache/scratch/Dockerfile.frontend-local`（`FROM` 它 + `COPY dist`）重建 `beiming-official-website-frontend:latest`，再 `up -d --no-build --force-recreate`。
-- **副作用**：当前前端镜像的基座里残留上一版 `index-D1-aAoSR.js` 等旧文件（不影响引用）。网络恢复后应按原 `frontend/Dockerfile` 重建一次。
+### 环境事实：Docker 拉基础镜像的短时 EOF（已修复，不是墙）
+- 23:49 第一次 `docker compose build frontend` 失败：`eclipse-temurin:21-jre-alpine ... registry-1.docker.io ... EOF`，本地也无该基础镜像。
+- 当时绕过：`docker tag` 旧前端镜像为 `beiming-frontend-base:local`，用临时 `cache/scratch/Dockerfile.frontend-local` 重建，先把页面验完。
+- **00:16 复测定性**：宿主直连 `https://registry-1.docker.io/v2/` 返回 **401**（正常握手）、走 127.0.0.1:7890 代理同样 401，说明网络通；随后 `docker pull eclipse-temurin:21-jre-alpine` **一次成功**。Docker daemon 走的是内置代理 `http.docker.internal:3128`，失败只集中在引擎刚起的那几分钟 → 判定为**引擎冷启动后内置代理/连接池未就绪的短时 EOF**，不是网络封锁、不是镜像源配置错。处置就是重试，不用换源。
+- **已修复**：00:16 用原 `frontend/Dockerfile` 重建成功，`up -d --no-build --force-recreate` 后容器内只剩 `index-B3Vag6mu.js` + `index-DaYx_HB8.css`，与宿主 `dist` 同名、首页引用一致，临时 base 已不再被任何镜像引用。
 
 ### 待花蝉定
 1. `docs/api-reference.md` 的 16 处简写路径（`PATCH /approve` 等）要不要补全。
