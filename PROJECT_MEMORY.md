@@ -2586,3 +2586,58 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - 结果：**`Tests run: 786, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 09:28 min`**
 - 集成测试用 Testcontainers 真起 `postgres:16-alpine`（日志有 `Creating container for image: postgres:16-alpine`），不是 H2 / MockMvc。
 - 环境坑（当天第二次踩）：git-bash 裸敲 `mvn` 必挂 `ClassNotFoundException: org.codehaus.plexus.classworlds.launcher.Launcher`，必须用全路径 `mvn.cmd`；第一次就是这么白跑了一个进程（`mvn_exit=1`，**不是测试失败**，别读成红）。
+
+## 2026-12-12 凌晨：API 契约补齐 + 端点级测试缺口
+
+花蝉 12-12 00:45 交办的长活，目标是把 `docs/api-reference.md`、后端实现、自动化测试拉成三方一一对应。按块推进，每块独立 commit。
+
+### 阶段 1：文档补齐（`3c53e7c`）
+
+- **auth** 新增「邮箱验证码与自助改昵称」：`POST /email/code`（无登录）、`POST /me/email/code`、`POST /me/email/verify`、`PATCH /me/profile`。错误码按代码写全：43118 占用 / 43121 通道未配置 / 43122 冷却 / 43123 投递失败 / 43124 无待验证码 / 43125 过期 / 43126 次数用尽 / 43127 码错误；审计 `AUTH_EMAIL_VERIFIED`、`AUTH_SELF_PROFILE_UPDATED`。
+- **community** 新增「我的帖子、收藏与附件」：`GET /me/posts`、`GET /me/favorites`、`POST /me/media`、`GET /media/{fileName}`。写清 5 MB / 200 MB 单文件上限、视频日配额 429/42901、读取免鉴权 + `immutable` 缓存。
+- **whitelist** 新增「观察期判定」：`PATCH /admin/applications/{applicationId}/probation`，HELPER/ADMIN/OWNER，未满 3 周 409/44015，阶段派生不落库。
+- 新增顶层「模块健康与自检端点」：13 个存活探针（无登录）+ 5 个就绪自检 + 7 个冒烟/拓扑（`ADMIN`/`OWNER`，实测 `requireAdminOrOwner`）。
+- content / resource 两章 **16 处 PATCH 简写路径**补全为 `/admin/items/{contentId|resourceId}/xxx`。
+- **路由数实测更正**：guide 41→42、material 33→32（auth 28、online-map 34 一致）。统计口径：`@XxxMapping` 注解数 + 类级 `@RequestMapping` 前缀，参数段归一 `{}`。
+
+### 阶段 2：端点级对账（只产报告）
+
+脚本扫 793 个 (方法, 路径)，严格口径（方法相同 + 路径段前缀匹配）产出 39 条候选。逐条复核后：
+
+- **真缺口 8 条**（零请求）：auth 邮箱验证码 3 条、community 5 条（me/media、media/{file}、me/favorites、moderation-history、topics）。
+- **另 3 条零散真缺口**：`GET /activity/calendar-summary`、`POST /exams/admin/sessions/unified`、`POST /gateway/admin/upstreams/{key}/health-refresh`。
+- **profile 4 条是假信号**：`ProfileAvatarContractTest` 用 `postForEntity` / `HttpRequest.newBuilder`，正则抓不到。
+- 报告：`.local-docs/api-test-gap-2026-12-12.md`（不入库）。
+
+**静态对账的三个漏抓点**（都实测过）：路径带 query string、辅助方法名不是 `get/post/patch`（`patchMe`、`performJson`）、TestRestTemplate / HttpClient 写法。只出现在路由守卫清单里的字符串不算测试引用。
+
+### 阶段 3：补测试（17 个用例，3 个 commit）
+
+| commit | 模块 | 用例 |
+|---|---|---|
+| `4c93c98` | auth | 8 个：邮箱验证码三条接口的字段校验、占用、未登录、无待验证码、通道未配置 |
+| `ccbdf59` | community | 6 个：me/posts 归属与过滤、me/favorites 只列 APPROVED、media 上传/读取/拒绝、topics 门槛、moderation-history 权限 |
+| `50298a3` | activity + exam + gateway | 3 个：日历摘要公开读、统一发卷鉴权与批次容错、网关 health-refresh 404/401 |
+
+细节：
+- 测试环境无 `spring.mail.username`，`MailService.isConfigured()` 恒 false → 发码成功投递分支不可达，**没有硬凑 43125/43126/43127**。
+- `BusinessCoreAuthContractCases` 的 `performJson`/`login` 由 `private` 改 `protected`，供新子类复用（不改行为）。
+- community 话题门槛实测：普通用户新标签被剔除并在 `skippedTopics` 回传，staff 不受限 —— 与知识库 2026-12-03 那张卡一致。
+- 收藏草稿帖实测返回 `404/49001`（走 `requireVisiblePost`），测试按真实行为断言。
+
+### 验证
+
+- `mvn.cmd -B test`（全量）：**`Tests run: 849, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`**，`Finished at: 2026-12-12T01:25:43+08:00`。
+- 各模块单独跑：auth 161/161、community 50/50、activity 1/1、exam 1/1、gateway 7/7。
+- **未暴露新实现缺陷**（0 个）；发现的两处「文档没写清」已随阶段 1 补上（收藏只对公开帖、附件免鉴权）。
+
+### 未完成
+
+- **24 条「同路径不同 HTTP 方法」**的补齐（多为 GET 列表读取，对应的 PUT/POST 已有测试）。下一轮按模块继续。
+- `.local-docs/api-test-gap-2026-12-12.md` 里的完整候选清单不在仓库，需要时按脚本重算。
+
+### 环境坑
+
+- Surefire 多类过滤的 `-Dtest` 分隔符是**逗号**，`+` 会报 `No tests matching pattern`。
+- `CommunityMediaStorage` 默认写 `./data/community-media`，跑上传测试会在 `backend/data/` 留 PNG，已加进 `.gitignore`。
+
