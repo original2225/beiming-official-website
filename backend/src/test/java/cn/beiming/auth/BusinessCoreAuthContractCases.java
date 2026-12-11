@@ -993,12 +993,12 @@ abstract class BusinessCoreAuthContractCases {
         assertThat(store.auditActions()).contains("AUTH_AUDIT_COMPENSATION_RECORDED");
     }
 
-    private String login(String username) throws Exception {
+    protected String login(String username) throws Exception {
         JsonNode body = performJson(post("/api/v1/auth/login"), Map.of("username", username, "password", "Password12345"), 200);
         return body.at("/data/accessToken").asText();
     }
 
-    private JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+    protected JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
                                  Object body,
                                  int expectedStatus) throws Exception {
         MvcResult result = mvc.perform(request
@@ -1009,7 +1009,7 @@ abstract class BusinessCoreAuthContractCases {
         return objectMapper.readTree(result.getResponse().getContentAsString());
     }
 
-    private JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+    protected JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
                                  int expectedStatus) throws Exception {
         MvcResult result = mvc.perform(request)
                 .andExpect(status().is(expectedStatus))
@@ -1017,7 +1017,7 @@ abstract class BusinessCoreAuthContractCases {
         return objectMapper.readTree(result.getResponse().getContentAsString());
     }
 
-    private JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+    protected JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
                                  Object body,
                                  int expectedStatus,
                                  int expectedCode) throws Exception {
@@ -1026,7 +1026,7 @@ abstract class BusinessCoreAuthContractCases {
         return result;
     }
 
-    private JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+    protected JsonNode performJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
                                  int expectedStatus,
                                  int expectedCode) throws Exception {
         JsonNode result = performJson(request, expectedStatus);
