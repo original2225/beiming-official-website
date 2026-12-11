@@ -27,3 +27,6 @@ tools/__pycache__/
 
 # 图片压缩前的原图备份（29MB，仅本地保留，不进仓库）
 frontend/src/img/.originals/
+
+# 后端测试副产物（CommunityMediaStorage 默认把附件写到 ./data/community-media）
+backend/data/
