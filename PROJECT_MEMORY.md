@@ -2579,3 +2579,9 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 2. B 类 29 条要不要补进 API 文档（用户面 8 条建议补，运维面可合并小节）。
 3. `/admin/content` 375px 表格挤压要不要改成窄屏卡片。
 4. 工作板 N2（`/register` 孤儿常量）仍等你拍板。
+
+### 附：后端全量测试（可选块，已完成）
+- 命令：`cd backend && /c/Users/15780/dev/apache-maven-3.9.16/bin/mvn.cmd -B test`
+- 结果：**`Tests run: 786, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 09:28 min`**
+- 集成测试用 Testcontainers 真起 `postgres:16-alpine`（日志有 `Creating container for image: postgres:16-alpine`），不是 H2 / MockMvc。
+- 环境坑（当天第二次踩）：git-bash 裸敲 `mvn` 必挂 `ClassNotFoundException: org.codehaus.plexus.classworlds.launcher.Launcher`，必须用全路径 `mvn.cmd`；第一次就是这么白跑了一个进程（`mvn_exit=1`，**不是测试失败**，别读成红）。
