@@ -377,6 +377,22 @@ class OnlineMapApiContractTest {
                 "jdbc:", "authorized_keys", "id_rsa", ".env");
     }
 
+    @Test
+    @DisplayName("后台四类列表读取：未登录 401、普通用户 403/42001、无能力 403/42002、协助者可读")
+    void adminListReadsRequireNodeReadAndReturnPages() throws Exception {
+        for (String path : List.of(
+                "/api/v1/online-map/admin/worlds",
+                "/api/v1/online-map/admin/layers",
+                "/api/v1/online-map/admin/markers",
+                "/api/v1/online-map/admin/regions")) {
+            performJson(get(path), 401, 41000);
+            performJson(get(path).header("Authorization", bearer("user-token")), 403, 42001);
+            performJson(get(path).header("Authorization", bearer("map-no-cap-token")), 403, 42002);
+            JsonNode body = performJson(get(path).header("Authorization", bearer("map-viewer-token")), 200);
+            assertThat(body.at("/data/items").isArray()).isTrue();
+        }
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))

@@ -377,6 +377,34 @@ class PluginIntegrationApiContractTest {
                 "authorized_keys", "id_rsa", ".env");
     }
 
+    @Test
+    @DisplayName("后台四类列表与详情读取：未登录 401、普通用户 403、无能力 403/42002、只读角色可读")
+    void adminListAndDetailReadsRequireCapability() throws Exception {
+        for (String path : List.of(
+                "/api/v1/plugin-integration/admin/event-schemas",
+                "/api/v1/plugin-integration/admin/object-mappings",
+                "/api/v1/plugin-integration/admin/route-rules",
+                "/api/v1/plugin-integration/admin/sync-tasks")) {
+            performJson(get(path), 401, 41000);
+            performJson(get(path).header("Authorization", bearer("user-token")), 403, 42001);
+            performJson(get(path).header("Authorization", bearer("plugin-no-cap-token")), 403, 42002);
+            JsonNode body = performJson(get(path).header("Authorization", bearer("plugin-viewer-token")), 200);
+            assertThat(body.at("/data/items").isArray()).isTrue();
+            performJson(get(path).param("page", "-1")
+                    .header("Authorization", bearer("plugin-viewer-token")), 400, 40002);
+        }
+
+        for (String path : List.of(
+                "/api/v1/plugin-integration/admin/event-schemas/no-such-20261212",
+                "/api/v1/plugin-integration/admin/object-mappings/no-such-20261212",
+                "/api/v1/plugin-integration/admin/route-rules/no-such-20261212",
+                "/api/v1/plugin-integration/admin/sync-tasks/no-such-20261212")) {
+            performJson(get(path), 401, 41000);
+            JsonNode body = performJson(get(path).header("Authorization", bearer("plugin-viewer-token")), 404);
+            assertThat(body.path("code").asInt()).isPositive();
+        }
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))

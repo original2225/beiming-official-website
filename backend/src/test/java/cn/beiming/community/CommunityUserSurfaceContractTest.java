@@ -172,6 +172,48 @@ class CommunityUserSurfaceContractTest {
         assertThat(staff.at("/data/items").isArray()).isTrue();
     }
 
+    @Test
+    void adminModerationListsCoverCommentsAndTickets() throws Exception {
+        String boardId = createBoard("surface-admin-lists");
+        String postId = createPost(boardId, "admin-list-post", "member-user-1-token").at("/data/postId").asText();
+        submitPost(postId, "member-user-1-token");
+        JsonNode comment = performJson(post("/api/v1/community/me/posts/" + postId + "/comments")
+                        .header("Authorization", bearer("member-user-2-token")),
+                Map.of("body", "后台列表契约用的评论", "idempotencyKey", "admin-list-comment"), 201);
+        assertThat(comment.at("/data/commentId").asText()).isNotBlank();
+
+        JsonNode comments = performJson(get("/api/v1/community/admin/comments")
+                .header("Authorization", bearer("admin-token")), 200);
+        assertThat(comments.at("/data/items").isArray()).isTrue();
+        assertThat(comments.at("/data/total").asInt()).isGreaterThanOrEqualTo(1);
+
+        performJson(get("/api/v1/community/admin/comments"), 401, 41000);
+        performJson(get("/api/v1/community/admin/comments")
+                .header("Authorization", bearer("member-user-1-token")), 403, 42001);
+        performJson(get("/api/v1/community/admin/comments").param("page", "-1")
+                .header("Authorization", bearer("admin-token")), 400, 40002);
+
+        Map<String, Object> ticket = new LinkedHashMap<>();
+        ticket.put("type", "OTHER");
+        ticket.put("title", "后台工单列表契约");
+        ticket.put("body", "用于覆盖 GET /admin/tickets 与详情。");
+        ticket.put("idempotencyKey", "admin-list-ticket");
+        JsonNode created = performJson(post("/api/v1/community/me/tickets")
+                .header("Authorization", bearer("member-user-1-token")), ticket, 201);
+        String ticketId = created.at("/data/ticketId").asText();
+        assertThat(ticketId).isNotBlank();
+
+        JsonNode tickets = performJson(get("/api/v1/community/admin/tickets")
+                .header("Authorization", bearer("admin-token")), 200);
+        assertThat(tickets.at("/data/items").isArray()).isTrue();
+
+        JsonNode detail = performJson(get("/api/v1/community/admin/tickets/" + ticketId)
+                .header("Authorization", bearer("admin-token")), 200);
+        assertThat(detail.at("/data/ticketId").asText()).isEqualTo(ticketId);
+        performJson(get("/api/v1/community/admin/tickets/no-such-20261212")
+                .header("Authorization", bearer("admin-token")), 404, 49005);
+    }
+
     // ---- helpers ----
 
     private String bearer(String token) {
