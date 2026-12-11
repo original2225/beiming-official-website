@@ -2625,16 +2625,24 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - community 话题门槛实测：普通用户新标签被剔除并在 `skippedTopics` 回传，staff 不受限 —— 与知识库 2026-12-03 那张卡一致。
 - 收藏草稿帖实测返回 `404/49001`（走 `requireVisiblePost`），测试按真实行为断言。
 
+### 第二批：同路径不同方法（`eadcbdd`、`18e20e2`）
+
+- online-map 后台 `worlds` / `layers` / `markers` / `regions` 四条 GET；
+- plugin-integration `event-schemas` / `object-mappings` / `route-rules` / `sync-tasks` 的列表 + 详情；
+- community 后台评论列表、工单创建 → 列表 → 详情；
+- alerting `routes` 列表、cross-platform 后台 `routes` 与 `template-mappings` 列表 + 详情。
+
 ### 验证
 
-- `mvn.cmd -B test`（全量）：**`Tests run: 849, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`**，`Finished at: 2026-12-12T01:25:43+08:00`。
-- 各模块单独跑：auth 161/161、community 50/50、activity 1/1、exam 1/1、gateway 7/7。
-- **未暴露新实现缺陷**（0 个）；发现的两处「文档没写清」已随阶段 1 补上（收藏只对公开帖、附件免鉴权）。
+- `mvn.cmd -B test` 跑了两轮全量：第一轮 `Tests run: 849`、最终轮 **`Tests run: 854, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`**。
+- 各模块单独跑：auth 161/161、community 51/51、activity 1/1、exam 1/1、gateway 7/7、online-map 6/6、plugin-integration 6/6、alerting 6/6、cross-platform 7/7。
+- **未暴露新实现缺陷**（0 个）。测试照出的两处「文档没写清」已补进 docs（`b89d936`）：收藏只接受公开帖、否则 `404/49001`；话题门槛不足只剔除新标签并在 `skippedTopics` 回传，不拦发帖。
 
-### 未完成
+### 后续
 
-- **24 条「同路径不同 HTTP 方法」**的补齐（多为 GET 列表读取，对应的 PUT/POST 已有测试）。下一轮按模块继续。
-- `.local-docs/api-test-gap-2026-12-12.md` 里的完整候选清单不在仓库，需要时按脚本重算。
+- 脚本口径的「零请求端点」已清零，但**重跑对账仍会误报约 12 条**——新测试把路径写在 `List.of(...)` 变量或 `multipart(...)` 里，正则抓不到。下一轮判缺口要先看人工复核，别只信脚本输出。
+- 深度补齐（创建 → 状态机流转 → 删除的完整链路）不在本轮范围，是下一轮的主要工作。
+- `.local-docs/api-test-gap-2026-12-12.md` 里的完整候选清单不入库，需要时按脚本重算。
 
 ### 环境坑
 
