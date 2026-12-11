@@ -226,6 +226,22 @@ class UnifiedBackendInProcessMountTest {
                 .andExpect(jsonPath("$.data.service").value("portal-core"));
     }
 
+    @Test
+    void gatewayUpstreamHealthRefreshRequiresStaffAnd404sUnknownUpstream() throws Exception {
+        // 2026-12-12 补：这条端点此前零请求。无 token → 401/41000
+        mvc.perform(post("/api/v1/gateway/admin/upstreams/no-such-upstream-20261212/health-refresh")
+                        .header("X-Request-Id", "req-gateway-refresh-anon"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(41000));
+
+        // staff 访问不存在的上游 → 404/43000（不是 500，也不是把空上游当成功）
+        mvc.perform(post("/api/v1/gateway/admin/upstreams/no-such-upstream-20261212/health-refresh")
+                        .header("Authorization", "Bearer helper-token")
+                        .header("X-Request-Id", "req-gateway-refresh-helper"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(43000));
+    }
+
     @TestConfiguration
     static class FailOnMountedProxyConfig {
         @Bean
