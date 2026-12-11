@@ -2522,3 +2522,27 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
    ② 380px 并入右侧水墨剪影 → 仍判「割裂、像脏块」；③ 改成 `-z-10` 压在横幅下面、只从外沿透出（现行版）。
    第三版在同页「背景本来就有随机浅灰斑点」的前提下读作纸上的水彩底纹，但 vision 仍说「不完全像卡片压着墨」。
    这两页要么换成更大面积的低透明度晕，要么干脆不加 —— 留给他定。
+
+## 2026-12-11 上午：八页铺墨整批撤回，墨只留登录卡换页
+
+花蝉 08:49 澄清原话：「我是让你登录/注册卡片的时候用墨点晕开做转场，并不是在登录后的后台转场。登录卡片的墨点颜色太重了，并且晕开的有点卡。」
+→ 前一夜铺到 8 张公开门面页的墨**不是他要的方向**，整批撤回。
+
+### 撤了什么
+- 删除 `components/common/InkMark.tsx`，以及 `index.css` 里 `.ink-mark--shade` / `.ink-mark--dark` 两组变体（照片压暗墨、暗底月白墨都只服务于那八页）。
+- 八个页面（`/`、`/guides`、`/guides/:id`、`/community`、`/community/posts/:id`、`/members`、`/members/:memberId`、`/me/profile`）去掉 `InkMark` 引用及其包裹层。
+- **`InkFilters.tsx` 必须保留**：AuthBook 引用的是全局那份，撤掉它墨还在、边会变光滑（絮状边消失）。
+
+### 登录卡这边改了两处
+1. 墨层从 `bm-face` 卡内搬到 `bm-book` 层：卡是 `overflow:hidden`，墨永远出不了卡边；搬到书这层才能「染到卡片边角以外」。`.bm-ink` 的 `inset` 由 `0` 改为 `-56px`，只外扩一圈，不给全页留可画区域。
+2. 整层不透明度 0.72 → 0.86（`af05219` 减重到 0.72 之后的回调，代码注释记的是「晕到最后可以重一点」；再重就回到一整块黑压上来）。嫌淡嫌重都只动 `.bm-ink[data-on='true']` 的 `opacity` 一个数。
+
+### 验收（真实输出）
+- `npx tsc -b`：0 错
+- `npx vitest run --no-file-parallelism`：73 文件 / 377 用例全绿（不开并行，避开本仓 jsdom 初始化堆叠导致的假红）
+- `npm run build`：四步全过（`[tokens] OK — 7 个 ink 变体`；`[web-rules] OK`，软提示仍是 `PollCard.tsx:187 428ms`）
+- `npx eslint src/components/auth/AuthBook.tsx`：2 error + 1 warning，**均为既有问题**（`useLayoutEffect` 缺 `scale` 依赖；`open` 那个 effect 里同步 `setPlumes`），行号不在本次 diff 内；`npm run build` 本身不含 eslint。
+
+### 待花蝉定的
+- 0.86 与 620 团径 / 2 核的实际观感：本轮改完只跑了构建与测试，没有重新截图。
+- 墨允许出卡 56px；嫌溢出多/少，改 `.bm-ink` 的 `inset` 一个数。
