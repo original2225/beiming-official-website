@@ -200,3 +200,12 @@ export function monthKey(year: number, month: number): string {
 export function dayKey(value: unknown): string {
   return formatDay(value)
 }
+
+/**
+ * 版本号统一加前缀：后端存的 versionName 可能是 "2.0" 也可能是 "v2.0"，
+ * 直接拼 v 会变成 vv2.0。这里先剥掉已有的 v/V 再加。
+ */
+export function withVersionPrefix(name: string | null | undefined): string {
+  if (!name) return ''
+  return `v${name.replace(/^v/i, '')}`
+}

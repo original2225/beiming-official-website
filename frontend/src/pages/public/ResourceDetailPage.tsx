@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Download, FileArchive } from 'lucide-react'
 import { BackNav } from '../../components/content/BackNav'
+import { withVersionPrefix } from '../../components/content/format'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -155,7 +156,7 @@ export function ResourceDetailPage() {
 
           <div className="flex items-center gap-3 text-xs text-text-muted flex-wrap mb-4">
             {data.category && <span>{data.category}</span>}
-            {data.version ? <span>v{data.version}</span> : null}
+            {data.version ? <span>{withVersionPrefix(data.version)}</span> : null}
             {data.downloads ? <span>累计下载 {data.downloads.toLocaleString()} 次</span> : null}
             {data.visibility && data.visibility !== 'PUBLIC' && (
               <span className="px-1.5 py-0.5 border border-rim text-ochre">

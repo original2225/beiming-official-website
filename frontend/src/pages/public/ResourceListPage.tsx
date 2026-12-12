@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
+import { withVersionPrefix } from '../../components/content/format'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -274,7 +275,7 @@ export function ResourceListPage() {
                 )}
                 <div className="flex items-center gap-2 text-[10px] text-text-muted mt-2 flex-wrap">
                   {resource.category && <span>{resource.category}</span>}
-                  {resource.latestVersionName && <span>· v{resource.latestVersionName}</span>}
+                  {resource.latestVersionName && <span>· {withVersionPrefix(resource.latestVersionName)}</span>}
                   {resource.downloads > 0 && <span>· ↓ {resource.downloads.toLocaleString()}</span>}
                   <span
                     className={resource.downloadAvailable ? 'text-jade' : 'text-text-muted'}

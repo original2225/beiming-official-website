@@ -414,14 +414,17 @@ export function AdminResourcesPage() {
                           setVersionForm({ ...versionForm, versionName: event.target.value })
                         }
                       />
-                      <input
+                      {/* provider 受数据库 check 约束，只有这两个合法值，不能自由输入 */}
+                      <select
                         className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
-                        placeholder="provider，如 CLOUDREVE"
                         value={versionForm.provider}
                         onChange={(event) =>
                           setVersionForm({ ...versionForm, provider: event.target.value })
                         }
-                      />
+                      >
+                        <option value="EXTERNAL_URL">外部直链</option>
+                        <option value="CLOUDREVE_SHARE">Cloudreve 分享</option>
+                      </select>
                       <input
                         className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         placeholder="status，如 ACTIVE"
