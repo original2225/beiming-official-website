@@ -12,7 +12,7 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { Prose } from '../../components/content/Prose'
 import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
-import { getContentDetail, getContentItems } from '../../api/modules/public'
+import { getCategories, getContentDetail, getContentItems } from '../../api/modules/public'
 import {
   approveAdminContent,
   archiveAdminContent,
@@ -30,7 +30,7 @@ import { ContentEditorDrawer, contentStatusLabel } from '../../components/conten
 import type { TransitionAction } from '../../components/admin/StatusTransitionPanel'
 import { useAuth } from '../../hooks/useAuth'
 import { ROUTES } from '../../constants/routes'
-import { tagsOf, textOf } from '../../components/content/format'
+import { NOTICE_CATEGORY_PREFIX, categoriesOf, tagsOf, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
 
 /**
@@ -97,6 +97,27 @@ export function AnnouncementDetailPage() {
   const [busy, setBusy] = useState(false)
   const [drawerError, setDrawerError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 公告只认 notice-* 那套分类（全服通告 / 各服务器），指南章节不进来 */
+  const [noticeCategories, setNoticeCategories] = useState<Array<{ categoryId: string; name: string }>>([])
+
+  useEffect(() => {
+    let alive = true
+    void getCategories()
+      .then((payload: unknown) => {
+        if (!alive) return
+        setNoticeCategories(
+          categoriesOf(payload)
+            .filter((item) => item.slug.startsWith(NOTICE_CATEGORY_PREFIX))
+            .map((item) => ({ categoryId: item.categoryId, name: item.name })),
+        )
+      })
+      .catch(() => {
+        if (alive) setNoticeCategories([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const describeError = (err: unknown) => {
     if (err && typeof err === 'object' && 'message' in err) {
@@ -121,7 +142,13 @@ export function AnnouncementDetailPage() {
 
   const reload = () => setReloadKey((key) => key + 1)
 
-  const saveContent = async (payload: { title: string; summary: string; body: string; reason: string }) => {
+  const saveContent = async (payload: {
+    title: string
+    summary: string
+    body: string
+    reason: string
+    categoryId?: string
+  }) => {
     if (!id) return
     if (!payload.title.trim() || payload.title.trim().length < 2) {
       setDrawerError('标题至少 2 个字')
@@ -138,6 +165,7 @@ export function AnnouncementDetailPage() {
         title: payload.title.trim(),
         summary: payload.summary.trim() || undefined,
         body: payload.body,
+        categoryId: payload.categoryId || undefined,
         reason: payload.reason.trim(),
       })
       setAdminItem(next)
@@ -282,6 +310,7 @@ export function AnnouncementDetailPage() {
             busy={busy}
             error={drawerError}
             notice={notice}
+            categoryOptions={noticeCategories}
             onClose={() => setEditing(false)}
             onSave={(payload) => void saveContent(payload)}
             onAction={(key, payload) => void runTransition(key, payload)}
@@ -289,6 +318,7 @@ export function AnnouncementDetailPage() {
               title: adminItem?.title ?? data?.title ?? '',
               summary: adminItem?.summary ?? data?.summary ?? '',
               body: adminItem?.body ?? body,
+              categoryId: adminItem?.categoryId ?? undefined,
             }}
           />
         )}

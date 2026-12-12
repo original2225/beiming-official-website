@@ -38,13 +38,25 @@ interface Props {
   error?: string | null
   notice?: string | null
   onClose: () => void
-  onSave: (payload: { title: string; summary: string; body: string; reason: string }) => void
+  onSave: (payload: {
+    title: string
+    summary: string
+    body: string
+    reason: string
+    /** 只有传了 categoryOptions 才有意义 */
+    categoryId?: string
+  }) => void
   onAction: (key: string, payload: { reason: string; reviewOpinion: string }) => void
   /** 标题/摘要/正文之外，这个板块自己的字段 */
   extraFields?: ReactNode
   /** 新建时不显示状态流转 */
   showTransitions?: boolean
-  initial?: { title?: string; summary?: string; body?: string }
+  /**
+   * 可选的「适用范围」分类（公告用：全服通告 / 原版群组服 / 整合包服务器）。
+   * 不传就不渲染这个下拉 —— 日历不用分类，别塞一个空框进去。
+   */
+  categoryOptions?: Array<{ categoryId: string; name: string }>
+  initial?: { title?: string; summary?: string; body?: string; categoryId?: string }
 }
 
 export function ContentEditorDrawer({
@@ -61,6 +73,7 @@ export function ContentEditorDrawer({
   onAction,
   extraFields,
   showTransitions = true,
+  categoryOptions,
   initial,
 }: Props) {
   const [formTitle, setFormTitle] = useState(initial?.title ?? '')
@@ -69,6 +82,7 @@ export function ContentEditorDrawer({
   const [reason, setReason] = useState('')
   const [reviewOpinion, setReviewOpinion] = useState('')
   const [preview, setPreview] = useState(false)
+  const [categoryId, setCategoryId] = useState(initial?.categoryId ?? '')
 
   return (
     <SideDrawer
@@ -87,6 +101,24 @@ export function ContentEditorDrawer({
             placeholder="这条内容的标题"
           />
         </label>
+
+        {!!categoryOptions?.length && (
+          <label className="block">
+            <span className="text-[11px] tracking-[0.14em] text-text-muted">适用范围</span>
+            <select
+              className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+            >
+              <option value="">未指定（全站可见）</option>
+              {categoryOptions.map((item) => (
+                <option key={item.categoryId} value={item.categoryId}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <label className="block">
           <span className="text-[11px] tracking-[0.14em] text-text-muted">摘要（可选）</span>
@@ -130,7 +162,7 @@ export function ContentEditorDrawer({
           type="button"
           disabled={busy}
           className="btn-ink w-full px-3 py-1.5 text-[13px] disabled:opacity-40"
-          onClick={() => onSave({ title: formTitle, summary, body, reason })}
+          onClick={() => onSave({ title: formTitle, summary, body, reason, categoryId })}
         >
           {saveLabel}
         </button>

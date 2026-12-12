@@ -72,7 +72,15 @@ export function formatRange(start: unknown, end: unknown): string {
 export interface CategoryOption {
   categoryId: string
   name: string
+  /** 分类的 slug；公告按 `notice-` 前缀筛自己的那套，指南章节是 `guide-` */
+  slug: string
 }
+
+/**
+ * 分类是 content 与 guide 共用一张表（`content_categories`），guid 章节都带 `guide-` 前缀。
+ * 公告只认自己那套 `notice-` 前缀，别把「2-原版群组服」这类指南章节名漏到公告页。
+ */
+export const NOTICE_CATEGORY_PREFIX = 'notice-'
 
 export function categoriesOf(payload: unknown): CategoryOption[] {
   if (!payload || typeof payload !== 'object') return []
@@ -81,7 +89,11 @@ export function categoriesOf(payload: unknown): CategoryOption[] {
   return items
     .map((item) => {
       const record = (item ?? {}) as Record<string, unknown>
-      return { categoryId: textOf(record.categoryId), name: textOf(record.name) }
+      return {
+        categoryId: textOf(record.categoryId),
+        name: textOf(record.name),
+        slug: textOf(record.slug),
+      }
     })
     .filter((item) => item.categoryId && item.name)
 }

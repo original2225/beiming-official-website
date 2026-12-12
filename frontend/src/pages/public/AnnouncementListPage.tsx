@@ -13,7 +13,7 @@ import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { getCategories, getContentItems } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
-import { categoriesOf, textOf } from '../../components/content/format'
+import { NOTICE_CATEGORY_PREFIX, categoriesOf, textOf } from '../../components/content/format'
 import { cn } from '../../utils/cn'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
@@ -48,7 +48,10 @@ export function AnnouncementListPage() {
     }) as unknown as Promise<PageResult<AnnouncementItem>>)
   }, [run, page, pageSize, categoryId, reloadKey])
 
-  const categories = categoriesOf(categoryData)
+  // 共表里既有 guide-* 又有 notice-*，公告只显示自己那套（全服通告 / 各服务器）
+  const categories = categoriesOf(categoryData).filter((item) =>
+    item.slug.startsWith(NOTICE_CATEGORY_PREFIX),
+  )
 
   const chooseCategory = (next: string) => {
     if (next === categoryId) return

@@ -24,7 +24,10 @@ const getContentItems = vi.fn(async (_params?: Record<string, unknown>) => ({
 }))
 
 const getCategories = vi.fn(async () => ({
-  items: [{ categoryId: 'cat-1', name: '站点公告' }, { categoryId: 'cat-2', name: '维护通知' }],
+  items: [
+    { categoryId: 'cat-1', name: '站点公告', slug: 'notice-site' },
+    { categoryId: 'cat-2', name: '维护通知', slug: 'notice-maintain' },
+  ],
 }))
 
 vi.mock('../../api/modules/public', () => ({
@@ -46,7 +49,10 @@ describe('公告列表页', () => {
   beforeEach(() => {
     getContentItems.mockResolvedValue({ items, page: 1, pageSize: 12, total: items.length })
     getCategories.mockResolvedValue({
-      items: [{ categoryId: 'cat-1', name: '站点公告' }, { categoryId: 'cat-2', name: '维护通知' }],
+      items: [
+    { categoryId: 'cat-1', name: '站点公告', slug: 'notice-site' },
+    { categoryId: 'cat-2', name: '维护通知', slug: 'notice-maintain' },
+  ],
     })
   })
 

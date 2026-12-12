@@ -33,6 +33,8 @@ const getContentItems = vi.fn(async (_params?: Record<string, unknown>) => ({
 vi.mock('../../api/modules/public', () => ({
   getContentDetail: (id: string) => getContentDetail(id),
   getContentItems: (params?: Record<string, unknown>) => getContentItems(params),
+  // 编辑抽屉要读「适用范围」分类；不 mock 会在 openEditor 前就抛 undefined
+  getCategories: async () => ({ items: [] }),
 }))
 
 import { AnnouncementDetailPage } from './AnnouncementDetailPage'

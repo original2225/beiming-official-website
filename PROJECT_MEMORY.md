@@ -2787,3 +2787,37 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 ### 下一步
 
 P3 成员个人主页（A2：新表 member_visits / guestbook_messages / guestbook_likes + `/u/:memberId`），P4 站内私聊（B1：conversation/message 一套模型，考试对话嵌进阅卷页）。两个都要新表，动之前先开 tag。
+
+## 2026-12-12 夜：公告按「适用范围」分，指南分类不再漏进公告页
+
+花蝉看图指出：公告页的筛选是「基本信息 / 原版群组服 / 整合包服务器」——那是指南的章节名。
+
+### 成因
+
+`content_categories` 一张表两用：指南章节（slug `guide-*`）和内容分类都在里面，
+公告页直接 `categoriesOf(getCategories())` 全量显示，于是指南章节漏了过来。
+实际公告只有 1 条，category 是 null，所以那几个筛选从来点不出东西。
+
+### 改法
+
+- 分类约定前缀：指南 `guide-*`、公告 `notice-*`。公告页与公告编辑器都按 `notice-` 过滤
+  （`NOTICE_CATEGORY_PREFIX`），`categoriesOf` 的返回值补上 `slug` 字段
+- 新建 3 个公告分类：全服通告（`notice-all`）/ 原版群组服（`notice-vanilla`）/
+  整合包服务器（`notice-modpack`），对应「面向全体」和「只管某个服」
+- `ContentEditorDrawer` 加可选 `categoryOptions`，公告详情页传进去就有了「适用范围」下拉；
+  日历不传，不渲染（别塞空框）
+- 实测：公告页 tabs 变成 全部 / 全服通告 / 原版群组服 / 整合包服务器；
+  把那条公告标成「全服通告」后 tab 点得出来，「原版群组服」是空态提示
+
+### 踩坑：curl 传中文 JSON 会变 GBK
+
+给公告建分类时 `curl -d '{"name":"全服通告",...}'` 三次都回 `51400 content internal error`，
+后端日志里什么都没有 —— 因为 MSYS bash 把中文转成 GBK，后端按 UTF-8 解析直接抛异常，
+再被 `@ExceptionHandler(Exception.class)` 兜成 51400 且不留堆栈。
+换成 Python `json.dumps(ensure_ascii=False).encode('utf-8')` 一次成功。
+顺手给那个兜底 handler 补了 `log.error(..., exception)`，以后这类错误至少有堆栈（改动待下次重建生效）。
+
+### 测试
+
+公告两页的用例按新约束补了 `slug`（列表页）和 `getCategories` mock（详情页），
+不补的话过滤后分类是空的、详情页会调 undefined。单跑 6/6，全量见下。
