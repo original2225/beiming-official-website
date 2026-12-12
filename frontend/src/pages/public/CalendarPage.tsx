@@ -23,6 +23,7 @@ import { getCalendarMonth } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
 import { dayKey, formatMoment, monthKey, textOf } from '../../components/content/format'
 import { cn } from '../../utils/cn'
+import { lunarDayText, mainLunarText } from '../../lib/lunar'
 
 /** 后端 /calendar/month 返回的 summaryView：时间字段是 startAt / endAt，来源在 source 里 */
 interface CalendarEvent {
@@ -115,6 +116,33 @@ export function CalendarPage() {
   const [drawerError, setDrawerError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [extra, setExtra] = useState({ startAt: '', endAt: '', type: 'ACTIVITY', visibility: 'PUBLIC' })
+
+  /**
+   * 格子里显示哪些层。默认农历+节气+假日全开、日程本来就该显示。
+   * 存 localStorage，各人各一套，别每次进来重新勾。
+   */
+  const [layers, setLayers] = useState<{ lunar: boolean; jieqi: boolean; festival: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem('beiming-calendar-layers')
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{ lunar: boolean; jieqi: boolean; festival: boolean }>
+        return { lunar: parsed.lunar ?? true, jieqi: parsed.jieqi ?? true, festival: parsed.festival ?? true }
+      }
+    } catch {
+      // 存坏了就用默认值，不该因为一条脏数据把日历打不开
+    }
+    return { lunar: true, jieqi: true, festival: true }
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('beiming-calendar-layers', JSON.stringify(layers))
+    } catch {
+      // 隐私模式下写不进去，不影响使用
+    }
+  }, [layers])
+
+
 
   const describeError = (err: unknown) => {
     if (err && typeof err === 'object' && 'message' in err) {
@@ -235,6 +263,45 @@ export function CalendarPage() {
 
   const backToThisMonth = () => setCursor({ year: today.getFullYear(), month: today.getMonth() + 1 })
 
+  /**
+   * 格子里那行小字：法定节假日/节气用重一点的色，农历那种日常信息压到最淡。
+   * 三层开关各管各的，关掉就整行不显示。
+   */
+  const lunarLabel = (date: string): { text: string; className: string; isMain: boolean } | null => {
+    const info = mainLunarText(date)
+    if (info.kind === 'holiday') {
+      if (!layers.festival) return null
+      return { text: info.text, className: 'text-oxblood', isMain: true }
+    }
+    if (info.kind === 'jieqi') {
+      if (!layers.jieqi) return null
+      return { text: info.text, className: 'text-jade', isMain: true }
+    }
+    if (info.kind === 'festival') {
+      if (!layers.festival) return null
+      return { text: info.text, className: 'text-oxblood', isMain: true }
+    }
+    if (!layers.lunar) return null
+    return { text: info.text, className: 'text-text-muted', isMain: false }
+  }
+
+  /** 节日/节气顶掉农历时，把农历日另起一行补上，别让人以为这天没有农历 */
+  const secondaryLunar = (date: string): string => {
+    if (!layers.lunar) return ''
+    const main = lunarLabel(date)
+    if (!main?.isMain) return ''
+    return mainLunarText(date).kind === 'day' ? '' : lunarDayText(date)
+  }
+
+  const openDay = (date: string) => {
+    if (canEdit) {
+      // 管理员双击直接开新建，日期预填当天 09:00-10:00
+      setExtra({ startAt: `${date}T09:00`, endAt: `${date}T10:00`, type: 'ACTIVITY', visibility: 'PUBLIC' })
+      setDrawerError(null)
+      setDrawerOpen(true)
+    }
+  }
+
   const events = data?.items ?? []
 
   /** 公开月视图只返回已发布的，草稿/待审要单独拉一次，否则刚建完就找不到了 */
@@ -300,10 +367,45 @@ export function CalendarPage() {
           </div>
         </div>
 
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <span className="text-[11px] tracking-[0.14em] text-text-muted">显示</span>
+          {([
+            ['lunar', '农历'],
+            ['jieqi', '节气'],
+            ['festival', '节日'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={layers[key]}
+              className={cn(
+                'rounded-sm border px-2 py-0.5 text-[11.5px] transition-colors',
+                layers[key]
+                  ? 'border-indigo/60 bg-indigo/10 text-indigo'
+                  : 'border-rim text-text-muted line-through hover:border-indigo/40 hover:text-indigo',
+              )}
+              onClick={() => setLayers({ ...layers, [key]: !layers[key] })}
+            >
+              {label}
+            </button>
+          ))}
+          {canEdit && (
+            <span className="ml-auto text-[11px] text-text-muted">双击格子可新建当天日程</span>
+          )}
+        </div>
+
         <div className="overflow-hidden rounded-lg border border-rim">
           <div className="grid grid-cols-7 border-b border-rim bg-surface-light/40">
-            {WEEKDAYS.map((day) => (
-              <div key={day} className="px-2 py-2 text-center font-display text-xs text-text-muted">{day}</div>
+            {WEEKDAYS.map((day, index) => (
+              <div
+                key={day}
+                className={cn(
+                  'px-2 py-2 text-center font-display text-xs',
+                  index >= 5 ? 'text-ochre' : 'text-text-secondary',
+                )}
+              >
+                {day}
+              </div>
             ))}
           </div>
 
@@ -321,20 +423,46 @@ export function CalendarPage() {
                 const date = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
                 const dayEvents = eventsByDay.get(date) ?? []
                 const isToday = date === todayKey
+                const weekday = new Date(cursor.year, cursor.month - 1, day).getDay()
+                const isWeekend = weekday === 0 || weekday === 6
                 return (
                   <div
                     key={date}
                     role="gridcell"
                     aria-current={isToday ? 'date' : undefined}
                     className={cn(
-                      'flex min-h-[5rem] flex-col gap-1 border-b border-r border-rim p-1.5 sm:min-h-[7rem] sm:p-2',
-                      isToday && 'bg-indigo/10 outline outline-1 -outline-offset-1 outline-indigo',
+                      'flex min-h-[5rem] cursor-default flex-col gap-1 border-b border-r border-rim p-1.5 transition-colors sm:min-h-[7rem] sm:p-2',
+                      isWeekend ? 'bg-ochre/[0.04]' : '',
+                      isToday ? 'bg-indigo/[0.07]' : 'hover:bg-surface-light/60',
                     )}
+                    onDoubleClick={() => openDay(date)}
                   >
-                    <span className={cn('text-xs', isToday ? 'font-display text-indigo' : 'text-text-muted')}>
-                      {day}
-                      {isToday && <span className="ml-1">今天</span>}
-                    </span>
+                    <div className="flex items-baseline gap-1">
+                      <span
+                        className={cn(
+                          'text-[12.5px] leading-none',
+                          isToday
+                            ? 'rounded-sm bg-indigo px-1 py-0.5 font-display text-[11.5px] text-surface'
+                            : 'text-text-primary',
+                        )}
+                      >
+                        {day}
+                      </span>
+                      {lunarLabel(date) && (
+                        <span
+                          className={cn(
+                            'ml-auto truncate text-[11px] leading-none',
+                            lunarLabel(date)!.className,
+                            lunarLabel(date)!.isMain && 'font-medium',
+                          )}
+                        >
+                          {lunarLabel(date)!.text}
+                        </span>
+                      )}
+                    </div>
+                    {!!secondaryLunar(date) && (
+                      <span className="text-[10px] leading-none text-text-muted">{secondaryLunar(date)}</span>
+                    )}
                     {!!dayEvents.length && (
                       <span className="flex flex-wrap gap-1" aria-label={`${dayEvents.length} 项日程`}>
                         {dayEvents.slice(0, 3).map((event) => (
