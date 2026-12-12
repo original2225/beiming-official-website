@@ -2693,3 +2693,21 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - material / resource / activity / exam 四个模块的状态机还没补（material/resource 的创建要穿上传会话，成本比前四个高）
 - 「创建 → 流转 → 删除」在内容类模块仍未成链
 
+## 2026-12-12 下午：成员档案页内管理打通（P0–P3）
+
+**先纠正上一轮的判断**：`activitySummary` / `contributionSummary` 不是「硬编码 null」——源码 12-10 就已经算好（`ProfileModule:2253-2275`，数据经 `ActivityParticipationLookup`），是**容器还在跑 12-10 05:02 的旧 jar**。重新 `mvn package` + `compose build` 后，公开详情返回 `eventsJoined: 1`、`memberSinceDays: 7`，真实统计生效。
+
+**P1 挂载**：`components/profile/MemberProfileEditor.tsx`（592 行，资料/里程碑/作品/记录四页签）其实早就写好，但**从未提交、也没有任何页面引用它**（git 里是 untracked）。本次挂到 `MemberDetailPage`：ADMIN/OWNER 看到「编辑档案」，点开即抽屉；档案卡补「活动次数 + 获奖 + 加入天数」。
+
+**三个真 bug（都在这一轮修掉）**：
+1. Tailwind v4 里 `border-border-subtle`（22 处）和 `bg-surface-raised` 不在 `@theme` 令牌里，类名静默不生成 → 抽屉全透明、边框全丢。改 `border-rim` / `bg-surface-elevated`。以后新增浮层一律先确认令牌存在。
+2. 里程碑日期框给的是 `2026-12-06`，后端 `requiredInstant` 走 `Instant.parse` → 必然 400 `invalid request`。现在空日期先拦下提示，提交时补 `T00:00:00Z`。
+3. 组别只有下拉、没有管理入口 → 内置组别管理面板（新建 / 改名 / 归档，统一用顶部「操作理由」进审计）。
+
+**P3**：抽 `components/common/SideDrawer.tsx`（遮罩 + 右侧面板 + 头部），成员档案先接；活动、资源的详情管理栏后面直接复用这一层。
+
+**测试**：`MemberDetailPage` 6/6（新增统计渲染 + 角色可见性 2 条）、`MemberProfileEditor` 3/3（新增：ISO 时间补齐、空日期拦截、建组带理由）。前端全量**串行 74 文件 / 382 用例全绿**（基线 73/377）。
+
+**浏览器实测**（owner 登录，18080）：成员页 → 编辑档案 → 里程碑填「加入北冥」→ 保存 → 公开页 `milestoneCount` 0→1、`contributionSummary.milestones` 同步为 1；组别新建「建筑师」成功，归档后 `GET admin/groups` 不再返回。
+
+**下一步**：活动（P1/P2 按方案 A：列表带操作 + 详情右侧管理栏）、资源同理。
