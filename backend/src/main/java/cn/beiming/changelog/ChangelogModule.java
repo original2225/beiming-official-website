@@ -1768,9 +1768,12 @@ class ChangelogAuditRecord {
 @Service
 class ChangelogAuth {
     private final ChangelogProperties properties;
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
 
-    ChangelogAuth(ChangelogProperties properties) {
+    ChangelogAuth(ChangelogProperties properties,
+                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
         this.properties = properties;
+        this.sessionResolver = sessionResolver;
     }
 
     Actor current(HttpServletRequest request) {
@@ -1799,8 +1802,27 @@ class ChangelogAuth {
             case "user-token" -> local("plain-user", "USER", "PlainUser");
             case "member-user-1-token" -> local("member-user-1", "USER", "MemberOne");
             case "member-user-2-token" -> local("member-user-2", "USER", "MemberTwo");
-            default -> throw new ChangelogException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
+            default -> realSession(header);
         };
+    }
+
+    /**
+     * 真实会话兜底。桩 token 都不认识时才走这里。
+     *
+     * <p>2026-12-12 补：此前 default 直接抛 41003，真实登录的账号调更新日志后台一律 bad token。
+     * 与 activity / content / guide / calendar 共用 {@link cn.beiming.core.AuthSessionResolver}。
+     */
+    private Actor realSession(String authorization) {
+        if (sessionResolver != null) {
+            cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+            if (resolver != null) {
+                var resolved = resolver.resolve(authorization);
+                if (resolved != null) {
+                    return new Actor(resolved.userId(), resolved.role(), resolved.username(), "REAL_SESSION");
+                }
+            }
+        }
+        throw new ChangelogException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
     }
 
     void failIfRequested(HttpServletRequest request) {
