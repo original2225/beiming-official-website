@@ -2872,3 +2872,42 @@ P3 成员个人主页（A2：新表 member_visits / guestbook_messages / guestbo
 前端全量 78 文件 / 400 用例通过（`vitest-1213b.log`）；后端 `GuideMyArticlesTest` 4/4、
 指南模块 10/10。通知页用例改了 3 处：空态文案（「收件箱是空的」）、
 状态筛选从 `<select>` 改左栏按钮、标题断言改 `findAllByText`（列表和正文都渲染标题）。
+
+## 2026-12-13 凌晨：页面级右键菜单
+
+### 做了什么
+
+花蝉要「指南、内容、社区右键都能出新建」。原来的 `StationMenu` 已经是分辨率的
+resolver 链（后注册先问），但 `data-ctx-scope` 只包了社区六个页面 —— 指南和内容页
+右键弹的是浏览器原生菜单。
+
+- `router.tsx`：`ctx()` 扩到指南、公告、更新日志、日历四页（共 16 处 ctx）
+- 新增 `hooks/usePageMenu.tsx`：只在空白处（`!target.closest('[data-ctx-item]')`）
+  返回 items，落在条目上返回 null 让给元素级 resolver
+- 指南：新建指南 / 新建章节（ADMIN+）/ 管理章节与文章
+- 公告：新建公告（HELPER+，建草稿，发布仍走后台）
+- 日历：新建日程
+- 社区：发帖 / 新建板块 / 发起投票
+
+### 两个坑
+
+**一、`useStationMenu` 原来 throw**。4 个页面测试全红，因为测试里没包
+`StationMenuProvider`。改成无 Provider 时返回 `NOOP_MENU` —— 右键只是增强，
+缺了它页面该照常能看能点。以后任何页面挂新的右键层都不会再因为这个炸。
+
+**二、headless 验证右键要有真实 target**。`document.elementFromPoint` 取到的点
+可能落在 `main` 的 padding 上（不在 `[data-ctx-scope]` 内），这时菜单不该出现 ——
+这是正确行为，不是 bug。验证时直接在 scope 容器上 `dispatchEvent(new MouseEvent('contextmenu'))`，
+菜单能出来：`返回上一级 | 前进 | 刷新 | 复制本页链接 | 新建指南 | 新建章节 | 管理章节与文章`。
+
+### 没做的，说清楚为什么
+
+**更新日志页右键没有「新建」**。前端连 `changelog/admin/releases` 的接口封装都没有，
+而且后端建 release 要求 `groups`/`items` 结构（变更分组），比公告复杂得多 ——
+更新日志目前连后台新建页都没有。这是独立一块，不该在右键菜单里塞一个假入口。
+
+### 产物
+
+`npm run build` → `docker compose build frontend` → hash 比对
+`index-4KirLj5D.js`（容器 = 宿主）才算上线。
+测试：全量 79 文件 / 403 用例通过（`vitest-ctx2.log`）。
