@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -212,6 +213,36 @@ class CommunityUserSurfaceContractTest {
         assertThat(detail.at("/data/ticketId").asText()).isEqualTo(ticketId);
         performJson(get("/api/v1/community/admin/tickets/no-such-20261212")
                 .header("Authorization", bearer("admin-token")), 404, 49005);
+    }
+
+    @Test
+    void postStateMachineRejectsIllegalTransitions() throws Exception {
+        String boardId = createBoard("surface-state-machine");
+        JsonNode draft = createPost(boardId, "state-machine-post", "member-user-1-token");
+        String postId = draft.at("/data/postId").asText();
+        assertThat(draft.at("/data/status").asText()).isEqualTo("DRAFT");
+
+        // DRAFT 允许撤回（幂等地回到 DRAFT）
+        JsonNode withdrawn = performJson(patch("/api/v1/community/me/posts/" + postId + "/withdraw")
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.<String, Object>of("reason", "状态机测试撤回"), 200);
+        assertThat(withdrawn.at("/data/status").asText()).isEqualTo("DRAFT");
+
+        // 提交后该板免审，直接 APPROVED
+        JsonNode submitted = performJson(post("/api/v1/community/me/posts/" + postId + "/submit")
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.<String, Object>of("idempotencyKey", "state-submit-1"), 200);
+        assertThat(submitted.at("/data/status").asText()).isEqualTo("APPROVED");
+
+        // 已发布后再提交、再撤回都属于非法跃迁
+        JsonNode resubmit = performJson(post("/api/v1/community/me/posts/" + postId + "/submit")
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.<String, Object>of("idempotencyKey", "state-submit-2"), 409);
+        assertThat(resubmit.at("/code").asInt()).isEqualTo(49011);
+        JsonNode rewithdraw = performJson(patch("/api/v1/community/me/posts/" + postId + "/withdraw")
+                        .header("Authorization", bearer("member-user-1-token")),
+                Map.<String, Object>of("reason", "已发布不可撤回"), 409);
+        assertThat(rewithdraw.at("/code").asInt()).isEqualTo(49011);
     }
 
     // ---- helpers ----
