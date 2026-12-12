@@ -149,9 +149,11 @@ describe('资源管理', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加版本' }))
 
     await waitFor(() => expect(h.createResourceVersion).toHaveBeenCalledTimes(1))
+    // provider 只能是数据库约束里的 EXTERNAL_URL / CLOUDREVE_SHARE；
+    // 原来默认的 CLOUDREVE 会让 INSERT 撞 resource_download_entries_provider_check
     expect(h.createResourceVersion).toHaveBeenCalledWith('res-1', {
       versionName: '1.0.0',
-      provider: 'CLOUDREVE',
+      provider: 'EXTERNAL_URL',
       status: 'ACTIVE',
       url: 'https://example.test/pkg.zip',
       changelog: undefined,
