@@ -7,6 +7,7 @@ import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { GuideSun } from '../../components/guide/GuideWatermark'
+import { GuideInlineEditor } from '../../components/guide/GuideInlineEditor'
 import { stripGuideMarks } from '../../lib/guideTitle'
 import { Prose } from '../../components/content/Prose'
 import { useRequest } from '../../hooks/useRequest'
@@ -223,6 +224,8 @@ function GuideFeedbackSection({ guideId, currentBody }: { guideId: string; curre
 
 export function GuideDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const { user } = useAuth()
+  const [editing, setEditing] = useState(false)
   const location = useLocation()
   /**
    * 从列表点进来时，标题已经随 state 传过来了 —— 新页面一挂载就能拿到。
@@ -246,6 +249,8 @@ export function GuideDetailPage() {
   const showSummary = Boolean(data?.summary) && !plainBody.includes(normalize(data?.summary ?? ''))
 
   // 三栏：左目录、中正文、右页边注。没有目录时不留空列，页边注在 lg 以上直接顶到右边。
+  const canEdit = (user?.role === 'ADMIN' || user?.role === 'OWNER') && Boolean(data?.guideId)
+
   const gridCols = hasToc
     ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[176px_minmax(0,1fr)_172px] xl:gap-12'
     : 'lg:grid lg:grid-cols-1 lg:gap-10 xl:grid-cols-[minmax(0,1fr)_172px] xl:gap-12'
@@ -278,17 +283,43 @@ export function GuideDetailPage() {
             />
           )}
 
-          {!loading && !error && (initialTitle || data?.title) && (
-            <h1
-              style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
-              className="mb-2 font-display text-2xl leading-snug text-indigo"
-            >
-              {stripGuideMarks(initialTitle ?? data?.title ?? '')}
-            </h1>
+          {!loading && !error && !editing && (initialTitle || data?.title) && (
+            <div className="mb-2 flex items-start justify-between gap-4">
+              <h1
+                style={{ viewTransitionName: `guide-title-${id ?? 'unknown'}` }}
+                className="min-w-0 font-display text-2xl leading-snug text-indigo"
+              >
+                {stripGuideMarks(initialTitle ?? data?.title ?? '')}
+              </h1>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="mt-1 shrink-0 rounded-sm border border-rim px-3 py-1 text-[12.5px] text-text-secondary hover:border-indigo hover:text-indigo"
+                  onClick={() => setEditing(true)}
+                >
+                  编辑
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        {!loading && !error && data && (
+        {!loading && !error && data && editing && data.guideId && (
+          <GuideInlineEditor
+            guideId={data.guideId}
+            initialTitle={stripGuideMarks(data.title)}
+            initialSummary={data.summary ?? ''}
+            initialBody={body}
+            canAdmin={canEdit}
+            onCancel={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false)
+              if (id) run(() => getGuideDetail(id))
+            }}
+          />
+        )}
+
+        {!loading && !error && data && !editing && (
           <div className={`relative ${gridCols}`}>
             {/* 左：章节目录 */}
             {hasToc && (
