@@ -10,6 +10,8 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import {
+  archiveMemberGroup,
+  createMemberGroup,
   getAdminMember,
   getAdminMemberGroups,
   getMemberAuditLogs,
@@ -17,6 +19,7 @@ import {
   replaceMemberWorks,
   updateAdminMember,
   updateAdminMemberStatus,
+  updateMemberGroup,
   type MemberGroupView,
   type MemberMilestoneInput,
   type MemberWorkInput,
@@ -59,6 +62,10 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
   const [reason, setReason] = useState('')
   const [profile, setProfile] = useState<ProfileForm | null>(null)
   const [groups, setGroups] = useState<MemberGroupView[]>([])
+  const [showGroupAdmin, setShowGroupAdmin] = useState(false)
+  const [groupEdit, setGroupEdit] = useState<Record<string, string>>({})
+  const [newGroupName, setNewGroupName] = useState('')
+  const [groupBusy, setGroupBusy] = useState(false)
   const [milestones, setMilestones] = useState<MemberMilestoneInput[]>([])
   const [works, setWorks] = useState<MemberWorkInput[]>([])
   const [logs, setLogs] = useState<Record<string, unknown>[]>([])
@@ -216,6 +223,50 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
     }
   }
 
+  const refreshGroups = useCallback(async () => {
+    try {
+      const payload = (await getAdminMemberGroups()) as { items?: MemberGroupView[] }
+      setGroups(payload.items ?? [])
+    } catch {
+      /* 组列表拉不到不影响主表单 */
+    }
+  }, [])
+
+  const runGroupAction = async (action: () => Promise<unknown>) => {
+    const trimmed = requireReason()
+    if (!trimmed) return
+    setGroupBusy(true)
+    setError(null)
+    try {
+      await action()
+      await refreshGroups()
+      setNotice('组别已更新')
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setGroupBusy(false)
+    }
+  }
+
+  const handleCreateGroup = () => {
+    const name = newGroupName.trim()
+    if (!name) return
+    void runGroupAction(async () => {
+      await createMemberGroup({ name, reason: requireReason() })
+      setNewGroupName('')
+    })
+  }
+
+  const handleRenameGroup = (group: MemberGroupView) => {
+    const name = (groupEdit[group.id] ?? group.name).trim()
+    if (!name || name === group.name) return
+    void runGroupAction(() => updateMemberGroup(group.id, { name, reason: requireReason() }))
+  }
+
+  const handleArchiveGroup = (group: MemberGroupView) => {
+    void runGroupAction(() => archiveMemberGroup(group.id, { reason: requireReason() }))
+  }
+
   const saveWorks = async () => {
     const trimmed = requireReason()
     if (!trimmed) return
@@ -307,19 +358,98 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-[11px] text-text-muted">组别</span>
-                <select
-                  className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
-                  value={profile.groupId}
-                  onChange={(event) => setProfile({ ...profile, groupId: event.target.value })}
-                >
-                  <option value="">未分组</option>
-                  {groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-1 flex gap-2">
+                  <select
+                    className="flex-1 rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
+                    value={profile.groupId}
+                    onChange={(event) => setProfile({ ...profile, groupId: event.target.value })}
+                  >
+                    <option value="">未分组</option>
+                    {groups
+                      .filter((group) => !group.archived)
+                      .map((group) => (
+                        <option key={group.id} value={group.id}>
+                          {group.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-sm border border-rim px-2 text-[12px] text-text-secondary hover:border-indigo hover:text-indigo"
+                    onClick={() => setShowGroupAdmin((value) => !value)}
+                  >
+                    管理
+                  </button>
+                </div>
               </label>
+
+              {showGroupAdmin && (
+                <div className="mb-3 rounded-sm border border-rim p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] tracking-[0.14em] text-text-muted">组别管理</span>
+                    <button
+                      type="button"
+                      className="text-[12px] text-text-muted hover:text-indigo"
+                      onClick={() => setShowGroupAdmin(false)}
+                    >
+                      收起
+                    </button>
+                  </div>
+                  {groups.length === 0 && (
+                    <p className="text-[12px] text-text-muted">还没有组别，先在下面新建一个。</p>
+                  )}
+                  {groups.map((group) => (
+                    <div key={group.id} className="flex items-center gap-2">
+                      <input
+                        className="flex-1 rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px] disabled:opacity-50"
+                        value={groupEdit[group.id] ?? group.name}
+                        disabled={groupBusy || group.archived}
+                        onChange={(event) =>
+                          setGroupEdit({ ...groupEdit, [group.id]: event.target.value })
+                        }
+                      />
+                      <span className="w-12 shrink-0 text-right text-[11.5px] text-text-muted">
+                        {group.archived ? '已归档' : `${group.memberCount ?? 0} 人`}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-[12px] text-indigo disabled:opacity-40"
+                        disabled={groupBusy || group.archived}
+                        onClick={() => handleRenameGroup(group)}
+                      >
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        className="text-[12px] text-cinnabar disabled:opacity-40"
+                        disabled={groupBusy || group.archived}
+                        onClick={() => handleArchiveGroup(group)}
+                      >
+                        归档
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      className="flex-1 rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
+                      placeholder="新组名"
+                      value={newGroupName}
+                      onChange={(event) => setNewGroupName(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="text-[12px] text-indigo disabled:opacity-40"
+                      disabled={groupBusy || !newGroupName.trim()}
+                      onClick={handleCreateGroup}
+                    >
+                      新建
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    新建、改名、归档都用上面那条「操作理由」。
+                  </p>
+                </div>
+              )}
               <label className="block">
                 <span className="text-[11px] text-text-muted">可见性</span>
                 <select
