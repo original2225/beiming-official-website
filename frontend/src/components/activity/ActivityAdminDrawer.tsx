@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { SideDrawer } from '../common/SideDrawer'
+import { StatusTransitionPanel } from '../admin/StatusTransitionPanel'
 import {
   approveAdminActivity,
   archiveAdminActivity,
@@ -166,38 +167,17 @@ export function ActivityAdminDrawer({ activityId, onClose, onChanged, canAdmin }
       )}
 
       {!loading && activity && (
-        <div className="space-y-5">
-          <section>
-            <h3 className="mb-2 text-[11px] tracking-[0.14em] text-text-muted">状态推进</h3>
-            <div className="flex flex-wrap gap-2">
-              {actions.map((action) => (
-                <button
-                  key={action.key}
-                  type="button"
-                  disabled={busy}
-                  className={
-                    action.tone === 'danger'
-                      ? 'rounded-sm border border-oxblood/50 px-3 py-1 text-[12.5px] text-oxblood disabled:opacity-40'
-                      : action.tone === 'primary'
-                        ? 'btn-ink px-3 py-1 text-[12.5px] disabled:opacity-40'
-                        : 'rounded-sm border border-rim px-3 py-1 text-[12.5px] text-text-secondary hover:border-indigo hover:text-indigo disabled:opacity-40'
-                  }
-                  onClick={() => void apply(action.fn)}
-                >
-                  {action.label}
-                </button>
-              ))}
-              {actions.length === 0 && (
-                <p className="text-[12.5px] text-text-muted">当前状态没有可执行的动作。</p>
-              )}
-            </div>
-            {canAdmin && (
-              <p className="mt-2 text-[11px] text-text-muted">
-                发布后状态直接变成「报名开放」，不需要再点一次开放报名。删除不可恢复。
-              </p>
-            )}
-          </section>
-
+        <StatusTransitionPanel
+            statusLabel={activityStatusLabel(status)}
+            actions={actions}
+            reasonRequired={false}
+            busy={busy}
+            onAction={(key) => {
+              const action = actions.find((item) => item.key === key)
+              if (action) void apply(action.fn)
+            }}
+            hint={canAdmin ? '发布后状态直接变成「报名开放」，不需要再点一次开放报名。删除不可恢复。' : undefined}
+          >
           <section>
             <div className="mb-2 flex items-baseline justify-between">
               <h3 className="text-[11px] tracking-[0.14em] text-text-muted">报名名单</h3>
@@ -250,7 +230,7 @@ export function ActivityAdminDrawer({ activityId, onClose, onChanged, canAdmin }
               ))}
             </ul>
           </section>
-        </div>
+        </StatusTransitionPanel>
       )}
     </SideDrawer>
   )

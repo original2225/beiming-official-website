@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { SideDrawer } from '../common/SideDrawer'
+import { StatusTransitionPanel } from '../admin/StatusTransitionPanel'
 import {
   createResourceVersion,
   getAdminResource,
@@ -173,53 +174,22 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
       onClose={onClose}
       widthClass="max-w-[620px]"
     >
-      <div className="space-y-5">
-        <label className="block">
-          <span className="text-[11px] tracking-[0.14em] text-text-muted">操作理由（必填）</span>
-          <input
-            className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="例如：补齐版本 / 审核通过"
-          />
-        </label>
-
-        {error && (
-          <p className="rounded-sm border border-oxblood/40 px-2 py-1.5 text-[12.5px] text-oxblood">{error}</p>
-        )}
-        {notice && <p className="text-[12.5px] text-jade">{notice}</p>}
-
-        <section>
-          <h3 className="mb-2 text-[11px] tracking-[0.14em] text-text-muted">状态流转</h3>
-          {actions.some((action) => action.needOpinion) && (
-            <input
-              className="mb-2 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
-              value={opinion}
-              onChange={(event) => setOpinion(event.target.value)}
-              placeholder="审核意见（审核类动作必填）"
-            />
-          )}
-          <div className="flex flex-wrap gap-2">
-            {actions.map((action) => (
-              <button
-                key={action.key}
-                type="button"
-                disabled={busy}
-                className={
-                  action.tone === 'danger'
-                    ? 'rounded-sm border border-oxblood/50 px-3 py-1 text-[12.5px] text-oxblood disabled:opacity-40'
-                    : action.tone === 'primary'
-                      ? 'btn-ink px-3 py-1 text-[12.5px] disabled:opacity-40'
-                      : 'rounded-sm border border-rim px-3 py-1 text-[12.5px] text-text-secondary hover:border-indigo hover:text-indigo disabled:opacity-40'
-                }
-                onClick={() => transition(action)}
-              >
-                {action.label}
-              </button>
-            ))}
-            {actions.length === 0 && <p className="text-[12.5px] text-text-muted">当前状态没有可执行的动作。</p>}
-          </div>
-        </section>
+      <StatusTransitionPanel
+        statusLabel={(STATUS_LABEL[status] ?? status) || '加载中'}
+        actions={actions}
+        reason={reason}
+        onReasonChange={setReason}
+        reasonPlaceholder="例如：补齐版本 / 审核通过"
+        opinion={opinion}
+        onOpinionChange={setOpinion}
+        busy={busy}
+        error={error}
+        notice={notice}
+        onAction={(key) => {
+          const action = actions.find((item) => item.key === key)
+          if (action) transition(action)
+        }}
+      >
 
         <section>
           <div className="mb-2 flex items-baseline justify-between">
@@ -292,7 +262,7 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
             </button>
           </div>
         </section>
-      </div>
+      </StatusTransitionPanel>
     </SideDrawer>
   )
 }
