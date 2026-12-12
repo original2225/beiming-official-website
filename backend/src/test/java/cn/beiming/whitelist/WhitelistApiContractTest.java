@@ -382,6 +382,51 @@ class WhitelistApiContractTest {
                 "server.properties", "enforce-whitelist", "whitelist add", "whitelist remove");
     }
 
+    @Test
+    @DisplayName("申请状态机（撤回链）：撤回后不可重复撤回，已撤回不能再审")
+    void withdrawnApplicationRejectsFurtherTransitions() throws Exception {
+        JsonNode created = performJson(post("/api/v1/whitelist/me/applications")
+                .header("Authorization", bearer("approve-user-token")),
+                createBody("session-approve", "state-withdraw-1"), 201);
+        String withdrawnId = created.at("/data/applicationId").asText();
+        assertThat(created.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+
+        JsonNode withdrawn = performJson(patch("/api/v1/whitelist/me/applications/" + withdrawnId + "/withdraw")
+                .header("Authorization", bearer("approve-user-token")),
+                Map.of("idempotencyKey", "state-withdraw-2", "reason", "状态机撤回"), 200);
+        assertThat(withdrawn.at("/data/status").asText()).isEqualTo("WITHDRAWN");
+
+        JsonNode again = performJson(patch("/api/v1/whitelist/me/applications/" + withdrawnId + "/withdraw")
+                .header("Authorization", bearer("approve-user-token")),
+                Map.of("idempotencyKey", "state-withdraw-3", "reason", "再撤一次"), 409);
+        assertThat(again.at("/code").asInt()).isEqualTo(44014);
+
+        JsonNode approveWithdrawn = performJson(patch("/api/v1/whitelist/admin/applications/" + withdrawnId + "/approve")
+                .header("Authorization", bearer("admin-token")), approveBody("state-approve-withdrawn"), 409);
+        assertThat(approveWithdrawn.at("/code").asInt()).isEqualTo(44014);
+    }
+
+    @Test
+    @DisplayName("申请状态机（通过链）：审核通过后不能再通过、也不能撤回")
+    void approvedApplicationRejectsFurtherTransitions() throws Exception {
+        JsonNode created = performJson(post("/api/v1/whitelist/me/applications")
+                .header("Authorization", bearer("user-token")),
+                createBody("session-passed", "state-approve-1"), 201);
+        String approvedId = created.at("/data/applicationId").asText();
+
+        JsonNode approved = performJson(patch("/api/v1/whitelist/admin/applications/" + approvedId + "/approve")
+                .header("Authorization", bearer("admin-token")), approveBody("state-approve-2"), 200);
+        assertThat(approved.at("/data/status").asText()).isEqualTo("APPROVED");
+
+        JsonNode reapprove = performJson(patch("/api/v1/whitelist/admin/applications/" + approvedId + "/approve")
+                .header("Authorization", bearer("admin-token")), approveBody("state-approve-3"), 409);
+        assertThat(reapprove.at("/code").asInt()).isEqualTo(44018);
+        JsonNode withdrawApproved = performJson(patch("/api/v1/whitelist/me/applications/" + approvedId + "/withdraw")
+                .header("Authorization", bearer("user-token")),
+                Map.of("idempotencyKey", "state-withdraw-4", "reason", "已通过不可撤回"), 409);
+        assertThat(withdrawApproved.at("/code").asInt()).isEqualTo(44018);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))
