@@ -37,9 +37,12 @@ class GuideNotificationListener {
         try {
             List<String> recipients = event.recipientUserId() != null
                     ? List.of(event.recipientUserId())
-                    // 指南的写入口只给 ADMIN / OWNER 开着，发给够不着这两个入口的角色
-                    // 只是往后台堆无人处理的条目。
-                    : recipientDirectory.userIdsWithAnyRole(Set.of("OWNER", "ADMIN"));
+                    // 投稿要有人审：HELPER 也能过审，漏掉他们这条通知就没人接。
+                    // 其余「指南有改动」类消息仍只发 ADMIN / OWNER —— 他们才负责改。
+                    : recipientDirectory.userIdsWithAnyRole(
+                            GuideContentEvent.SUBMITTED.equals(event.kind())
+                                    ? Set.of("OWNER", "ADMIN", "HELPER")
+                                    : Set.of("OWNER", "ADMIN"));
             if (recipients.isEmpty()) {
                 return;
             }
@@ -60,6 +63,7 @@ class GuideNotificationListener {
             case GuideContentEvent.RESTORED -> "指南有撤回：" + event.guideTitle();
             case GuideContentEvent.FEEDBACK_CREATED -> "指南收到一条修正建议";
             case GuideContentEvent.FEEDBACK_RESOLVED -> "你的指南修正建议已处理";
+            case GuideContentEvent.SUBMITTED -> "有新的指南投稿待审核：" + event.guideTitle();
             default -> "指南有变动";
         };
     }

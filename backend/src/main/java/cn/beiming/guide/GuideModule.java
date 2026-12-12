@@ -946,7 +946,12 @@ class GuideStore {
         if (!Set.of("DRAFT", "NEEDS_CHANGES", "REJECTED").contains(guide.status)) {
             throw new GuideException(409, 43910, "state conflict");
         }
-        return transition(actor, guideId, body, request, "submit-review");
+        Map<String, Object> payload = transition(actor, guideId, body, request, "submit-review");
+        // 管理员/协助者的消息中心要看见这条，否则用户投了稿没人知道
+        // 第二个参数是 guideTitle —— Listener 拿它拼「有新的指南投稿待审核：<标题>」
+        notifyStaff(GuideContentEvent.SUBMITTED, guide.title, "提交审核，等待处理。",
+                guideId, "/guides/" + guideId);
+        return payload;
     }
 
     private void requireOwn(String guideId, AuthUser actor) {

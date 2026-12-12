@@ -34,4 +34,7 @@ public record GuideContentEvent(
     public static final String FEEDBACK_CREATED = "GUIDE_FEEDBACK";
     /** 管理员处理了某条修正建议，回执给提建议的人。 */
     public static final String FEEDBACK_RESOLVED = "GUIDE_FEEDBACK_RESULT";
+
+    /** 成员投稿提交审核。收件人是能审稿的人，和「有人改了指南」不是一批。 */
+    public static final String SUBMITTED = "GUIDE_SUBMITTED";
 }
