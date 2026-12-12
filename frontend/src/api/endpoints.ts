@@ -122,6 +122,8 @@ export const calendar = {
   meWatchlist: () => `${V1}/calendar/me/watchlist`,
   watch: (eventId: string) => `${V1}/calendar/me/events/${eventId}/watch`,
   unwatch: (eventId: string) => `${V1}/calendar/me/events/${eventId}/unwatch`,
+  adminEvents: () => `${V1}/calendar/admin/events`,
+  adminEvent: (eventId: string) => `${V1}/calendar/admin/events/${eventId}`,
 } as const
 
 // ── changelog ──

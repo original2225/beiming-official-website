@@ -8,6 +8,16 @@ import { EmptyState } from '../../components/feedback/EmptyState'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
+import { useAuth } from '../../hooks/useAuth'
+import { ContentEditorDrawer } from '../../components/content/ContentEditorDrawer'
+import type { TransitionAction } from '../../components/admin/StatusTransitionPanel'
+import {
+  createAdminEvent,
+  getAdminEvent,
+  transitionAdminEvent,
+  updateAdminEvent,
+  type AdminCalendarEvent,
+} from '../../api/modules/calendarAdmin'
 import { getCalendarMonth } from '../../api/modules/public'
 import { ROUTES } from '../../constants/routes'
 import { dayKey, formatMoment, monthKey, textOf } from '../../components/content/format'
@@ -49,10 +59,164 @@ function eventTarget(event: CalendarEvent): string | null {
   return sourceType === 'ACTIVITY' && sourceId ? `${ROUTES.ACTIVITIES}/${sourceId}` : null
 }
 
+const EVENT_TYPES = [
+  { value: 'ACTIVITY', label: '活动' },
+  { value: 'MAINTENANCE', label: '维护' },
+  { value: 'ENGINEERING_MILESTONE', label: '工程里程碑' },
+  { value: 'VOTE_DEADLINE', label: '投票截止' },
+  { value: 'VERSION_RELEASE', label: '版本发布' },
+  { value: 'SERVER_SCHEDULE', label: '服务器排期' },
+]
+
+const EVENT_VISIBILITY = [
+  { value: 'PUBLIC', label: '公开' },
+  { value: 'MEMBER_ONLY', label: '仅成员' },
+  { value: 'STAFF_ONLY', label: '仅管理' },
+]
+
+function calendarActions(status: string): TransitionAction[] {
+  const list: TransitionAction[] = []
+  if (['DRAFT', 'NEEDS_CHANGES', 'REJECTED'].includes(status)) {
+    list.push({ key: 'submit', label: '提交审核', tone: 'primary' })
+  }
+  if (status === 'PENDING_REVIEW') {
+    list.push({ key: 'approve', label: '审核通过', tone: 'primary' })
+    list.push({ key: 'reject', label: '驳回', tone: 'danger' })
+  }
+  if (status === 'APPROVED') list.push({ key: 'publish', label: '发布', tone: 'primary' })
+  if (status === 'PUBLISHED') list.push({ key: 'offline', label: '下线' })
+  if (!['ARCHIVED', 'DELETED'].includes(status)) list.push({ key: 'archive', label: '归档' })
+  return list
+}
+
+/** datetime-local 的 "2026-12-12T18:00" → 后端要的 "2026-12-12T18:00:00Z" */
+function toIso(local: string): string {
+  if (!local) return ''
+  return local.length === 16 ? `${local}:00Z` : local
+}
+
+function toLocalInput(iso?: string): string {
+  if (!iso) return ''
+  return iso.slice(0, 16)
+}
+
 export function CalendarPage() {
   const today = new Date()
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() + 1 })
   const [reloadKey, setReloadKey] = useState(0)
+
+  const { user } = useAuth()
+  const canEdit = user?.role === 'ADMIN' || user?.role === 'OWNER'
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editingEvent, setEditingEvent] = useState<AdminCalendarEvent | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [drawerError, setDrawerError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [extra, setExtra] = useState({ startAt: '', endAt: '', type: 'ACTIVITY', visibility: 'PUBLIC' })
+
+  const describeError = (err: unknown) => {
+    if (err && typeof err === 'object' && 'message' in err) {
+      return String((err as { message?: unknown }).message ?? '操作失败')
+    }
+    return '操作失败'
+  }
+
+  const openCreate = () => {
+    setCreating(true)
+    setEditingEvent(null)
+    setDrawerError(null)
+    setNotice(null)
+    setExtra({ startAt: '', endAt: '', type: 'ACTIVITY', visibility: 'PUBLIC' })
+    setDrawerOpen(true)
+  }
+
+  const openEdit = async (eventId: string) => {
+    setDrawerError(null)
+    setNotice(null)
+    setCreating(false)
+    setDrawerOpen(true)
+    setEditingEvent(null)
+    try {
+      const res = await getAdminEvent(eventId)
+      const item = (res as { event?: AdminCalendarEvent }).event ?? (res as AdminCalendarEvent)
+      setEditingEvent(item)
+      setExtra({
+        startAt: toLocalInput(item.startAt),
+        endAt: toLocalInput(item.endAt),
+        type: item.type,
+        visibility: item.visibility,
+      })
+    } catch (err) {
+      setDrawerError(describeError(err))
+    }
+  }
+
+  const saveEvent = async (payload: { title: string; summary: string; body: string; reason: string }) => {
+    if (payload.title.trim().length < 2) {
+      setDrawerError('标题至少 2 个字')
+      return
+    }
+    if (!payload.summary.trim()) {
+      setDrawerError('摘要必填（1~300 字），日历列表要显示它')
+      return
+    }
+    if (!extra.startAt || !extra.endAt) {
+      setDrawerError('要填开始和结束时间')
+      return
+    }
+    if (!payload.reason.trim()) {
+      setDrawerError('先填操作理由')
+      return
+    }
+    setBusy(true)
+    setDrawerError(null)
+    try {
+      const body = {
+        reason: payload.reason.trim(),
+        title: payload.title.trim(),
+        summary: payload.summary.trim(),
+        description: payload.body,
+        type: extra.type,
+        visibility: extra.visibility,
+        startAt: toIso(extra.startAt),
+        endAt: toIso(extra.endAt),
+      }
+      if (creating) await createAdminEvent(body)
+      else if (editingEvent) await updateAdminEvent(editingEvent.eventId, body)
+      setNotice('已保存')
+      setReloadKey((key) => key + 1)
+      if (!creating) {
+        const refreshed = await getAdminEvent(editingEvent!.eventId)
+        setEditingEvent((refreshed as { event?: AdminCalendarEvent }).event ?? (refreshed as AdminCalendarEvent))
+      }
+    } catch (err) {
+      setDrawerError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runAction = async (key: string, payload: { reason: string; reviewOpinion: string }) => {
+    if (!editingEvent) return
+    if (!payload.reason.trim()) {
+      setDrawerError('先填操作理由')
+      return
+    }
+    setBusy(true)
+    setDrawerError(null)
+    try {
+      await transitionAdminEvent(editingEvent.eventId, key as never, payload.reason.trim())
+      const refreshed = await getAdminEvent(editingEvent.eventId)
+      setEditingEvent((refreshed as { event?: AdminCalendarEvent }).event ?? (refreshed as AdminCalendarEvent))
+      setNotice('已执行')
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      setDrawerError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
   const { data, loading, error, run } = useRequest<CalendarMonth>()
 
   const key = monthKey(cursor.year, cursor.month)
@@ -192,11 +356,24 @@ export function CalendarPage() {
                 )
                 return (
                   <li key={event.eventId} className="rounded-lg border border-rim px-4 py-2">
-                    {target ? (
-                      <Link to={target} className="flex items-center gap-3 transition-colors hover:text-indigo">{content}</Link>
-                    ) : (
-                      <div className="flex items-center gap-3">{content}</div>
-                    )}
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        {target ? (
+                          <Link to={target} className="flex items-center gap-3 transition-colors hover:text-indigo">{content}</Link>
+                        ) : (
+                          <div className="flex items-center gap-3">{content}</div>
+                        )}
+                      </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="shrink-0 text-[11.5px] text-text-muted hover:text-indigo"
+                          onClick={() => void openEdit(event.eventId)}
+                        >
+                          编辑
+                        </button>
+                      )}
+                    </div>
                   </li>
                 )
               })}
@@ -208,6 +385,85 @@ export function CalendarPage() {
           <EmptyState
             title="本月暂无日程"
             text={`${cursor.year} 年 ${cursor.month} 月没有公开日程，可以切换月份查看其他时间段。`}
+          />
+        )}
+        {canEdit && (
+          <div className="mt-6">
+            <button
+              type="button"
+              className="rounded-sm border border-rim px-3 py-1 text-[12.5px] text-text-secondary hover:border-indigo hover:text-indigo"
+              onClick={openCreate}
+            >
+              新建日程
+            </button>
+          </div>
+        )}
+
+        {drawerOpen && (
+          <ContentEditorDrawer
+            title={creating ? '新建日程' : '编辑日程'}
+            subtitle={editingEvent ? `当前状态：${editingEvent.status}` : undefined}
+            status={editingEvent?.status ?? ''}
+            actions={creating ? [] : calendarActions(editingEvent?.status ?? '')}
+            showTransitions={!creating}
+            saveLabel={creating ? '创建草稿' : '保存'}
+            busy={busy}
+            error={drawerError}
+            notice={notice}
+            onClose={() => setDrawerOpen(false)}
+            onSave={(payload) => void saveEvent(payload)}
+            onAction={(key, payload) => void runAction(key, payload)}
+            initial={{
+              title: editingEvent?.title ?? '',
+              summary: editingEvent?.summary ?? '',
+              body: editingEvent?.description ?? '',
+            }}
+            extraFields={
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[11px] tracking-[0.14em] text-text-muted">开始</span>
+                  <input
+                    type="datetime-local"
+                    className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[12.5px]"
+                    value={extra.startAt}
+                    onChange={(event) => setExtra({ ...extra, startAt: event.target.value })}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] tracking-[0.14em] text-text-muted">结束</span>
+                  <input
+                    type="datetime-local"
+                    className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[12.5px]"
+                    value={extra.endAt}
+                    onChange={(event) => setExtra({ ...extra, endAt: event.target.value })}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] tracking-[0.14em] text-text-muted">类型</span>
+                  <select
+                    className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[12.5px]"
+                    value={extra.type}
+                    onChange={(event) => setExtra({ ...extra, type: event.target.value })}
+                  >
+                    {EVENT_TYPES.map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] tracking-[0.14em] text-text-muted">可见性</span>
+                  <select
+                    className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[12.5px]"
+                    value={extra.visibility}
+                    onChange={(event) => setExtra({ ...extra, visibility: event.target.value })}
+                  >
+                    {EVENT_VISIBILITY.map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            }
           />
         )}
       </div>

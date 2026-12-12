@@ -1,0 +1,175 @@
+/**
+ * 内容编辑器抽屉 —— 公告 / 更新日志 / 日历事件共用。
+ *
+ * 三块的字段不一样（公告有 slug 和分类，日历有起止时间），所以这里只收
+ * 「文本三件套 + 状态流转 + 审计理由」，各板块自己的字段用 extraFields 传进来。
+ *
+ * 保存和状态流转是两个动作，不合并：先存草稿，再走审核。
+ */
+import { useState, type ReactNode } from 'react'
+import { SideDrawer } from '../common/SideDrawer'
+import { StatusTransitionPanel, type TransitionAction } from '../admin/StatusTransitionPanel'
+
+const STATUS_LABEL: Record<string, string> = {
+  DRAFT: '草稿',
+  PENDING_REVIEW: '待审核',
+  APPROVED: '已通过',
+  PUBLISHED: '已发布',
+  OFFLINE: '已下线',
+  NEEDS_CHANGES: '待修改',
+  REJECTED: '已驳回',
+  ARCHIVED: '已归档',
+  DELETED: '已删除',
+}
+
+export function contentStatusLabel(status: string): string {
+  return STATUS_LABEL[status] ?? status
+}
+
+interface Props {
+  /** 抽屉标题，比如「编辑公告」 */
+  title: string
+  subtitle?: string
+  status: string
+  actions: TransitionAction[]
+  /** 保存按钮文案，新建时一般是「创建草稿」 */
+  saveLabel?: string
+  busy?: boolean
+  error?: string | null
+  notice?: string | null
+  onClose: () => void
+  onSave: (payload: { title: string; summary: string; body: string; reason: string }) => void
+  onAction: (key: string, payload: { reason: string; reviewOpinion: string }) => void
+  /** 标题/摘要/正文之外，这个板块自己的字段 */
+  extraFields?: ReactNode
+  /** 新建时不显示状态流转 */
+  showTransitions?: boolean
+  initial?: { title?: string; summary?: string; body?: string }
+}
+
+export function ContentEditorDrawer({
+  title,
+  subtitle,
+  status,
+  actions,
+  saveLabel = '保存',
+  busy = false,
+  error,
+  notice,
+  onClose,
+  onSave,
+  onAction,
+  extraFields,
+  showTransitions = true,
+  initial,
+}: Props) {
+  const [formTitle, setFormTitle] = useState(initial?.title ?? '')
+  const [summary, setSummary] = useState(initial?.summary ?? '')
+  const [body, setBody] = useState(initial?.body ?? '')
+  const [reason, setReason] = useState('')
+  const [reviewOpinion, setReviewOpinion] = useState('')
+  const [preview, setPreview] = useState(false)
+
+  return (
+    <SideDrawer
+      title={title}
+      description={subtitle ?? (status ? `当前状态：${contentStatusLabel(status)}` : undefined)}
+      onClose={onClose}
+      widthClass="max-w-[720px]"
+    >
+      <div className="space-y-4">
+        <label className="block">
+          <span className="text-[11px] tracking-[0.14em] text-text-muted">标题</span>
+          <input
+            className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13.5px]"
+            value={formTitle}
+            onChange={(event) => setFormTitle(event.target.value)}
+            placeholder="这条内容的标题"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-[11px] tracking-[0.14em] text-text-muted">摘要（可选）</span>
+          <textarea
+            className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px] leading-relaxed"
+            rows={2}
+            value={summary}
+            onChange={(event) => setSummary(event.target.value)}
+            placeholder="列表里显示的一两句话"
+          />
+        </label>
+
+        {extraFields}
+
+        <div>
+          <div className="mb-1 flex items-baseline justify-between">
+            <span className="text-[11px] tracking-[0.14em] text-text-muted">正文（Markdown）</span>
+            <button
+              type="button"
+              className="text-[11.5px] text-text-muted hover:text-indigo"
+              onClick={() => setPreview((value) => !value)}
+            >
+              {preview ? '回到编辑' : '预览'}
+            </button>
+          </div>
+          {preview ? (
+            <div className="min-h-[220px] whitespace-pre-wrap rounded-sm border border-rim px-3 py-2 text-[13px] leading-relaxed text-text-secondary">
+              {body || '还没有内容'}
+            </div>
+          ) : (
+            <textarea
+              className="min-h-[220px] w-full rounded-sm border border-rim bg-transparent px-3 py-2 font-mono text-[13px] leading-[1.7]"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              placeholder="正文用 Markdown 写"
+            />
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={busy}
+          className="btn-ink w-full px-3 py-1.5 text-[13px] disabled:opacity-40"
+          onClick={() => onSave({ title: formTitle, summary, body, reason })}
+        >
+          {saveLabel}
+        </button>
+
+        {showTransitions && (
+          <StatusTransitionPanel
+            statusLabel={contentStatusLabel(status)}
+            actions={actions}
+            reason={reason}
+            onReasonChange={setReason}
+            reasonPlaceholder="例如：更正正文 / 审核通过"
+            opinion={reviewOpinion}
+            onOpinionChange={setReviewOpinion}
+            busy={busy}
+            error={error}
+            notice={notice}
+            onAction={(key) => onAction(key, { reason, reviewOpinion })}
+            hint="驳回、要求修改这类动作要填审核意见，会随通知发给作者。"
+          />
+        )}
+
+        {!showTransitions && (
+          <>
+            {error && (
+              <p className="rounded-sm border border-oxblood/40 px-2 py-1.5 text-[12.5px] text-oxblood">{error}</p>
+            )}
+            {notice && <p className="text-[12.5px] text-jade">{notice}</p>}
+            <label className="block">
+              <span className="text-[11px] tracking-[0.14em] text-text-muted">操作理由（必填）</span>
+              <input
+                className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="为什么新建这条内容，会进审计"
+              />
+            </label>
+          </>
+        )}
+      </div>
+    </SideDrawer>
+  )
+}

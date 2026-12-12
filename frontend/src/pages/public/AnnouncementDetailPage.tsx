@@ -13,6 +13,22 @@ import { Prose } from '../../components/content/Prose'
 import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { getContentDetail, getContentItems } from '../../api/modules/public'
+import {
+  approveAdminContent,
+  archiveAdminContent,
+  deleteAdminContent,
+  getAdminContentItem,
+  offlineAdminContent,
+  publishAdminContent,
+  rejectAdminContent,
+  requestContentChanges,
+  submitContentReview,
+  updateAdminContent,
+  type AdminContentItem,
+} from '../../api/modules/adminContent'
+import { ContentEditorDrawer, contentStatusLabel } from '../../components/content/ContentEditorDrawer'
+import type { TransitionAction } from '../../components/admin/StatusTransitionPanel'
+import { useAuth } from '../../hooks/useAuth'
 import { ROUTES } from '../../constants/routes'
 import { tagsOf, textOf } from '../../components/content/format'
 import type { PageResult } from '../../types/api'
@@ -41,6 +57,30 @@ interface AnnouncementBrief {
   title: string
 }
 
+/** 公告状态机：和 ContentModule 的 from 列表对齐 */
+function contentActions(status: string): TransitionAction[] {
+  const list: TransitionAction[] = []
+  if (['DRAFT', 'NEEDS_CHANGES', 'REJECTED'].includes(status)) {
+    list.push({ key: 'submit', label: '提交审核', tone: 'primary' })
+  }
+  if (status === 'PENDING_REVIEW') {
+    list.push({ key: 'approve', label: '审核通过', tone: 'primary', needOpinion: true })
+    list.push({ key: 'reject', label: '驳回', tone: 'danger', needOpinion: true })
+    list.push({ key: 'request-changes', label: '要求修改', needOpinion: true })
+  }
+  if (status === 'APPROVED') {
+    list.push({ key: 'publish', label: '发布', tone: 'primary' })
+  }
+  if (status === 'PUBLISHED') {
+    list.push({ key: 'offline', label: '下线' })
+  }
+  if (!['DELETED', 'ARCHIVED'].includes(status)) {
+    list.push({ key: 'archive', label: '归档' })
+    list.push({ key: 'delete', label: '删除', tone: 'danger' })
+  }
+  return list
+}
+
 export function AnnouncementDetailPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
@@ -49,6 +89,97 @@ export function AnnouncementDetailPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<AnnouncementDetail>()
   const { data: list, run: runList } = useRequest<PageResult<AnnouncementBrief>>()
+
+  const { user } = useAuth()
+  const canEdit = user?.role === 'ADMIN' || user?.role === 'OWNER'
+  const [editing, setEditing] = useState(false)
+  const [adminItem, setAdminItem] = useState<AdminContentItem | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [drawerError, setDrawerError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const describeError = (err: unknown) => {
+    if (err && typeof err === 'object' && 'message' in err) {
+      const code = (err as { code?: number }).code
+      if (code === 40001) return '内容校验没通过：标题 2~120 字、正文不能为空、理由 1~200 字。'
+      return String((err as { message?: unknown }).message ?? '操作失败')
+    }
+    return '操作失败'
+  }
+
+  const openEditor = async () => {
+    if (!id) return
+    setEditing(true)
+    setDrawerError(null)
+    setNotice(null)
+    try {
+      setAdminItem(await getAdminContentItem(id))
+    } catch (err) {
+      setDrawerError(describeError(err))
+    }
+  }
+
+  const reload = () => setReloadKey((key) => key + 1)
+
+  const saveContent = async (payload: { title: string; summary: string; body: string; reason: string }) => {
+    if (!id) return
+    if (!payload.title.trim() || payload.title.trim().length < 2) {
+      setDrawerError('标题至少 2 个字')
+      return
+    }
+    if (!payload.reason.trim()) {
+      setDrawerError('先填操作理由，所有写操作都要进审计')
+      return
+    }
+    setBusy(true)
+    setDrawerError(null)
+    try {
+      const next = await updateAdminContent(id, {
+        title: payload.title.trim(),
+        summary: payload.summary.trim() || undefined,
+        body: payload.body,
+        reason: payload.reason.trim(),
+      })
+      setAdminItem(next)
+      setNotice('已保存')
+      reload()
+    } catch (err) {
+      setDrawerError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runTransition = async (key: string, payload: { reason: string; reviewOpinion: string }) => {
+    if (!id) return
+    if (!payload.reason.trim()) {
+      setDrawerError('先填操作理由，所有流转都要进审计')
+      return
+    }
+    setBusy(true)
+    setDrawerError(null)
+    setNotice(null)
+    try {
+      const reason = payload.reason.trim()
+      if (key === 'submit') await submitContentReview(id, { reason })
+      else if (key === 'approve') await approveAdminContent(id, { reason, reviewOpinion: payload.reviewOpinion.trim() })
+      else if (key === 'reject') await rejectAdminContent(id, { reason, reviewOpinion: payload.reviewOpinion.trim() })
+      else if (key === 'request-changes')
+        await requestContentChanges(id, { reason, reviewOpinion: payload.reviewOpinion.trim() })
+      else if (key === 'publish') await publishAdminContent(id, { reason })
+      else if (key === 'offline') await offlineAdminContent(id, { reason })
+      else if (key === 'archive') await archiveAdminContent(id, { reason })
+      else if (key === 'delete') await deleteAdminContent(id, { reason })
+
+      setAdminItem(await getAdminContentItem(id))
+      setNotice('已执行')
+      reload()
+    } catch (err) {
+      setDrawerError(describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => { if (id) run(() => getContentDetail(id) as unknown as Promise<AnnouncementDetail>) }, [run, id, reloadKey])
 
@@ -104,6 +235,15 @@ export function AnnouncementDetailPage() {
               <Seal text="文" />
               {data?.title ?? initialTitle}
             </h1>
+            {canEdit && (
+              <button
+                type="button"
+                className="mt-3 rounded-sm border border-rim px-3 py-1 text-[12.5px] text-text-secondary hover:border-indigo hover:text-indigo"
+                onClick={() => void openEditor()}
+              >
+                编辑公告
+              </button>
+            )}
             <InkStroke className="my-5" />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-muted">
               {category && <span className="text-ochre">{category}</span>}
@@ -131,6 +271,26 @@ export function AnnouncementDetailPage() {
               <EmptyState title="暂无正文" text="这条公告还没有填写正文内容。" />
             )}
           </div>
+        )}
+
+        {editing && (
+          <ContentEditorDrawer
+            title="编辑公告"
+            subtitle={adminItem ? `当前状态：${contentStatusLabel(adminItem.status)}` : undefined}
+            status={adminItem?.status ?? ''}
+            actions={contentActions(adminItem?.status ?? '')}
+            busy={busy}
+            error={drawerError}
+            notice={notice}
+            onClose={() => setEditing(false)}
+            onSave={(payload) => void saveContent(payload)}
+            onAction={(key, payload) => void runTransition(key, payload)}
+            initial={{
+              title: adminItem?.title ?? data?.title ?? '',
+              summary: adminItem?.summary ?? data?.summary ?? '',
+              body: adminItem?.body ?? body,
+            }}
+          />
         )}
 
         <AdjacentNav
