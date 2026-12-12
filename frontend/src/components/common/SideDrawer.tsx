@@ -1,0 +1,42 @@
+/**
+ * 右侧抽屉外壳 —— 详情页里的管理面板共用这一层。
+ *
+ * 用法：标题 + 说明 + children，遮罩点击关闭，内层点击不冒泡。
+ * 成员档案编辑器、活动/资源的详情管理栏都走它，避免每个页面各写一遍
+ * `fixed inset-0` + 遮罩 + 头部。
+ *
+ * 注意 Tailwind v4 只会为 @theme 里存在的令牌生成类名：写 `bg-surface-raised`
+ * 这类不存在的名字不会报错，只是静默不生成，抽屉会变透明。
+ */
+import type { ReactNode } from 'react'
+
+interface Props {
+  title: string
+  description?: string
+  onClose: () => void
+  /** 抽屉最大宽度，默认 560px；宽表格可以传 max-w-[720px]。 */
+  widthClass?: string
+  children: ReactNode
+}
+
+export function SideDrawer({ title, description, onClose, widthClass = 'max-w-[560px]', children }: Props) {
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
+      <aside
+        className={`h-full w-full ${widthClass} overflow-y-auto bg-surface-elevated border-l border-rim p-5`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-start justify-between gap-3 mb-3">
+          <div>
+            <h2 className="font-display text-lg text-text-primary">{title}</h2>
+            {description ? <p className="text-[11.5px] text-text-muted mt-1">{description}</p> : null}
+          </div>
+          <button type="button" className="btn-ink-ghost text-sm" onClick={onClose}>
+            关闭
+          </button>
+        </header>
+        {children}
+      </aside>
+    </div>
+  )
+}

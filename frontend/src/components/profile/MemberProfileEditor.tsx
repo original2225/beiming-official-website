@@ -9,6 +9,7 @@
  * 提交的是当前编辑器的完整数组，不是增量。
  */
 import { useCallback, useEffect, useState } from 'react'
+import { SideDrawer } from '../common/SideDrawer'
 import {
   archiveMemberGroup,
   createMemberGroup,
@@ -288,20 +289,11 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
-      <aside
-        className="h-full w-full max-w-[560px] overflow-y-auto bg-surface-elevated border-l border-rim p-5"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="flex items-start justify-between gap-3 mb-3">
-          <div>
-            <h2 className="font-display text-lg text-text-primary">编辑成员档案</h2>
-            <p className="text-[11.5px] text-text-muted mt-1">所有写操作都会写进审计记录。</p>
-          </div>
-          <button type="button" className="btn-ink-ghost text-sm" onClick={onClose}>
-            关闭
-          </button>
-        </header>
+    <SideDrawer
+      title="编辑成员档案"
+      description="所有写操作都会写进审计记录。"
+      onClose={onClose}
+    >
 
         <label className="block mb-3">
           <span className="text-[11px] tracking-[0.14em] text-text-muted">操作理由（必填）</span>
@@ -725,7 +717,6 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
             ))}
           </ul>
         )}
-      </aside>
-    </div>
+    </SideDrawer>
   )
 }
