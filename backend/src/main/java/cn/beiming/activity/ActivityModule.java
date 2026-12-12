@@ -57,6 +57,41 @@ class ActivityEvidenceConfiguration {
     ActivityFlowEvidenceRecorder activityFlowEvidenceRecorder(ActivityPersistence persistence, ActivityStore store) {
         return new PersistentActivityFlowEvidenceRecorder(persistence, store);
     }
+
+    /**
+     * 供 profile 的成员详情只读查询「这个账号参加过几次活动」。
+     * 口径与活动结果统计一致：报名不含 CANCELED/REJECTED，按活动去重；到场看 CHECKED_IN；
+     * 获奖按活动去重且排除已撤销。不写库、不返回活动明细。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    cn.beiming.core.ActivityParticipationLookup activityParticipationLookup(ActivityStore store) {
+        return userId -> {
+            if (userId == null || userId.isBlank()) {
+                return cn.beiming.core.ActivityParticipationLookup.Participation.EMPTY;
+            }
+            java.util.Set<String> joined = new java.util.HashSet<>();
+            int attended = 0;
+            String last = null;
+            for (ActivityRegistrationRecord registration : store.registrations.values()) {
+                if (!userId.equals(registration.userId)) continue;
+                if ("CANCELED".equals(registration.status) || "REJECTED".equals(registration.status)) continue;
+                joined.add(registration.activityId);
+                if ("CHECKED_IN".equals(registration.status) || registration.checkedInAt != null) {
+                    attended++;
+                }
+                if (registration.createdAt != null && (last == null || registration.createdAt.compareTo(last) > 0)) {
+                    last = registration.createdAt;
+                }
+            }
+            java.util.Set<String> awarded = new java.util.HashSet<>();
+            for (ActivityRewardRecord reward : store.rewards.values()) {
+                if (!userId.equals(reward.userId) || reward.revokedAt != null) continue;
+                awarded.add(reward.activityId);
+            }
+            return new cn.beiming.core.ActivityParticipationLookup.Participation(joined.size(), attended, awarded.size(), last);
+        };
+    }
 }
 
 @RestController

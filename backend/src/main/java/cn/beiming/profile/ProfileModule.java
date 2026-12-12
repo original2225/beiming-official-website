@@ -1506,6 +1506,8 @@ class ProfileStore {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProfilePersistence persistence;
     private final AvatarStorage avatarStorage;
+    /** 活动参与概况（只读）：报名/到场/获奖计数在 activity 模块，这里只取数。 */
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ActivityParticipationLookup> activityParticipation;
     private final Map<String, MemberProfile> profilesById = new ConcurrentHashMap<>();
     private final Map<String, String> memberIdByUserId = new ConcurrentHashMap<>();
     private final Map<String, MemberGroup> groupsById = new ConcurrentHashMap<>();
@@ -1514,9 +1516,11 @@ class ProfileStore {
     private boolean failNextPublicRead;
     private boolean failNextAudit;
 
-    ProfileStore(ProfilePersistence persistence, AvatarStorage avatarStorage) {
+    ProfileStore(ProfilePersistence persistence, AvatarStorage avatarStorage,
+                 org.springframework.beans.factory.ObjectProvider<cn.beiming.core.ActivityParticipationLookup> activityParticipation) {
         this.persistence = persistence;
         this.avatarStorage = avatarStorage;
+        this.activityParticipation = activityParticipation;
     }
 
     synchronized void reset() {
@@ -1970,6 +1974,16 @@ class ProfileStore {
         if (body.containsKey("bio")) next.bio = optionalString(body, "bio");
         if (body.containsKey("visibility")) next.visibility = requiredString(body, "visibility");
         if (body.containsKey("adminNote")) next.adminNote = optionalString(body, "adminNote");
+        if (body.containsKey("reviewDirection")) {
+            String direction = optionalString(body, "reviewDirection");
+            if (direction != null && !REVIEW_DIRECTIONS.contains(direction)) {
+                throw ApiException.badRequest("reviewDirection");
+            }
+            next.reviewDirection = direction;
+        }
+        if (body.containsKey("modpackTags")) {
+            next.modpackTags = parseModpackTags(body.get("modpackTags"));
+        }
         validateProfilePatch(next);
         ensureMinecraftUnique(memberId, next.minecraftId, next.minecraftUuid);
         next.updatedAt = now();
@@ -2240,8 +2254,23 @@ class ProfileStore {
         detail.put("bio", profile.bio);
         detail.put("milestones", profile.milestones.stream().filter(item -> item.publicVisible).map(this::milestoneMap).toList());
         detail.put("workSnapshots", profile.works.stream().filter(item -> item.publicVisible).map(this::workMap).toList());
-        detail.put("activitySummary", null);
-        detail.put("contributionSummary", null);
+        cn.beiming.core.ActivityParticipationLookup lookup = activityParticipation.getIfAvailable();
+        cn.beiming.core.ActivityParticipationLookup.Participation participation = lookup == null
+                ? cn.beiming.core.ActivityParticipationLookup.Participation.EMPTY
+                : lookup.summaryOf(profile.userId);
+        Map<String, Object> activitySummary = new LinkedHashMap<>();
+        activitySummary.put("eventsJoined", participation.registrations());
+        activitySummary.put("eventsAttended", participation.attended());
+        activitySummary.put("awardsWon", participation.awards());
+        activitySummary.put("lastParticipatedAt", participation.lastParticipatedAt());
+        detail.put("activitySummary", activitySummary);
+
+        Map<String, Object> contributionSummary = new LinkedHashMap<>();
+        contributionSummary.put("works", (int) profile.works.stream().filter(item -> item.publicVisible).count());
+        contributionSummary.put("milestones", (int) profile.milestones.stream().filter(item -> item.publicVisible).count());
+        contributionSummary.put("memberSinceDays", profile.joinedAt == null ? 0
+                : (int) java.time.temporal.ChronoUnit.DAYS.between(profile.joinedAt, java.time.Instant.now()));
+        detail.put("contributionSummary", contributionSummary);
         detail.put("createdAt", profile.createdAt.toString());
         return detail;
     }

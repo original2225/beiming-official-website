@@ -210,8 +210,18 @@ abstract class BusinessCoreProfileContractCases {
         JsonNode detail = performJson(get("/api/v1/profile/members/" + store.memberIdByUserId("member_with_milestones")), 200);
         assertThat(detail.at("/data/milestones").size()).isGreaterThan(0);
         assertThat(detail.at("/data/workSnapshots").size()).isGreaterThan(0);
-        assertThat(detail.at("/data/activitySummary").isNull()).isTrue();
-        assertThat(detail.at("/data/contributionSummary").isNull()).isTrue();
+        // 2026-12-12：两个 summary 从硬编码 null 改成现算，形状固定，缺字段就算破坏契约
+        JsonNode activitySummary = detail.at("/data/activitySummary");
+        assertThat(activitySummary.isObject()).isTrue();
+        assertThat(activitySummary.has("eventsJoined")).isTrue();
+        assertThat(activitySummary.has("eventsAttended")).isTrue();
+        assertThat(activitySummary.has("awardsWon")).isTrue();
+        assertThat(activitySummary.has("lastParticipatedAt")).isTrue();
+        JsonNode contributionSummary = detail.at("/data/contributionSummary");
+        assertThat(contributionSummary.isObject()).isTrue();
+        assertThat(contributionSummary.at("/works").asInt()).isGreaterThan(0);
+        assertThat(contributionSummary.at("/milestones").asInt()).isGreaterThan(0);
+        assertThat(contributionSummary.has("memberSinceDays")).isTrue();
         assertThat(detail.toString()).doesNotContain("adminNote", "authRolesSnapshot", "permissions");
 
         performJson(get("/api/v1/profile/members/missing"), 404, 43200);
@@ -295,6 +305,26 @@ abstract class BusinessCoreProfileContractCases {
                 .header("X-Gateway-Internal-Request-Id", " ")
                 .header("X-Beiming-Actor-User-Id", "active_member")
                 .header("X-Beiming-Actor-Roles", "USER"), 502, 46202);
+    }
+
+    @Test
+    @DisplayName("PROF-ADMIN-DIRECTION 管理端可改报考方向与整合包标签，非法枚举与超量标签 400/40001")
+    void adminCanUpdateDirectionAndModpackTags() throws Exception {
+        String memberId = store.memberIdByUserId("member_with_milestones");
+        performJson(patch("/api/v1/profile/admin/members/" + memberId).header("Authorization", bearer("admin-token")),
+                Map.of("reason", "后台补报考方向", "reviewDirection", "TRAINEE",
+                        "modpackTags", List.of("愚者服", "终焉决斗")), 200);
+
+        JsonNode after = performJson(get("/api/v1/profile/members/" + memberId), 200);
+        assertThat(after.at("/data/reviewDirection").asText()).isEqualTo("TRAINEE");
+        assertThat(after.at("/data/modpackTags")).hasSize(2);
+
+        performJson(patch("/api/v1/profile/admin/members/" + memberId).header("Authorization", bearer("admin-token")),
+                Map.of("reason", "非法方向", "reviewDirection", "HACK"), 400, 40001);
+        performJson(patch("/api/v1/profile/admin/members/" + memberId).header("Authorization", bearer("admin-token")),
+                Map.of("reason", "标签超量", "modpackTags", List.of("a", "b", "c", "d")), 400, 40001);
+        performJson(patch("/api/v1/profile/admin/members/" + memberId).header("Authorization", bearer("helper-token")),
+                Map.of("reason", "协助者越权", "reviewDirection", "GENERAL"), 403, 42001);
     }
 
     @Test
