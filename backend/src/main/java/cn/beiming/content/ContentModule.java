@@ -52,6 +52,8 @@ import java.util.HexFormat;
 
 @Configuration
 class ContentModule {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ContentModule.class);
     @Bean
     ContentStore contentStore(ContentPersistence contentPersistence) {
         ContentStore store = new ContentStore(contentPersistence);
@@ -3097,6 +3099,8 @@ class ContentExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, Object>> unexpected(Exception exception) {
+        // 别只回一句 51400：兜底吞掉堆栈的话，任何写入异常都只能靠猜（12-12 建分类即如此）
+        log.error("content internal error on {} {}", RequestIdFilter.currentRequestId(), exception.toString(), exception);
         Map<String, Object> body = ContentController.envelope(51400, "content internal error", null);
         body.put("requestId", RequestIdFilter.currentRequestId());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
