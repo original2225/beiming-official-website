@@ -2711,3 +2711,42 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 **浏览器实测**（owner 登录，18080）：成员页 → 编辑档案 → 里程碑填「加入北冥」→ 保存 → 公开页 `milestoneCount` 0→1、`contributionSummary.milestones` 同步为 1；组别新建「建筑师」成功，归档后 `GET admin/groups` 不再返回。
 
 **下一步**：活动（P1/P2 按方案 A：列表带操作 + 详情右侧管理栏）、资源同理。
+
+## 2026-12-12 晚上：活动、资源都改成「页面内管理」
+
+按方案 A 把两个模块的管理能力搬到公开页面，顺序：活动 → 资源。
+
+### 活动
+
+- `api/modules/activityAdmin.ts`：`/admin/events` 全量封装（列表/详情/新建/改、9 个状态流转、报名名单、报名确认/拒绝/签到），写操作统一带 `idempotencyKey`。
+- 列表页：HELPER 以上看到「新建活动」，`ActivityCreateDrawer` 填完直接跳详情。
+- 详情页：头部「管理」→ `ActivityAdminDrawer`，按当前状态给动作（DRAFT→提交审核；PENDING_REVIEW→通过/驳回/要求修改；APPROVED→发布；PUBLISHED→开放报名/开始；RUNNING→结束；ADMIN 另有下线/归档/删除）。
+- 草稿活动在公开接口是 `49623`，「已下线」页给「以管理身份打开」，管理员不被自己的草稿挡住。
+- **修既有展示矛盾**：publish 后状态已是 `REGISTRATION_OPEN`，但报名窗口没到点，原来看状态给布尔会写成「报名中 + 报名已关闭」。改成 `activityRegistrationPhase` 四态（开放中 / X 开始报名 / 已截止 / 未开放）。
+
+实测 act-18：草稿→提交审核→通过→发布→报名中，按钮逐步替换；详情页显示「2026-12-15 09:00 开始报名」。
+
+### 资源
+
+- 资源后台**只有审核和版本，没有新建**（`POST /admin/items` 一直没人调）。补 `createResource` 封装 + `ResourceCreateDrawer`。
+- 详情页「管理」→ `ResourceAdminDrawer`：状态流转（提交审核/通过/驳回/要求修改/发布/下架/归档，审核类要 `reviewOpinion`）+ 版本区（启用停用、新增版本）。
+- 草稿资源在公开接口是 `43600`，错误态同样给「以管理身份打开」。
+
+**两个真 bug（都是既有代码，不是本轮引入）**：
+
+1. **provider 枚举和数据库约束对不上**。前端（后台页）默认写 `CLOUDREVE`，而 `resource_download_entries_provider_check` 只允许 `CLOUDREVE_SHARE` / `EXTERNAL_URL` —— 加版本必然 500 `resource internal error`。抽屉改成两项下拉，后台页默认值一并修正，后台页测试里写死 `CLOUDREVE` 的断言也改了（原断言等于把 bug 钉进测试）。
+2. **版本启用状态字段读错**。后端给的是 `status: 'ENABLED' | 'DISABLED'`，前端读 `version.enabled`（恒 undefined），抽屉里新加的版本会显示「已停用」。两处都改成按 `status` 判断。
+
+**还踩了一个持久化坑**：第一次用 `CLOUDREVE` 加版本时内存写成功、落库失败，脏记录留在内存里；而 `persist` 会 `DELETE FROM resource_download_entries` 全表重写，导致之后每次写都撞同一条约束。`docker restart beiming-backend` 清掉内存脏数据后恢复正常。**教训：内存态写成功 + 落库失败会留下脏数据，重启是第一步排查动作。**
+
+实测 res-test-res-v2：新建 → 加版本（v2.0 / EXTERNAL_URL）→ 提交审核 → 通过 → 发布，公开页出现下载按钮，`resource_download_entries` 已落库（provider=EXTERNAL_URL, status=ACTIVE）。
+
+### 测试
+
+- 活动两个页面既有用例 13/13；资源三个页面 19/19；新增 `ResourceAdminDrawer` 2/2（status 判断、provider 默认值）。
+- 前端全量**串行 75 文件 / 384 用例全绿**（基线 74/382）。
+
+### 待办 / 遗留
+
+- 公开详情页版本号渲染是 `v` + `versionName`，建版本时填 `v2.0` 会显示成 `vv2.0`。要么建版本时提示不带 v，要么渲染前剥掉前缀，二选一，还没定。
+- `AdminResourcesPage` 的 provider 仍是自由输入框（默认值已改对），手输别的值照样 500，后续该换成下拉。
