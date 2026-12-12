@@ -3089,6 +3089,8 @@ class RequestIdFilter extends OncePerRequestFilter {
 
 @RestControllerAdvice(assignableTypes = ContentController.class)
 class ContentExceptionHandler {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ContentExceptionHandler.class);
     @ExceptionHandler(ContentException.class)
     ResponseEntity<Map<String, Object>> content(ContentException exception) {
         Map<String, Object> body = ContentController.envelope(exception.code, exception.getMessage(), null);
