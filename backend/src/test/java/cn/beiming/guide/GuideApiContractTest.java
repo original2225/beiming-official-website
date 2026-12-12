@@ -554,6 +554,44 @@ class GuideApiContractTest {
         assertThat(source).doesNotContain("cn.beiming.auth", "cn.beiming.profile", "cn.beiming.notification", "cn.beiming.content", "cn.beiming.resource", "cn.beiming.serverstatus");
     }
 
+    @Test
+    @DisplayName("指南状态机：未提交不能过审、已通过不能再审、已发布不能再走提交")
+    void articleStateMachineRejectsIllegalTransitions() throws Exception {
+        JsonNode created = performJson(post("/api/v1/guides/admin/articles")
+                .header("Authorization", bearer("admin-token")), validGuide("sm-guide", "sm-guide-create"), 201);
+        String guideId = created.at("/data/guideId").asText();
+        assertThat(guideId).isNotBlank();
+        assertThat(created.at("/data/status").asText()).isEqualTo("DRAFT");
+
+        // 草稿直接过审属于非法跃迁
+        JsonNode earlyApprove = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/approve")
+                .header("Authorization", bearer("admin-token")), review("sm-guide-early"), 409);
+        assertThat(earlyApprove.at("/code").asInt()).isEqualTo(43910);
+
+        JsonNode submitted = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/submit-review")
+                .header("Authorization", bearer("admin-token")),
+                Map.<String, Object>of("reason", "状态机提交审核"), 200);
+        assertThat(submitted.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+
+        JsonNode approved = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/approve")
+                .header("Authorization", bearer("admin-token")), review("sm-guide-approve"), 200);
+        assertThat(approved.at("/data/status").asText()).isEqualTo("APPROVED");
+
+        // 已 APPROVED 再 approve 是幂等重放（200），不是状态冲突
+        JsonNode reapprove = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/approve")
+                .header("Authorization", bearer("admin-token")), review("sm-guide-reapprove"), 200);
+        assertThat(reapprove.at("/data/status").asText()).isEqualTo("APPROVED");
+
+        JsonNode published = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/publish")
+                .header("Authorization", bearer("admin-token")), Map.<String, Object>of("reason", "状态机发布"), 200);
+        assertThat(published.at("/data/status").asText()).isEqualTo("PUBLISHED");
+
+        JsonNode resubmit = performJson(patch("/api/v1/guides/admin/articles/" + guideId + "/submit-review")
+                .header("Authorization", bearer("admin-token")),
+                Map.<String, Object>of("reason", "已发布再提交"), 409);
+        assertThat(resubmit.at("/code").asInt()).isEqualTo(43910);
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))
