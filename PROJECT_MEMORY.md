@@ -2649,3 +2649,47 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 - Surefire 多类过滤的 `-Dtest` 分隔符是**逗号**，`+` 会报 `No tests matching pattern`。
 - `CommunityMediaStorage` 默认写 `./data/community-media`，跑上传测试会在 `backend/data/` 留 PNG，已加进 `.gitignore`。
 
+## 2026-12-12 上午：第二轮（错误码 / 状态机 / 幂等）
+
+花蝉 10:25 说「再接着置顶几轮计划继续完成」后接着推的五轮，每轮独立 commit。
+
+### 轮 1 错误码字典对账（`91c5f3a`）
+
+从源码抽 `new ApiException(<code>)` 共 **76 个码**，与 `docs/api-reference.md` 全文比对，只有两个码零出现：
+
+- `500/50900`：Minecraft 绑定快照写库失败（auth），失败时回滚内存状态，避免「接口成功但库里没写」
+- `404/43204`：激活成员时 auth 侧查不到 `userId`（profile）
+
+其余 74 个码文档已覆盖。没有新造码，全部按源码原文写。
+
+### 轮 2 community 帖子状态机（`f663b95`）
+
+`DRAFT` → 撤回（幂等回 DRAFT）→ 提交（该测试板免审，直达 `APPROVED`）→ 再提交/再撤回均 `409/49011`。
+
+### 轮 3 whitelist 申请状态机（`c712a4e`）
+
+- 撤回链：`PENDING_REVIEW` → `WITHDRAWN` → 再撤回 `44014`、已撤回再审 `44014`
+- 通过链：→ `APPROVED` → 再审/撤回 `44018`
+- **实测约束**：`examSessionId` 的 handoff 只能消费一次，同一 session 建第二个申请返回 `409/44012`，所以撤回链与通过链拆成两个用例、各用独立 handoff。
+
+### 轮 4 guide 状态机（`067cca4`）
+
+草稿直接过审 `409/43910`；`submit-review` → `approve` → `publish` 主链走通；发布后再 `submit-review` 仍 `43910`。
+
+**口径差异**：已 `APPROVED` 再 `approve` 是**幂等重放返回 200**，不是状态冲突——与「`PENDING_REVIEW` 再 `submit-review` 幂等返回」同一套语义，测试按真实行为写。
+
+### 轮 5 幂等键（`6d45346`）
+
+- 同键同体重放：返回原响应体，但状态码是 **200**（不是创建时的 201）
+- 同键不同体：`409/49017`——community 用自己的幂等冲突码，**不是全局 `43002`**
+
+### 验证
+
+- 全量 `mvn.cmd -B test`：**`Tests run: 859, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`**（上一轮 854 → +5）
+- 模块级：community 9/9、whitelist 8/8、guide 9/9
+
+### 下一步
+
+- material / resource / activity / exam 四个模块的状态机还没补（material/resource 的创建要穿上传会话，成本比前四个高）
+- 「创建 → 流转 → 删除」在内容类模块仍未成链
+
