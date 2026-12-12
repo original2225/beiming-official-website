@@ -17,6 +17,8 @@ import { ErrorState } from '../../components/feedback/ErrorState'
 import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { useRequest } from '../../hooks/useRequest'
 import { getMemberDetail } from '../../api/modules/public'
+import { MemberProfileEditor } from '../../components/profile/MemberProfileEditor'
+import { useAuthStore } from '../../store/authStore'
 import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
 
@@ -63,6 +65,17 @@ interface MemberDetailView {
   milestoneCount?: number
   milestones?: MemberMilestoneView[]
   workSnapshots?: MemberWorkView[]
+  activitySummary?: {
+    eventsJoined?: number
+    eventsAttended?: number
+    awardsWon?: number
+    lastParticipatedAt?: string | null
+  } | null
+  contributionSummary?: {
+    works?: number
+    milestones?: number
+    memberSinceDays?: number
+  } | null
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -116,6 +129,10 @@ export function MemberDetailPage() {
     void run(() => getMemberDetail(memberId) as Promise<MemberDetailView>)
   }, [memberId, run])
 
+  const role = useAuthStore((s) => s.user?.role)
+  const canManage = role === 'ADMIN' || role === 'OWNER'
+  const [editing, setEditing] = useState(false)
+
   const member = data ?? null
   const milestones = member?.milestones ?? []
   const works = member?.workSnapshots ?? []
@@ -166,6 +183,15 @@ export function MemberDetailPage() {
                   )}
                 </div>
               </div>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="shrink-0 text-[11px] px-2.5 py-1 border border-rim text-text-secondary hover:border-indigo hover:text-indigo transition-colors"
+                >
+                  编辑档案
+                </button>
+              )}
             </header>
 
             <div className="grid gap-6 md:grid-cols-[1fr_16rem] mt-5">
@@ -276,6 +302,19 @@ export function MemberDetailPage() {
                   </FactRow>
                   <FactRow label="作品数">{member.featuredWorkCount ?? works.length}</FactRow>
                   <FactRow label="里程碑">{member.milestoneCount ?? milestones.length}</FactRow>
+                  {member.activitySummary && (
+                    <FactRow label="活动">
+                      {member.activitySummary.eventsJoined ?? 0} 次
+                      {member.activitySummary.awardsWon
+                        ? ` · 获奖 ${member.activitySummary.awardsWon}`
+                        : ''}
+                    </FactRow>
+                  )}
+                  {member.contributionSummary && (
+                    <FactRow label="加入">
+                      {member.contributionSummary.memberSinceDays ?? 0} 天
+                    </FactRow>
+                  )}
                   {member.reviewDirection && (
                     <FactRow label="方向">{member.reviewDirection}</FactRow>
                   )}
@@ -296,6 +335,17 @@ export function MemberDetailPage() {
           </article>
         )}
       </div>
+
+      {editing && data?.memberId && (
+        <MemberProfileEditor
+          memberId={data.memberId}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false)
+            if (memberId) void run(() => getMemberDetail(memberId) as Promise<MemberDetailView>)
+          }}
+        />
+      )}
     </PageLayout>
   )
 }

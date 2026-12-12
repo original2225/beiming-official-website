@@ -30,6 +30,8 @@ const detail = {
   workSnapshots: [
     { id: 'w-1', type: 'BUILD', title: '河畔小居', summary: '整块红石灯控。' },
   ],
+  activitySummary: { eventsJoined: 3, eventsAttended: 2, awardsWon: 1, lastParticipatedAt: null },
+  contributionSummary: { works: 1, milestones: 1, memberSinceDays: 40 },
 }
 
 const getMemberDetail = vi.fn(async (_id: string) => detail as unknown)
@@ -39,6 +41,7 @@ vi.mock('../../api/modules/public', () => ({
 }))
 
 import { MemberDetailPage } from './MemberDetailPage'
+import { useAuthStore } from '../../store/authStore'
 
 function renderPage(memberId = 'member-1') {
   return render(
@@ -93,5 +96,40 @@ describe('成员详情页', () => {
     fireEvent.click(retry)
     await waitFor(() => expect(getMemberDetail).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('落影')).toBeInTheDocument()
+  })
+})
+
+describe('成员详情页 · 档案管理入口与统计', () => {
+  beforeEach(() => {
+    getMemberDetail.mockClear()
+    useAuthStore.setState({ token: null, user: null, isAuthenticated: false })
+  })
+
+  it('渲染活动与加入天数统计', async () => {
+    renderPage()
+    await screen.findByText('落影')
+    expect(screen.getByText(/3 次/)).toBeTruthy()
+    expect(screen.getByText(/获奖 1/)).toBeTruthy()
+    expect(screen.getByText(/40 天/)).toBeTruthy()
+  })
+
+  it('管理员看到编辑档案按钮，普通成员看不到', async () => {
+    useAuthStore.setState({
+      token: 't',
+      isAuthenticated: true,
+      user: { userId: 'u-1', username: 'admin', displayName: '管理', role: 'ADMIN', permissions: [] } as never,
+    })
+    const { unmount } = renderPage()
+    expect(await screen.findByText('编辑档案')).toBeTruthy()
+    unmount()
+
+    useAuthStore.setState({
+      token: 't',
+      isAuthenticated: true,
+      user: { userId: 'u-2', username: 'fan', displayName: '路人', role: 'USER', permissions: [] } as never,
+    })
+    renderPage()
+    await screen.findByText('落影')
+    expect(screen.queryByText('编辑档案')).toBeNull()
   })
 })
