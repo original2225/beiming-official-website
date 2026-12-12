@@ -2750,3 +2750,40 @@ Tailwind v4 会生成 `text-h2` 类，**但只有被用到时才会进产物**�
 
 - 公开详情页版本号渲染是 `v` + `versionName`，建版本时填 `v2.0` 会显示成 `vv2.0`。要么建版本时提示不带 v，要么渲染前剥掉前缀，二选一，还没定。
 - `AdminResourcesPage` 的 provider 仍是自由输入框（默认值已改对），手输别的值照样 500，后续该换成下拉。
+
+## 2026-12-12 傍晚：状态流转面板、指南页内编辑、公告与日历页内编辑
+
+按 goal-20261212-social.txt 推进，P0–P2 落地，P3/P4 未动。
+
+### P0 抽 StatusTransitionPanel（50fb87f）
+
+活动、资源（以及后来接上的指南、公告、日历）每个抽屉都在重写同一套「按状态给按钮组 + 审核意见 + 审计提示」。抽成 `components/admin/StatusTransitionPanel.tsx`：actions 由调用方按当前状态算好，点哪个按钮通过 `onAction(key)` 回调，reason/opinion 全部受控，组件自己不存状态不发请求。
+
+活动后端 transition 不收 reason，所以面板加了 `reasonRequired={false}` 分支，不渲染理由栏。
+
+### P1 指南详情页原地编辑（fd6c3b8）
+
+`GuideInlineEditor` 替换详情页正文区：标题 / 摘要 / 正文（Markdown + 预览切换），右栏状态流转复用面板 + 版本历史（`listGuideVersions` 列表 + 「以此为底稿」`restoreGuideVersion`）。保存和流转都必填 reason。
+
+实测 `guide-guide-basics-1-1-join-server`：进编辑 → 正文追加一行 → 保存 → 完成，公开页刷新立即含新内容；随后还原。编辑器 4 条测试 + 详情页 5 条全绿。
+
+### P2 公告与日历页内编辑（e6b4e26 / 02f813d）
+
+- 抽 `components/content/ContentEditorDrawer.tsx`：标题 / 摘要 / 正文 / 预览 + 复用状态流转面板，各板块自己的字段用 `extraFields` 传。
+- 公告详情页「编辑公告」：改正文 + 八态流转，实测保存返回「已保存」。
+- 日历页「新建日程」+ 每条日程「编辑」，补 `calendarAdmin.ts` 与 `/calendar/admin/*` 端点常量。
+- 更新日志**没做**：它的数据是 `groups/items` 的版本发布结构（每 group 必带 items、必带 idempotencyKey 8~80 字），不是标题+正文，硬塞进同一个表单会扭。要做需要单独设计一个「变更项列表」编辑器。
+
+### 这一步挖出的三个真缺陷
+
+1. **calendar 与 changelog 的 admin 端点只认硬编码 token（74005d1）**。`CalendarAuth.current()` / `ChangelogAuth.current()` 的 switch 里 `default -> throw 41003`，而真实登录发的 `ses_...` 全落进 default。任何真实账号（含 owner）调 `/calendar/admin/*`、`/changelog/admin/*` 都返回 bad token，页面看起来像按钮坏了。补了 `realSession` fallback（桩 token 仍优先），和 activity / content / guide 用同一套 `AuthSessionResolver`。修完两者 51 个测试全过。
+2. **日历 offline 要 `publicReason`**，只给 reason 会 400/40001。前端补上（默认用 reason）。
+3. **草稿在页面上不可见**。公开月视图只返回已发布的，新建完就找不到那条了，页面内编辑对新建内容是断的。管理员额外拉一次 `admin/events`，页面上给一块「未发布（仅管理可见）」带状态标签。
+
+### 日历完整链路实测
+
+新建（DRAFT）→ 提交审核 → 通过 → 发布 → 月视图可见 → 下线 → 归档，每一步状态都验证过；测试数据已清理（ARCHIVED）。
+
+### 下一步
+
+P3 成员个人主页（A2：新表 member_visits / guestbook_messages / guestbook_likes + `/u/:memberId`），P4 站内私聊（B1：conversation/message 一套模型，考试对话嵌进阅卷页）。两个都要新表，动之前先开 tag。
