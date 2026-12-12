@@ -27,6 +27,8 @@ import { useRequest } from '../../hooks/useRequest'
 import { getGuides } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
+import { useAuth } from '../../hooks/useAuth'
+import { GuideSubmitDrawer } from '../../components/guide/GuideSubmitDrawer'
 import type { GuideSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 
@@ -246,6 +248,10 @@ export function GuideListPage() {
   const { data, loading, error, run } = useRequest<PageResult<GuideSummary>>()
   const sectionRefs = useRef(new Map<string, HTMLElement>())
   const searchRef = useRef<HTMLInputElement>(null)
+  const { user } = useAuth()
+  /** 投稿抽屉：登录用户都能写，审核仍然在管理员那侧 */
+  const [submitOpen, setSubmitOpen] = useState(false)
+  const [submitNotice, setSubmitNotice] = useState('')
 
   useEffect(() => {
     run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
@@ -357,9 +363,23 @@ export function GuideListPage() {
               <Seal text="指" />
               指南中心
             </h1>
-            {!loading && !error && (
-              <span className="mt-2 text-xs text-text-muted">共 {total} 篇</span>
-            )}
+            <div className="flex items-center gap-3">
+              {!loading && !error && (
+                <span className="mt-2 text-xs text-text-muted">共 {total} 篇</span>
+              )}
+              {user && (
+                <button
+                  type="button"
+                  className="mt-2 rounded-sm border border-rim px-2.5 py-1 text-[12px] text-text-secondary transition-colors hover:border-indigo hover:text-indigo"
+                  onClick={() => {
+                    setSubmitNotice('')
+                    setSubmitOpen(true)
+                  }}
+                >
+                  写指南
+                </button>
+              )}
+            </div>
           </div>
           {/* 同上：粗墨痕换 1px 结构线，别让装饰比标题还重 */}
           <div className="mb-5 h-px w-full bg-[color:var(--guide-rule)]" />
@@ -714,6 +734,21 @@ export function GuideListPage() {
           </div>
         )}
       </div>
+      {submitNotice && (
+        <div className="mx-auto mt-6 max-w-3xl rounded-sm border border-jade/40 bg-jade/5 px-3 py-2 text-[12.5px] text-jade">
+          {submitNotice}
+        </div>
+      )}
+
+      {submitOpen && (
+        <GuideSubmitDrawer
+          onClose={() => setSubmitOpen(false)}
+          onDone={(message) => {
+            setSubmitOpen(false)
+            setSubmitNotice(message)
+          }}
+        />
+      )}
     </PageLayout>
   )
 }

@@ -184,3 +184,32 @@ export async function transitionAdminGuide(
     idempotencyKey: `${action}-${guideId}-${Date.now()}`,
   })
 }
+
+/**
+ * ── 用户投稿 ────────────────────────────────────────────────────────────
+ * 走 `/guides/me/articles`，和后台上传共用同一套状态机，但权限只到
+ * 「建草稿 / 改自己的草稿 / 提交审核」；通过、驳回、发布都在 admin 侧。
+ * 归属由后端按 `createdBy` 判断，改别人的会回 403/43903。
+ */
+export async function listMyGuides() {
+  return get<{ items: AdminGuideArticle[] }>(ep.guide.myArticles())
+}
+
+export async function createMyGuide(payload: CreateGuidePayload) {
+  return post<AdminGuideArticle>(ep.guide.myArticles(), {
+    ...payload,
+    idempotencyKey: `my-${payload.slug}-${Date.now()}`,
+  })
+}
+
+export async function patchMyGuide(
+  guideId: string,
+  payload: { title?: string; summary?: string; body?: string; categoryId?: string; reason: string },
+) {
+  return patch<AdminGuideArticle>(ep.guide.myArticle(guideId), payload)
+}
+
+/** 提交审核。提交后就不能自己改了，只能等管理员。 */
+export async function submitMyGuide(guideId: string, reason: string) {
+  return patch<AdminGuideArticle>(`${ep.guide.myArticle(guideId)}/submit-review`, { reason })
+}

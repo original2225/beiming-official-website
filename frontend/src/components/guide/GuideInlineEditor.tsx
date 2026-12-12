@@ -7,7 +7,7 @@
  *
  * 所有写操作都要 reason，统一进审计。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getAdminGuide,
   listGuideVersions,
@@ -20,6 +20,7 @@ import {
 } from '../../api/modules/guideAdmin'
 import { StatusTransitionPanel, type TransitionAction } from '../admin/StatusTransitionPanel'
 import { Prose } from '../content/Prose'
+import { MarkdownToolbar } from '../content/MarkdownToolbar'
 import { stripGuideMarks } from '../../lib/guideTitle'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -89,6 +90,7 @@ export function GuideInlineEditor({
   const [summary, setSummary] = useState(initialSummary)
   const [body, setBody] = useState(initialBody)
   const [preview, setPreview] = useState(false)
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null)
 
   const [reason, setReason] = useState('')
   const [publicComment, setPublicComment] = useState('')
@@ -250,12 +252,16 @@ export function GuideInlineEditor({
             {body.trim() ? <Prose text={body} /> : '还没有内容'}
           </div>
         ) : (
-          <textarea
-            className="min-h-[320px] w-full max-w-[80ch] rounded-sm border border-rim bg-transparent px-3 py-2 font-mono text-[13px] leading-[1.7]"
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder="# 小标题&#10;&#10;正文用 Markdown 写，保存后按 Prose 的样式渲染。"
-          />
+          <div className="max-w-[80ch]">
+            <MarkdownToolbar value={body} onChange={setBody} textareaRef={bodyRef} disabled={busy} />
+            <textarea
+              ref={bodyRef}
+              className="min-h-[320px] w-full rounded-sm border border-rim bg-transparent px-3 py-2 font-mono text-[13px] leading-[1.7]"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              placeholder="# 小标题&#10;&#10;正文用 Markdown 写，保存后按 Prose 的样式渲染。"
+            />
+          </div>
         )}
       </div>
 

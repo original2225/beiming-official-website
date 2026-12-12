@@ -14,6 +14,7 @@
  *    `publishedAt` 为空时对外仍不可见。
  */
 
+import { GUIDE_TYPE_OPTIONS } from '../../components/guide/guideTypes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { PageLayout } from '../../components/layout/PageLayout'
@@ -54,25 +55,6 @@ const STATUS_LABELS: Record<string, string> = {
 
 const RESTORE_WINDOW_DAYS = 7
 
-/** 后端 `GUIDE_TYPES` 的 15 种类型，新建表单用。 */
-const GUIDE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'PLAY_GUIDE', label: '游玩指南' },
-  { value: 'JOIN_GUIDE', label: '入服指南' },
-  { value: 'SERVER_RULE', label: '服务器规则' },
-  { value: 'GAMEPLAY', label: '玩法说明' },
-  { value: 'ENGINEERING', label: '生电/工程' },
-  { value: 'COMMAND_REFERENCE', label: '指令参考' },
-  { value: 'CLIENT_SETUP', label: '客户端安装' },
-  { value: 'JAVA_ENVIRONMENT', label: 'Java 环境' },
-  { value: 'SERVER_ADDRESS', label: '服务器地址' },
-  { value: 'DOWNLOAD_ACCELERATION', label: '下载加速' },
-  { value: 'EXTERNAL_CHANNEL', label: '外部渠道' },
-  { value: 'TROUBLESHOOTING', label: '故障排查' },
-  { value: 'PLUGIN_GUIDE', label: '插件说明' },
-  { value: 'ACTIVITY_GUIDE', label: '活动指南' },
-  { value: 'PLAYER_GUIDE', label: '玩家指南' },
-  { value: 'OTHER', label: '其他' },
-]
 
 /**
  * 状态 → 可执行的流转。顺序按正常流程排，破坏性的放后面。
