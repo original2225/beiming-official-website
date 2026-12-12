@@ -245,6 +245,42 @@ class CommunityUserSurfaceContractTest {
         assertThat(rewithdraw.at("/code").asInt()).isEqualTo(49011);
     }
 
+    @Test
+    void idempotencyKeyReplayReturnsSamePostAndRejectsDifferentBody() throws Exception {
+        String boardId = createBoard("surface-idempotency");
+        JsonNode first = createPost(boardId, "idem-post-1", "member-user-1-token");
+        String firstId = first.at("/data/postId").asText();
+
+        // 同键同体：重放返回原响应体（状态码 200），不新建
+        JsonNode replay = performJson(post("/api/v1/community/me/posts")
+                .header("Authorization", bearer("member-user-1-token")),
+                postBody(boardId, "idem-post-1", List.of("community")), 200);
+        assertThat(replay.at("/data/postId").asText()).isEqualTo(firstId);
+
+        // 同键不同体：拒绝
+        Map<String, Object> different = new java.util.LinkedHashMap<>();
+        different.put("boardId", boardId);
+        different.put("title", "同键不同体的标题");
+        different.put("summary", "社区帖子摘要");
+        different.put("body", "社区帖子正文，覆盖审核和公开展示。");
+        different.put("tags", List.of("community"));
+        different.put("idempotencyKey", "idem-post-1");
+        JsonNode conflict = performJson(post("/api/v1/community/me/posts")
+                .header("Authorization", bearer("member-user-1-token")), different, 409);
+        // community 用自己的幂等冲突码，不是全局 43002
+        assertThat(conflict.at("/code").asInt()).isEqualTo(49017);
+
+        JsonNode mine = performJson(get("/api/v1/community/me/posts")
+                .header("Authorization", bearer("member-user-1-token")), 200);
+        long sameTitle = 0;
+        for (JsonNode item : mine.at("/data/items")) {
+            if ("社区帖子标题".equals(item.at("/title").asText())) {
+                sameTitle++;
+            }
+        }
+        assertThat(sameTitle).isGreaterThanOrEqualTo(1);
+    }
+
     // ---- helpers ----
 
     private String bearer(String token) {
