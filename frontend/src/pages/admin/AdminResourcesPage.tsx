@@ -100,7 +100,7 @@ export function AdminResourcesPage() {
 
   const [versionForm, setVersionForm] = useState({
     versionName: '',
-    provider: 'CLOUDREVE',
+    provider: 'EXTERNAL_URL',
     status: 'ACTIVE',
     url: '',
     changelog: '',
@@ -207,7 +207,7 @@ export function AdminResourcesPage() {
         reason: form.reason.trim(),
       })
       setNotice(`已添加版本 ${form.versionName}。公开详情页现在可以下载了。`)
-      setVersionForm({ versionName: '', provider: 'CLOUDREVE', status: 'ACTIVE', url: '', changelog: '', reason: '' })
+      setVersionForm({ versionName: '', provider: 'EXTERNAL_URL', status: 'ACTIVE', url: '', changelog: '', reason: '' })
       await loadVersions(selected.resourceId)
     } catch (err) {
       setFormError(describeError(err))
@@ -381,7 +381,7 @@ export function AdminResourcesPage() {
                     <div className="min-w-0">
                       <div className="text-text-primary">
                         {version.versionName}
-                        {version.enabled === false && (
+                        {version.status !== 'ENABLED' && (
                           <span className="ml-2 text-text-muted">（已停用）</span>
                         )}
                       </div>
@@ -394,9 +394,9 @@ export function AdminResourcesPage() {
                       <button
                         className="shrink-0 border border-rim px-2 py-1 text-ochre hover:border-ochre disabled:opacity-40"
                         disabled={busy}
-                        onClick={() => void toggleVersion(version, version.enabled === false)}
+                        onClick={() => void toggleVersion(version, version.status !== 'ENABLED')}
                       >
-                        {version.enabled === false ? '启用' : '停用'}
+                        {version.status !== 'ENABLED' ? '启用' : '停用'}
                       </button>
                     )}
                   </div>

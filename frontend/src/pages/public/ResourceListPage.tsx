@@ -20,6 +20,9 @@ import { usePagination } from '../../hooks/usePagination'
 import { getResourceCategories, getResources } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
+import { useAuthStore } from '../../store/authStore'
+import { useNavigate } from 'react-router-dom'
+import { ResourceCreateDrawer } from '../../components/resource/ResourceCreateDrawer'
 import type { ResourceSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
@@ -71,6 +74,10 @@ export function ResourceListPage() {
   const [type, setType] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [categories, setCategories] = useState<{ categoryId: string; name: string }[]>([])
+  const [creating, setCreating] = useState(false)
+  const role = useAuthStore((state) => state.user?.role)
+  const canAdmin = role === 'ADMIN' || role === 'OWNER'
+  const navigate = useNavigate()
   const { page, pageSize, goTo, reset } = usePagination({ defaultPageSize: 12 })
   const { data, loading, error, run } = useRequest<PageResult<ResourceSummary>>()
 
@@ -125,7 +132,18 @@ export function ResourceListPage() {
           <Seal text="资" />
           资源中心
         </h1>
-        {data && <span className="text-xs text-text-muted mt-2">共 {data.total} 份资源</span>}
+        <div className="flex items-center gap-3">
+          {canAdmin && (
+            <button
+              type="button"
+              className="text-xs px-3 py-1 border border-rim text-text-secondary hover:border-indigo hover:text-indigo"
+              onClick={() => setCreating(true)}
+            >
+              新建资源
+            </button>
+          )}
+          {data && <span className="text-xs text-text-muted mt-2">共 {data.total} 份资源</span>}
+        </div>
       </div>
       <InkStroke className="mb-6" />
 
@@ -278,6 +296,15 @@ export function ResourceListPage() {
 
       {!loading && !error && data && data.total > pageSize && (
         <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
+      )}
+      {creating && (
+        <ResourceCreateDrawer
+          onClose={() => setCreating(false)}
+          onCreated={(resource) => {
+            setCreating(false)
+            if (resource?.resourceId) navigate(`/resources/${resource.resourceId}`)
+          }}
+        />
       )}
     </PageLayout>
   )

@@ -31,13 +31,36 @@ export interface AdminResourceVersion {
   title?: string | null
   changelog?: string | null
   fileSizeBytes?: number | null
+  /** 后端真实字段是 status：'ENABLED' / 'DISABLED'；enabled 是旧假设，别再用 */
+  status?: string
   enabled?: boolean
   releasedAt?: string | null
   downloadEntry?: { provider?: string; status?: string; shareUrl?: string | null; url?: string | null } | null
 }
 
+export async function getAdminResource(resourceId: string) {
+  return get<AdminResource>(`/api/v1/resources/admin/items/${encodeURIComponent(resourceId)}`)
+}
+
 export async function listAdminResources(params?: Record<string, string | number | undefined>) {
   return get<PageResult<AdminResource>>('/api/v1/resources/admin/items', { params })
+}
+
+/** 新建资源：ADMIN/OWNER；title/slug/type/visibility 必填，reason 必填；slug 冲突 409/43611 */
+export async function createResource(payload: {
+  title: string
+  slug: string
+  type: string
+  visibility: string
+  summary?: string
+  description?: string
+  categoryId?: string
+  reason: string
+}) {
+  return post<AdminResource>('/api/v1/resources/admin/items', {
+    ...payload,
+    idempotencyKey: `res-${payload.slug}-${Date.now()}`,
+  })
 }
 
 export type ResourceTransition =

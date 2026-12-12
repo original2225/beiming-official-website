@@ -26,6 +26,8 @@ import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
 import type { ResourceDetailView, ResourceVersionView } from '../../types/view-models'
 import { RESOURCE_TYPE_LABEL, VISIBILITY_LABEL } from './ResourceListPage'
+import { useAuthStore } from '../../store/authStore'
+import { ResourceAdminDrawer } from '../../components/resource/ResourceAdminDrawer'
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '—'
@@ -53,6 +55,9 @@ export function ResourceDetailPage() {
   const [downloading, setDownloading] = useState<string | null>(null)
   const [downloaded, setDownloaded] = useState<string | null>(null)
   const [downloadError, setDownloadError] = useState<string | null>(null)
+  const [managing, setManaging] = useState(false)
+  const role = useAuthStore((state) => state.user?.role)
+  const canAdmin = role === 'ADMIN' || role === 'OWNER'
 
   useEffect(() => {
     if (id) run(() => getResourceDetail(id))
@@ -109,6 +114,19 @@ export function ResourceDetailPage() {
         />
       )}
 
+      {/* 草稿/待审核的条目在公开接口里就是 43600，管理员不该被自己刚建的资源挡住 */}
+      {!loading && error && canAdmin && id && (
+        <div className="mb-4">
+          <button
+            type="button"
+            className="text-xs px-3 py-1 border border-rim text-text-secondary hover:border-indigo hover:text-indigo"
+            onClick={() => setManaging(true)}
+          >
+            以管理身份打开
+          </button>
+        </div>
+      )}
+
       {!loading && !error && data && (
         <article>
           <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -116,11 +134,22 @@ export function ResourceDetailPage() {
               <Seal text="资" />
               {data.title}
             </h1>
-            {data.type && (
-              <span className="text-xs px-2 py-1 border border-rim text-ochre mt-1">
-                {RESOURCE_TYPE_LABEL[data.type] ?? data.type}
-              </span>
-            )}
+            <div className="flex items-center gap-2 mt-1">
+              {data.type && (
+                <span className="text-xs px-2 py-1 border border-rim text-ochre">
+                  {RESOURCE_TYPE_LABEL[data.type] ?? data.type}
+                </span>
+              )}
+              {canAdmin && id && (
+                <button
+                  type="button"
+                  className="text-xs px-2.5 py-1 border border-rim text-text-secondary hover:border-indigo hover:text-indigo"
+                  onClick={() => setManaging(true)}
+                >
+                  管理
+                </button>
+              )}
+            </div>
           </div>
           <InkStroke className="mb-4" />
 
@@ -235,6 +264,13 @@ export function ResourceDetailPage() {
             </div>
           ) : null}
         </article>
+      )}
+      {managing && id && (
+        <ResourceAdminDrawer
+          resourceId={id}
+          onClose={() => setManaging(false)}
+          onChanged={() => run(() => getResourceDetail(id))}
+        />
       )}
     </PageLayout>
   )
