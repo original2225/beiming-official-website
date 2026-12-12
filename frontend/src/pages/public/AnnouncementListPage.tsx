@@ -18,6 +18,11 @@ import { cn } from '../../utils/cn'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
 import { RevealOnScroll } from '../../lib/scrollMotion'
+import { ContentEditorDrawer } from '../../components/content/ContentEditorDrawer'
+import { usePageMenu } from '../../hooks/usePageMenu'
+import { usePermissions } from '../../hooks/usePermissions'
+import { createAdminContent } from '../../api/modules/adminContent'
+import type { MenuItem } from '../../components/context-menu/StationMenu'
 
 /** 按后端实际返回的形状读：分类是对象，摘要字段前端类型里还没有 */
 interface AnnouncementItem {
@@ -35,6 +40,13 @@ export function AnnouncementListPage() {
   const [categoryId, setCategoryId] = useState('')
   // 失败后靠这个计数重跑同一个 effect，比把 run 放进按钮回调更不容易漏依赖
   const [reloadKey, setReloadKey] = useState(0)
+  /** 右键「新建公告」 */
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createBusy, setCreateBusy] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [createNotice, setCreateNotice] = useState<string | null>(null)
+  const { hasRole } = usePermissions()
+  const canPublish = hasRole('HELPER')
   const { data, loading, error, run } = useRequest<PageResult<AnnouncementItem>>()
   const { data: categoryData, run: runCategories } = useRequest<unknown>()
 
@@ -52,6 +64,57 @@ export function AnnouncementListPage() {
   const categories = categoriesOf(categoryData).filter((item) =>
     item.slug.startsWith(NOTICE_CATEGORY_PREFIX),
   )
+
+  /** 右键空白处给「新建公告」——只有能写内容的人才看得到。 */
+  const pageMenu: MenuItem[] = canPublish
+    ? [
+        {
+          kind: 'item',
+          label: '新建公告',
+          onSelect: () => {
+            setCreateError(null)
+            setCreateNotice(null)
+            setCreateOpen(true)
+          },
+        },
+      ]
+    : []
+  usePageMenu(pageMenu)
+
+  /** 建的是草稿：发布要走后台的状态流转，页内不假装一步到位。 */
+  const saveNewNotice = async (payload: {
+    title: string
+    summary: string
+    body: string
+    reason: string
+    categoryId?: string
+  }) => {
+    setCreateBusy(true)
+    setCreateError(null)
+    try {
+      await createAdminContent({
+        type: 'NOTICE',
+        slug: `notice-${Date.now()}`,
+        title: payload.title.trim(),
+        summary: payload.summary.trim() || undefined,
+        body: payload.body,
+        categoryId: payload.categoryId || undefined,
+        visibility: 'PUBLIC',
+        reason: payload.reason.trim(),
+      } as never)
+      setCreateOpen(false)
+      setCreateNotice('公告草稿已建好，去后台提交审核并发布')
+      setReloadKey((current) => current + 1)
+    } catch (err) {
+      setCreateError(
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message?: unknown }).message ?? '新建失败')
+          : '新建失败',
+      )
+    } finally {
+      setCreateBusy(false)
+    }
+  }
 
   const chooseCategory = (next: string) => {
     if (next === categoryId) return
@@ -148,7 +211,30 @@ export function AnnouncementListPage() {
         {!!data && data.total > pageSize && (
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
         )}
+
+        {createNotice && (
+          <p className="mt-4 rounded-sm border border-jade/40 bg-jade/5 px-3 py-2 text-[12.5px] text-jade">
+            {createNotice}
+          </p>
+        )}
       </div>
+
+      {createOpen && (
+        <ContentEditorDrawer
+          title="新建公告"
+          subtitle="先建草稿，审核通过后再发布。"
+          status="DRAFT"
+          actions={[]}
+          saveLabel="创建草稿"
+          showTransitions={false}
+          busy={createBusy}
+          error={createError}
+          categoryOptions={categories.map((item) => ({ categoryId: item.categoryId, name: item.name }))}
+          onClose={() => setCreateOpen(false)}
+          onSave={(payload) => void saveNewNotice(payload)}
+          onAction={() => undefined}
+        />
+      )}
     </PageLayout>
   )
 }

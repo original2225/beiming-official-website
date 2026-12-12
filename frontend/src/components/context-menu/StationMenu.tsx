@@ -46,12 +46,23 @@ interface ContextMenuApi {
   close: () => void
 }
 
-const ContextMenuCtx = createContext<ContextMenuApi | null>(null)
+/**
+ * 没挂 Provider 时的兜底：右键什么都不做。
+ *
+ * 以前这里 throw，结果凡是调用 `useStationMenu` 的页面在测试里、
+ * 或者被单独渲染（无 Provider）时直接炸掉 —— 右键只是增强，
+ * 缺了它页面照样该能看能点。
+ */
+const NOOP_MENU: ContextMenuApi = {
+  register: () => () => {},
+  openAt: () => {},
+  close: () => {},
+}
+
+const ContextMenuCtx = createContext<ContextMenuApi>(NOOP_MENU)
 
 export function useStationMenu(): ContextMenuApi {
-  const api = useContext(ContextMenuCtx)
-  if (!api) throw new Error('useStationMenu 必须在 StationMenuProvider 内使用')
-  return api
+  return useContext(ContextMenuCtx)
 }
 
 /** 输入类元素放行原生菜单。 */

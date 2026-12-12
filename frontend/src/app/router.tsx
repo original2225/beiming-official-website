@@ -190,8 +190,11 @@ function shellAccount(path: string, element: React.ReactNode, direction: NavDire
 }
 
 /**
- * 社区内容区统一带 `data-ctx-scope`：站内右键菜单只在这类区域接管。
+ * 带 `data-ctx-scope` 的内容区：站内右键菜单只在这类区域接管。
  * 包在路由这一层而不是列表组件里，空态、加载态同样是可右键的范围。
+ *
+ * 2026-12-12 起从社区扩到指南与内容四页（公告 / 更新日志 / 日历）——
+ * 这三处右键空白处要能出「新建」。
  */
 function ctx(node: ReactNode): ReactNode {
   return <div data-ctx-scope>{node}</div>
@@ -216,9 +219,9 @@ export function AppRouter() {
 
       {/* 公开页 */}
       {shell(ROUTES.SEARCH, <SearchPage />, direction)}
-      {shell(ROUTES.ANNOUNCEMENTS, <AnnouncementListPage />, direction)}
+      {shell(ROUTES.ANNOUNCEMENTS, ctx(<AnnouncementListPage />), direction)}
       {shell(ROUTES.ANNOUNCEMENT_DETAIL, <AnnouncementDetailPage />, direction)}
-      {shell(ROUTES.GUIDES, <GuideListPage />, direction)}
+      {shell(ROUTES.GUIDES, ctx(<GuideListPage />), direction)}
       {shell(ROUTES.GUIDE_DETAIL, <GuideDetailPage />, direction)}
       {shell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
       {shell(ROUTES.RESOURCE_DETAIL, <ResourceDetailPage />, direction)}
@@ -228,8 +231,8 @@ export function AppRouter() {
       {shell(ROUTES.MATERIALS, <MaterialListPage />, direction)}
       {shell(ROUTES.ACTIVITIES, <ActivityListPage />, direction)}
       {shell(ROUTES.ACTIVITY_DETAIL, <ActivityDetailPage />, direction)}
-      {shell(ROUTES.CALENDAR, <CalendarPage />, direction)}
-      {shell(ROUTES.CHANGELOG, <ChangelogPage />, direction)}
+      {shell(ROUTES.CALENDAR, ctx(<CalendarPage />), direction)}
+      {shell(ROUTES.CHANGELOG, ctx(<ChangelogPage />), direction)}
       {shell(ROUTES.CHANGELOG_DETAIL, <ChangelogDetailPage />, direction)}
 
       {/* 社区 —— 整块带 data-ctx-scope，右键走站内菜单。

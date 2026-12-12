@@ -72,6 +72,7 @@ export const guide = {
   categories: () => `${V1}/guides/categories`,
   articles: () => `${V1}/guides/articles`,
   myArticles: () => `${V1}/guides/me/articles`,
+  adminCategories: () => `${V1}/guides/admin/categories`,
   myArticle: (guideId: string) => `${V1}/guides/me/articles/${guideId}`,
   article: (guideId: string) => `${V1}/guides/articles/${guideId}`,
   articleBySlug: (slug: string) => `${V1}/guides/articles/by-slug/${slug}`,

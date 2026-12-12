@@ -10,6 +10,8 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuth } from '../../hooks/useAuth'
 import { ContentEditorDrawer } from '../../components/content/ContentEditorDrawer'
+import { usePageMenu } from '../../hooks/usePageMenu'
+import type { MenuItem } from '../../components/context-menu/StationMenu'
 import type { TransitionAction } from '../../components/admin/StatusTransitionPanel'
 import {
   createAdminEvent,
@@ -159,6 +161,18 @@ export function CalendarPage() {
     setExtra({ startAt: '', endAt: '', type: 'ACTIVITY', visibility: 'PUBLIC' })
     setDrawerOpen(true)
   }
+
+  /** 右键空白处：管理员能直接开新建抽屉；普通用户没有可建的东西，返回空数组让原生菜单接手。 */
+  const pageMenu: MenuItem[] = canEdit
+    ? [
+        {
+          kind: 'item',
+          label: '新建日程',
+          onSelect: () => openCreate(),
+        },
+      ]
+    : []
+  usePageMenu(pageMenu)
 
   const openEdit = async (eventId: string) => {
     setDrawerError(null)

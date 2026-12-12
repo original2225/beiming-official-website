@@ -213,3 +213,20 @@ export async function patchMyGuide(
 export async function submitMyGuide(guideId: string, reason: string) {
   return patch<AdminGuideArticle>(`${ep.guide.myArticle(guideId)}/submit-review`, { reason })
 }
+
+/**
+ * 建章节（指南分类）。
+ *
+ * 后端 `/guides/admin/categories` 只放 ADMIN/OWNER；`reason` 必填（进审计）。
+ * slug 只能用 `[a-z0-9-]`，惯例带 `guide-` 前缀（`content_categories` 一表两用，
+ * 公告那边靠 `notice-` 区分）。
+ */
+export async function createGuideCategory(payload: {
+  name: string
+  slug: string
+  description?: string
+  sortOrder?: number
+  reason: string
+}) {
+  return post<{ categoryId: string; name: string; slug: string }>(ep.guide.adminCategories(), payload)
+}

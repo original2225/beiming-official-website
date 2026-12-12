@@ -26,9 +26,15 @@ import { stripGuideMarks } from '../../lib/guideTitle'
 import { useRequest } from '../../hooks/useRequest'
 import { getGuides } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
+import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../../constants/routes'
 import { useAuth } from '../../hooks/useAuth'
 import { GuideSubmitDrawer } from '../../components/guide/GuideSubmitDrawer'
+import { GuideCategoryDrawer } from '../../components/guide/GuideCategoryDrawer'
+import { usePageMenu } from '../../hooks/usePageMenu'
+import { usePermissions } from '../../hooks/usePermissions'
+import type { MenuItem } from '../../components/context-menu/StationMenu'
+import { Plus, FolderPlus, Settings2 } from 'lucide-react'
 import type { GuideSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 
@@ -252,6 +258,45 @@ export function GuideListPage() {
   /** 投稿抽屉：登录用户都能写，审核仍然在管理员那侧 */
   const [submitOpen, setSubmitOpen] = useState(false)
   const [submitNotice, setSubmitNotice] = useState('')
+  /** 右键「新建章节」用的小抽屉 */
+  const [categoryOpen, setCategoryOpen] = useState(false)
+  const { canAccessAdmin } = usePermissions()
+  const navigate = useNavigate()
+
+  /**
+   * 右键空白处的动作。和标题栏那两个按钮共用一份定义 —— 菜单项只在这里写一次，
+   * 别处要加入口就复用数组，不会出现「右键有、按钮没有」。
+   */
+  const pageMenu: MenuItem[] = user
+    ? [
+        {
+          kind: 'item',
+          label: '新建指南',
+          icon: <Plus size={13} />,
+          onSelect: () => {
+            setSubmitNotice('')
+            setSubmitOpen(true)
+          },
+        },
+        ...(canAccessAdmin
+          ? ([
+              {
+                kind: 'item',
+                label: '新建章节',
+                icon: <FolderPlus size={13} />,
+                onSelect: () => setCategoryOpen(true),
+              },
+              {
+                kind: 'item',
+                label: '管理章节与文章',
+                icon: <Settings2 size={13} />,
+                onSelect: () => navigate(ROUTES.ADMIN_GUIDES),
+              },
+            ] as MenuItem[])
+          : []),
+      ]
+    : []
+  usePageMenu(pageMenu)
 
   useEffect(() => {
     run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
@@ -738,6 +783,17 @@ export function GuideListPage() {
         <div className="mx-auto mt-6 max-w-3xl rounded-sm border border-jade/40 bg-jade/5 px-3 py-2 text-[12.5px] text-jade">
           {submitNotice}
         </div>
+      )}
+
+      {categoryOpen && (
+        <GuideCategoryDrawer
+          onClose={() => setCategoryOpen(false)}
+          onDone={(message) => {
+            setCategoryOpen(false)
+            setSubmitNotice(message)
+            void run(() => getGuides({ page: 1, pageSize: PAGE_SIZE, keyword: keyword || undefined }))
+          }}
+        />
       )}
 
       {submitOpen && (

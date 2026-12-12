@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Hash, LayoutGrid, Plus, Search, Shield, Vote, X } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { EmptyState } from '../../components/feedback/EmptyState'
@@ -20,6 +20,8 @@ import { useRequest } from '../../hooks/useRequest'
 import { getBoards } from '../../api/modules/community'
 import { ROUTES } from '../../constants/routes'
 import { usePermissions } from '../../hooks/usePermissions'
+import { usePageMenu } from '../../hooks/usePageMenu'
+import type { MenuItem } from '../../components/context-menu/StationMenu'
 import { toBoard, type CommunityBoard } from './communityAdapters'
 import { RevealOnScroll } from '../../lib/scrollMotion'
 
@@ -59,10 +61,28 @@ export function BoardListPage() {
   const boards = data ?? []
   const totalPosts = boards.reduce((sum, board) => sum + board.postCount, 0)
   // 管理台只对 HELPER+ 显示，普通成员看不到这个入口
-  const { hasRole } = usePermissions()
+  const { hasRole, user } = usePermissions()
   const canModerate = hasRole('HELPER')
   // 建板块要 ADMIN/OWNER（后端 POST 只放这两档），和「管理台」（HELPER 就能进）分开。
   const canCreateBoard = hasRole('ADMIN')
+  const navigate = useNavigate()
+
+  /**
+   * 右键空白处：发帖是所有人，建板块 ADMIN+。
+   * 板块/话题的创建端点只在后台（/community/admin/boards），这里给的是跳转，不假装能就地建。
+   */
+  const pageMenu: MenuItem[] = user
+    ? [
+        { kind: 'item', label: '发帖', onSelect: () => navigate(ROUTES.NEW_POST) },
+        ...(canCreateBoard
+          ? ([
+              { kind: 'item', label: '新建板块', onSelect: () => navigate(ROUTES.ADMIN_BOARDS) },
+              { kind: 'item', label: '发起投票', onSelect: () => navigate(ROUTES.NEW_POLL) },
+            ] as MenuItem[])
+          : []),
+      ]
+    : []
+  usePageMenu(pageMenu)
 
   const submitKeyword = () => setKeyword(keywordDraft.trim())
   const clearKeyword = () => {
