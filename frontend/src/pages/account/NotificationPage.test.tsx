@@ -75,7 +75,7 @@ describe('通知中心', () => {
 
   it('渲染未读数、标题、中文类型，已读项不出现「标记已读」', async () => {
     renderPage()
-    expect(await screen.findByText('你的白名单申请已通过')).toBeTruthy()
+    expect((await screen.findAllByText('你的白名单申请已通过')).length).toBeGreaterThan(0)
     expect(screen.getByText('1 条未读')).toBeTruthy()
     expect(screen.getAllByText('白名单').length).toBeGreaterThan(0)
     expect(screen.getAllByText('考核').length).toBeGreaterThan(0)
@@ -99,8 +99,8 @@ describe('通知中心', () => {
 
   it('切换状态筛选会把 status 带进请求', async () => {
     renderPage()
-    await screen.findByText('你的白名单申请已通过')
-    fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: 'UNREAD' } })
+    await screen.findAllByText('你的白名单申请已通过')
+    fireEvent.click(screen.getByRole('button', { name: /未读/ }))
     await waitFor(() => {
       expect(getMyNotifications).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: 'UNREAD', page: 1 }),
@@ -112,7 +112,7 @@ describe('通知中心', () => {
     getMyNotifications.mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 })
     getUnreadCount.mockResolvedValue({ unreadCount: 0 })
     renderPage()
-    expect(await screen.findByText('还没有通知')).toBeTruthy()
+    expect(await screen.findByText('收件箱是空的')).toBeTruthy()
   })
 
   it('未登录返回 401 时引导登录，而不是报网络错误', async () => {

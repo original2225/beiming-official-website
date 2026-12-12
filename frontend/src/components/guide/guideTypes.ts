@@ -1,14 +1,15 @@
 /**
- * 后端 `GUIDE_TYPES` 的 15 种类型。
+ * 后端 `GUIDE_TYPES` 的 15 种类型，必须逐字对齐 GuideModule:2056。
  *
  * 后台新建和用户投稿共用同一份，别再各写一遍——两边对不齐时，
  * 用户投的稿会因为一个不存在的 type 直接被 400 挡掉。
+ * （曾经这里多列过一个 GAMEPLAY「玩法说明」，后端白名单里根本没有，
+ *   选中它保存就是 40001，肉眼看不出来。）
  */
 export const GUIDE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'PLAY_GUIDE', label: '游玩指南' },
   { value: 'JOIN_GUIDE', label: '入服指南' },
   { value: 'SERVER_RULE', label: '服务器规则' },
-  { value: 'GAMEPLAY', label: '玩法说明' },
   { value: 'ENGINEERING', label: '生电/工程' },
   { value: 'COMMAND_REFERENCE', label: '指令参考' },
   { value: 'CLIENT_SETUP', label: '客户端安装' },
