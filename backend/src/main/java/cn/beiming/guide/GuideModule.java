@@ -172,6 +172,40 @@ class GuideController {
         return ResponseEntity.status(HttpStatus.CREATED).body(okData(store.createArticle(actor, body, request)));
     }
 
+    // ── 用户投稿：权限只到「建草稿 / 改自己的草稿 / 提交审核」，通过与否仍在 admin 那侧 ──
+
+    @GetMapping("/me/articles")
+    Map<String, Object> myArticles(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        AuthUser actor = auth.requireAny(authorization, "USER", "HELPER", "ADMIN", "OWNER");
+        return ok(store.myArticles(actor));
+    }
+
+    @PostMapping("/me/articles")
+    ResponseEntity<Map<String, Object>> createMyArticle(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @RequestBody Map<String, Object> body,
+                                                        HttpServletRequest request) {
+        AuthUser actor = auth.requireAny(authorization, "USER", "HELPER", "ADMIN", "OWNER");
+        return ResponseEntity.status(HttpStatus.CREATED).body(okData(store.createArticle(actor, body, request)));
+    }
+
+    @PatchMapping("/me/articles/{guideId}")
+    Map<String, Object> patchMyArticle(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @PathVariable String guideId,
+                                       @RequestBody Map<String, Object> body,
+                                       HttpServletRequest request) {
+        AuthUser actor = auth.requireAny(authorization, "USER", "HELPER", "ADMIN", "OWNER");
+        return ok(store.patchMyArticle(actor, guideId, body, request));
+    }
+
+    @PatchMapping("/me/articles/{guideId}/submit-review")
+    Map<String, Object> submitMyArticle(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String guideId,
+                                        @RequestBody Map<String, Object> body,
+                                        HttpServletRequest request) {
+        AuthUser actor = auth.requireAny(authorization, "USER", "HELPER", "ADMIN", "OWNER");
+        return ok(store.submitMyArticle(actor, guideId, body, request));
+    }
+
     @PatchMapping("/admin/articles/{guideId}")
     Map<String, Object> patchArticle(@RequestHeader(value = "Authorization", required = false) String authorization,
                                      @PathVariable String guideId,
@@ -882,6 +916,47 @@ class GuideStore {
         return adminView(requireGuide(guideId));
     }
 
+    /**
+     * 我的投稿清单。只按作者过滤，不看角色 —— 管理员发的稿也算他自己的「我的文章」。
+     */
+    synchronized Map<String, Object> myArticles(AuthUser actor) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (GuideArticle guide : guides.values()) {
+            if (!actor.id().equals(guide.createdBy)) continue;
+            if ("DELETED".equals(guide.status)) continue;
+            items.add(adminView(guide));
+        }
+        return mapOf("items", items);
+    }
+
+    /** 用户改自己的稿：只能改 DRAFT / NEEDS_CHANGES，且不能改别人的 */
+    synchronized Map<String, Object> patchMyArticle(AuthUser actor, String guideId, Map<String, Object> body, HttpServletRequest request) {
+        requireOwn(guideId, actor);
+        GuideArticle guide = requireGuide(guideId);
+        if (!Set.of("DRAFT", "NEEDS_CHANGES", "REJECTED").contains(guide.status)) {
+            throw new GuideException(409, 43910, "state conflict");
+        }
+        return patchArticle(actor, guideId, body, request);
+    }
+
+    /** 用户提交审核：PENDING_REVIEW 之后就只能等管理员，自己不能再改状态 */
+    synchronized Map<String, Object> submitMyArticle(AuthUser actor, String guideId, Map<String, Object> body, HttpServletRequest request) {
+        requireOwn(guideId, actor);
+        GuideArticle guide = requireGuide(guideId);
+        if (!Set.of("DRAFT", "NEEDS_CHANGES", "REJECTED").contains(guide.status)) {
+            throw new GuideException(409, 43910, "state conflict");
+        }
+        return transition(actor, guideId, body, request, "submit-review");
+    }
+
+    private void requireOwn(String guideId, AuthUser actor) {
+        GuideArticle guide = requireGuide(guideId);
+        if (!actor.id().equals(guide.createdBy)) {
+            // 别用 403 之外的码：前端要能区分「不是你的」和「不存在的」
+            throw new GuideException(403, 43903, "not the author");
+        }
+    }
+
     synchronized Map<String, Object> createArticle(AuthUser actor, Map<String, Object> body, HttpServletRequest request) {
         if (request.getHeader("X-Test-Fail-Audit") != null) throw new GuideException(500, 51901, "audit failed");
         checkProfile(request);
@@ -1338,6 +1413,8 @@ class GuideStore {
         guide.verifiedAt = optionalString(body, "verifiedAt", now());
         guide.expiresAt = optionalString(body, "expiresAt", null);
         guide.maintainer = maintainer(actor);
+        // 用户投稿要看「这条是不是我写的」，必须落作者；原来只有快照还原路径会写 createdBy
+        guide.createdBy = actor.id();
         return guide;
     }
 
