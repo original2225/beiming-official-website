@@ -14,6 +14,7 @@ import type { TransitionAction } from '../../components/admin/StatusTransitionPa
 import {
   createAdminEvent,
   getAdminEvent,
+  listAdminEvents,
   transitionAdminEvent,
   updateAdminEvent,
   type AdminCalendarEvent,
@@ -235,6 +236,29 @@ export function CalendarPage() {
   const backToThisMonth = () => setCursor({ year: today.getFullYear(), month: today.getMonth() + 1 })
 
   const events = data?.items ?? []
+
+  /** 公开月视图只返回已发布的，草稿/待审要单独拉一次，否则刚建完就找不到了 */
+  const [adminEvents, setAdminEvents] = useState<AdminCalendarEvent[]>([])
+  useEffect(() => {
+    if (!canEdit) {
+      setAdminEvents([])
+      return
+    }
+    let alive = true
+    void listAdminEvents({ page: 1, pageSize: 50 })
+      .then((res) => {
+        if (alive) setAdminEvents(res.items ?? [])
+      })
+      .catch(() => {
+        if (alive) setAdminEvents([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [canEdit, reloadKey])
+
+  const unpublished = adminEvents.filter((item) => item.status !== 'PUBLISHED')
+
   const eventsByDay = new Map<string, CalendarEvent[]>()
   for (const event of events) {
     const date = dayKey(event.startAt)
@@ -340,6 +364,31 @@ export function CalendarPage() {
             </div>
           )}
         </div>
+
+        {canEdit && unpublished.length > 0 && (
+          <section className="mb-6">
+            <h2 className="mb-2 text-[11px] tracking-[0.14em] text-text-muted">
+              未发布（仅管理可见）
+            </h2>
+            <ul className="space-y-1.5">
+              {unpublished.map((item) => (
+                <li key={item.eventId} className="rounded-lg border border-rim px-4 py-2">
+                  <div className="flex items-center gap-3">
+                    <span className="w-16 shrink-0 text-[11px] text-ochre">{item.status}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">{item.title}</span>
+                    <button
+                      type="button"
+                      className="shrink-0 text-[11.5px] text-text-muted hover:text-indigo"
+                      onClick={() => void openEdit(item.eventId)}
+                    >
+                      编辑
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {!loading && !error && !!events.length && (
           <section className="mt-8">

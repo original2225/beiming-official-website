@@ -65,8 +65,20 @@ export const createAdminEvent = (body: CalendarEventBody) =>
 export const updateAdminEvent = (eventId: string, body: CalendarEventBody) =>
   patch<AdminCalendarEvent>(ep.calendar.adminEvent(eventId), body)
 
-export const transitionAdminEvent = (eventId: string, action: CalendarTransitionState, reason: string) => {
+/**
+ * 状态流转。注意 `offline` 额外要 `publicReason`（下线的公开说明），
+ * 只给 reason 会 400/40001 —— 这一条是实测踩出来的。
+ */
+export const transitionAdminEvent = (
+  eventId: string,
+  action: CalendarTransitionState,
+  reason: string,
+  publicReason?: string,
+) => {
   const base = ep.calendar.adminEvent(eventId)
   if (action === 'submit') return post<AdminCalendarEvent>(`${base}/submit`, { reason })
+  if (action === 'offline') {
+    return patch<AdminCalendarEvent>(`${base}/offline`, { reason, publicReason: publicReason || reason })
+  }
   return patch<AdminCalendarEvent>(`${base}/${action}`, { reason })
 }
