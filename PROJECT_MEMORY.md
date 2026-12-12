@@ -2821,3 +2821,54 @@ P3 成员个人主页（A2：新表 member_visits / guestbook_messages / guestbo
 
 公告两页的用例按新约束补了 `slug`（列表页）和 `getCategories` mock（详情页），
 不补的话过滤后分类是空的、详情页会调 undefined。单跑 6/6，全量见下。
+
+## 2026-12-12 夜（三）：指南投稿 + 消息中心
+
+### 用户投稿：`/guides/me/articles`
+
+指南的创建原来只允许 ADMIN/OWNER，普通成员写一个字都 403。新开一组用户端点，
+权限收窄到「建草稿 / 改自己的 / 提交审核」，通过与否仍在 admin 侧：
+
+- `GET|POST /guides/me/articles`、`PATCH /me/articles/{id}`、`PATCH /me/articles/{id}/submit-review`
+- 归属判据是 `createdBy`。**`articleFromBody` 原来不写这个字段**（只有快照还原路径会写），
+  补上之后才能判「这条是不是我写的」
+- 改别人的稿回 `403/43903`（"not the author"），自审回 `403/42001`
+- 创建一律 `DRAFT`（`articleFromBody` 里 status 写死，请求塞 PUBLISHED 也没用）
+- 测试：`GuideMyArticlesTest` 4 条 —— 未登录 401、草稿→提交链路、自审被拒、越权改稿被拒
+
+### 投稿通知
+
+`GuideModule` 早就有 `notifyStaff()` → `GuideContentEvent` → `GuideNotificationListener`
+这条链路，投稿只是新增一个 kind：
+
+- `GuideContentEvent.SUBMITTED = "GUIDE_SUBMITTED"`
+- Listener 对 SUBMITTED 把收件人扩到 `OWNER/ADMIN/HELPER`（HELPER 本来就能过审），
+  其余「指南有改动」类消息仍只发 OWNER/ADMIN
+- **`notifyStaff(kind, title, ...)` 第二个参数是 guideTitle**，不是自定义标题。
+  第一次传了字面量「指南投稿」，消息中心显示成「有新的指南投稿待审核：指南投稿」
+
+### 消息中心改造
+
+`pages/account/NotificationPage.tsx` 原来是「列表 + 状态下拉 + 分页」，全部通知平铺。
+改成邮箱三栏：
+
+- 左：收件箱 / 未读（带未读角标）/ 已归档 + 按 `sourceModule` 分来源 + 按 type 筛选
+- 中：紧凑列表，时间用 `shortTime()` —— 今天给 `HH:mm`，今年给 `M/D`；
+  用 `TimeDisplay` 的完整时间会把标题挤成省略号
+- 右：正文 + 「去处理」（`actionUrl`）+ 标记已读 / 归档
+
+`account.ts` 的 `mapNotification()` 已经把 `UNREAD|READ|ARCHIVED` 归一成
+`read/archived` 布尔，页面继续用接口层那套，别在页面里再判一次原始 status。
+
+### 踩坑：前端类型下拉比后端白名单多一项
+
+`guideTypes.ts` 的 `GUIDE_TYPE_OPTIONS` 从 AdminGuidesPage 抄过来时多了一个
+`GAMEPLAY`（玩法说明），后端 `GUIDE_TYPES`（GuideModule:2056）里根本没有。
+选了它保存就是 `40001 validation failed`，`errors` 数组还是空的，完全看不出为什么。
+现在注释里钉了「必须逐字对齐 GuideModule:2056」，15 项。
+
+### 测试
+
+前端全量 78 文件 / 400 用例通过（`vitest-1213b.log`）；后端 `GuideMyArticlesTest` 4/4、
+指南模块 10/10。通知页用例改了 3 处：空态文案（「收件箱是空的」）、
+状态筛选从 `<select>` 改左栏按钮、标题断言改 `findAllByText`（列表和正文都渲染标题）。
