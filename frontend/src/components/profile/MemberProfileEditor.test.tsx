@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
-const getAdminMember = vi.fn(async () => ({
+const getAdminMember = vi.fn(async (..._args: unknown[]) => ({
   memberId: 'member-1',
   userId: 'u-1',
   displayNameSnapshot: '花蝉',
@@ -22,15 +22,15 @@ const getAdminMember = vi.fn(async () => ({
   milestones: [],
   works: [],
 }))
-const getAdminMemberGroups = vi.fn(async () => ({ items: [] }))
-const replaceMemberMilestones = vi.fn(async () => ({}))
-const replaceMemberWorks = vi.fn(async () => ({}))
-const updateAdminMember = vi.fn(async () => ({}))
-const updateAdminMemberStatus = vi.fn(async () => ({}))
-const getMemberAuditLogs = vi.fn(async () => ({ items: [] }))
-const createMemberGroup = vi.fn(async () => ({ id: 'g-1', name: '建筑师' }))
-const updateMemberGroup = vi.fn(async () => ({}))
-const archiveMemberGroup = vi.fn(async () => ({}))
+const getAdminMemberGroups = vi.fn(async (..._args: unknown[]) => ({ items: [] }))
+const replaceMemberMilestones = vi.fn(async (..._args: unknown[]) => ({}))
+const replaceMemberWorks = vi.fn(async (..._args: unknown[]) => ({}))
+const updateAdminMember = vi.fn(async (..._args: unknown[]) => ({}))
+const updateAdminMemberStatus = vi.fn(async (..._args: unknown[]) => ({}))
+const getMemberAuditLogs = vi.fn(async (..._args: unknown[]) => ({ items: [] }))
+const createMemberGroup = vi.fn(async (..._args: unknown[]) => ({ id: 'g-1', name: '建筑师' }))
+const updateMemberGroup = vi.fn(async (..._args: unknown[]) => ({}))
+const archiveMemberGroup = vi.fn(async (..._args: unknown[]) => ({}))
 
 vi.mock('../../api/modules/profileAdmin', () => ({
   getAdminMember: () => getAdminMember(),
