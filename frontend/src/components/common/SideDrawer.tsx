@@ -21,12 +21,19 @@ interface Props {
 
 export function SideDrawer({ title, description, onClose, widthClass = 'max-w-[560px]', children }: Props) {
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[#12100e]/30 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
       <aside
-        className={`h-full w-full ${widthClass} overflow-y-auto bg-surface-elevated border-l border-rim p-5`}
+        className={`flex h-full w-full ${widthClass} flex-col overflow-hidden bg-surface-elevated border-l border-rim`}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-start justify-between gap-3 mb-3">
+        {/*
+          标题钉住、只有正文滚。整块 aside 一起滚的时候，滚到一半标题就飞走了，
+          手指/滚轮没有参照物，这就是之前「上下滚动不顺畅」的来源。
+        */}
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-rim/60 px-5 pt-5 pb-3">
           <div>
             <h2 className="font-display text-lg text-text-primary">{title}</h2>
             {description ? <p className="text-[11.5px] text-text-muted mt-1">{description}</p> : null}
@@ -35,7 +42,9 @@ export function SideDrawer({ title, description, onClose, widthClass = 'max-w-[5
             关闭
           </button>
         </header>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 pb-12">
+          {children}
+        </div>
       </aside>
     </div>
   )

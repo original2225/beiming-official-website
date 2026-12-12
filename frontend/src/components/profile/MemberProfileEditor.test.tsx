@@ -52,6 +52,12 @@ function renderEditor() {
   return render(<MemberProfileEditor memberId="member-1" onClose={() => {}} onSaved={() => {}} />)
 }
 
+/** 理由改成预设按钮组后，自造理由要先点「其他」，输入框才出现 */
+function pickCustomReason(text: string) {
+  fireEvent.click(screen.getByRole('button', { name: '其他' }))
+  fireEvent.change(screen.getByPlaceholderText(/具体原因/), { target: { value: text } })
+}
+
 async function switchToMilestones() {
   await screen.findByText('编辑成员档案')
   fireEvent.click(screen.getByRole('button', { name: '里程碑' }))
@@ -69,7 +75,7 @@ describe('成员档案编辑器', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增一条' }))
     fireEvent.change(screen.getByPlaceholderText('标题（2~60 字）'), { target: { value: '加入北冥' } })
     fireEvent.change(screen.getByPlaceholderText('说明'), { target: { value: '第一座小屋盖在河边。' } })
-    fireEvent.change(screen.getByPlaceholderText(/补齐里程碑/), { target: { value: '验收:补一条' } })
+    pickCustomReason('验收:补一条')
 
     const date = document.querySelector('input[type="date"]') as HTMLInputElement
     fireEvent.change(date, { target: { value: '2026-12-06' } })
@@ -88,18 +94,28 @@ describe('成员档案编辑器', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增一条' }))
     fireEvent.change(screen.getByPlaceholderText('标题（2~60 字）'), { target: { value: '加入北冥' } })
-    fireEvent.change(screen.getByPlaceholderText(/补齐里程碑/), { target: { value: '验收:补一条' } })
+    pickCustomReason('验收:补一条')
     fireEvent.click(screen.getByRole('button', { name: '保存里程碑' }))
 
     expect(await screen.findByText('每条里程碑都要选日期')).toBeTruthy()
     expect(replaceMemberMilestones).not.toHaveBeenCalled()
   })
 
+  it('点预设按钮就直接拿它当理由', async () => {
+    renderEditor()
+    await screen.findByText('编辑成员档案')
+
+    fireEvent.click(screen.getByRole('button', { name: '状态变更' }))
+    // 没有出现自由输入框，说明走的是预设
+    expect(screen.queryByPlaceholderText(/具体原因/)).toBeNull()
+    expect(screen.getByRole('button', { name: '状态变更' }).className).toContain('text-indigo')
+  })
+
   it('新建组别带上操作理由', async () => {
     renderEditor()
     await screen.findByText('编辑成员档案')
 
-    fireEvent.change(screen.getByPlaceholderText(/补齐里程碑/), { target: { value: '验收:建组' } })
+    pickCustomReason('验收:建组')
     fireEvent.click(screen.getByRole('button', { name: '管理' }))
     fireEvent.change(screen.getByPlaceholderText('新组名'), { target: { value: '建筑师' } })
     fireEvent.click(screen.getByRole('button', { name: '新建' }))

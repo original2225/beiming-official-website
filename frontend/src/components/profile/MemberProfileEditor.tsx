@@ -28,11 +28,54 @@ import {
 
 type Tab = 'profile' | 'milestones' | 'works' | 'logs'
 
-const MILESTONE_TYPES = ['JOINED', 'PROJECT', 'EVENT', 'AWARD', 'MANAGEMENT', 'OTHER']
-const WORK_TYPES = ['BUILD', 'REDSTONE', 'FARM', 'ARTICLE', 'IMAGE', 'VIDEO', 'OTHER']
-const DIRECTIONS = ['REDSTONE', 'BUILDING', 'LATE_GAME', 'GENERAL', 'TRAINEE']
-const STATUSES = ['PENDING_ACTIVATION', 'ACTIVE', 'INACTIVE', 'SUSPENDED', 'REMOVED', 'ARCHIVED']
-const VISIBILITIES = ['PUBLIC', 'PRIVATE']
+/** 值仍然是后端的英文枚举，界面上只显示中文，别让管理员对着 ACTIVE 猜意思 */
+const MILESTONE_TYPES: Array<{ value: string; label: string }> = [
+  { value: 'JOINED', label: '加入' },
+  { value: 'PROJECT', label: '工程' },
+  { value: 'EVENT', label: '活动' },
+  { value: 'AWARD', label: '获奖' },
+  { value: 'MANAGEMENT', label: '管理' },
+  { value: 'OTHER', label: '其他' },
+]
+const WORK_TYPES: Array<{ value: string; label: string }> = [
+  { value: 'BUILD', label: '建筑' },
+  { value: 'REDSTONE', label: '红石' },
+  { value: 'FARM', label: '农场' },
+  { value: 'ARTICLE', label: '文章' },
+  { value: 'IMAGE', label: '图片' },
+  { value: 'VIDEO', label: '视频' },
+  { value: 'OTHER', label: '其他' },
+]
+const DIRECTIONS: Array<{ value: string; label: string }> = [
+  { value: 'REDSTONE', label: '红石' },
+  { value: 'BUILDING', label: '建筑' },
+  { value: 'LATE_GAME', label: '后期' },
+  { value: 'GENERAL', label: '综合' },
+  { value: 'TRAINEE', label: '见习' },
+]
+const STATUSES: Array<{ value: string; label: string }> = [
+  { value: 'PENDING_ACTIVATION', label: '待激活' },
+  { value: 'ACTIVE', label: '正常' },
+  { value: 'INACTIVE', label: '不活跃' },
+  { value: 'SUSPENDED', label: '暂停' },
+  { value: 'REMOVED', label: '已移除' },
+  { value: 'ARCHIVED', label: '已归档' },
+]
+const VISIBILITIES: Array<{ value: string; label: string }> = [
+  { value: 'PUBLIC', label: '公开' },
+  { value: 'PRIVATE', label: '不公开' },
+]
+
+/** 操作理由的常用选项；选「其他」才让手填 */
+const REASON_PRESETS = [
+  '资料更正',
+  '补齐里程碑',
+  '补齐作品',
+  '调整组别',
+  '变更可见性',
+  '状态变更',
+  '其他',
+]
 
 interface Props {
   memberId: string
@@ -60,7 +103,8 @@ function errorMessage(error: unknown): string {
 
 export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
   const [tab, setTab] = useState<Tab>('profile')
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(REASON_PRESETS[0])
+  const [customReason, setCustomReason] = useState(false)
   const [profile, setProfile] = useState<ProfileForm | null>(null)
   const [groups, setGroups] = useState<MemberGroupView[]>([])
   const [showGroupAdmin, setShowGroupAdmin] = useState(false)
@@ -295,15 +339,45 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
       onClose={onClose}
     >
 
-        <label className="block mb-3">
+        <div className="mb-3">
           <span className="text-[11px] tracking-[0.14em] text-text-muted">操作理由（必填）</span>
-          <input
-            className="mt-1 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="例如：补齐里程碑 / 修正报考方向"
-          />
-        </label>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {REASON_PRESETS.map((preset) => {
+              const active = preset === '其他' ? customReason : !customReason && reason === preset
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`rounded-sm border px-2.5 py-1 text-[12px] transition-colors ${
+                    active
+                      ? 'border-indigo bg-indigo/10 text-indigo'
+                      : 'border-rim text-text-secondary hover:border-indigo hover:text-indigo'
+                  }`}
+                  onClick={() => {
+                    if (preset === '其他') {
+                      setCustomReason(true)
+                      setReason('')
+                    } else {
+                      setCustomReason(false)
+                      setReason(preset)
+                    }
+                  }}
+                >
+                  {preset}
+                </button>
+              )
+            })}
+          </div>
+          {customReason && (
+            <input
+              className="mt-2 w-full rounded-sm border border-rim bg-transparent px-2 py-1.5 text-[13px]"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="写下这次改动的具体原因"
+              autoFocus
+            />
+          )}
+        </div>
 
         <nav className="flex gap-1 border-b border-rim mb-4">
           {([
@@ -450,8 +524,8 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
                   onChange={(event) => setProfile({ ...profile, visibility: event.target.value })}
                 >
                   {VISIBILITIES.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
+                    <option key={item.value} value={item.value} title={item.value}>
+                      {item.label}
                     </option>
                   ))}
                 </select>
@@ -464,8 +538,8 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
                   onChange={(event) => setProfile({ ...profile, status: event.target.value })}
                 >
                   {STATUSES.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
+                    <option key={item.value} value={item.value} title={item.value}>
+                      {item.label}
                     </option>
                   ))}
                 </select>
@@ -479,8 +553,8 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
                 >
                   <option value="">未填写</option>
                   {DIRECTIONS.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
+                    <option key={item.value} value={item.value} title={item.value}>
+                      {item.label}
                     </option>
                   ))}
                 </select>
@@ -539,8 +613,8 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
                     }}
                   >
                     {MILESTONE_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
+                      <option key={type.value} value={type.value} title={type.value}>
+                        {type.label}
                       </option>
                     ))}
                   </select>
@@ -634,8 +708,8 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
                     }}
                   >
                     {WORK_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
+                      <option key={type.value} value={type.value} title={type.value}>
+                        {type.label}
                       </option>
                     ))}
                   </select>
