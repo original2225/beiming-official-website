@@ -13,6 +13,7 @@ import { Prose } from '../../components/content/Prose'
 import { AdjacentNav } from '../../components/content/navigation'
 import { useRequest } from '../../hooks/useRequest'
 import { useAuthStore } from '../../store/authStore'
+import { ActivityAdminDrawer } from '../../components/activity/ActivityAdminDrawer'
 import {
   cancelActivityRegistration,
   createActivityRegistration,
@@ -22,6 +23,7 @@ import {
 import { ROUTES } from '../../constants/routes'
 import { notify } from '../../notify/notifyStore'
 import {
+  activityRegistrationPhase,
   activityStatusLabel,
   formatMoment,
   formatRange,
@@ -72,6 +74,10 @@ export function ActivityDetailPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const { data, loading, error, run } = useRequest<ActivityDetail>()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const role = useAuthStore((s) => s.user?.role)
+  const canStaff = role === 'HELPER' || role === 'ADMIN' || role === 'OWNER'
+  const canAdmin = role === 'ADMIN' || role === 'OWNER'
+  const [managing, setManaging] = useState(false)
 
   // 报名面板：只有「登录 + 报名窗口开着 + 还没报过」才给按钮
   const [myRegistration, setMyRegistration] = useState<{ registrationId: string; status?: string } | null>(null)
@@ -113,6 +119,7 @@ export function ActivityDetailPage() {
   const next = data?.nextEvent ?? undefined
   // 状态 + 时间双条件，对齐后端 isRegistrationOpen(Instant)：只看时间会把 RUNNING 的活动也标成"报名中"
   const open = isActivityRegistrationOpen(data?.status, data?.registrationOpenAt, data?.registrationCloseAt)
+  const phase = activityRegistrationPhase(data?.status, data?.registrationOpenAt, data?.registrationCloseAt)
   const body = data?.description ?? data?.summary ?? ''
 
   const alreadyRegistered = Boolean(myRegistration) || registered
@@ -191,9 +198,20 @@ export function ActivityDetailPage() {
             title="这个活动已下线"
             text="活动还在，但已经下架或还没公开，当前不能查看。如果链接是别人转给你的，可以问问对方这个活动还有没有后续安排。"
             action={
-              <Link to={ROUTES.ACTIVITIES} className="btn-ink-ghost px-4 py-1.5 text-xs">
-                查看全部活动
-              </Link>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to={ROUTES.ACTIVITIES} className="btn-ink-ghost px-4 py-1.5 text-xs">
+                  查看全部活动
+                </Link>
+                {canStaff && id && (
+                  <button
+                    type="button"
+                    className="rounded-sm border border-rim px-4 py-1.5 text-xs text-text-secondary hover:border-indigo hover:text-indigo"
+                    onClick={() => setManaging(true)}
+                  >
+                    以管理身份打开
+                  </button>
+                )}
+              </div>
             }
           />
         )}
@@ -224,9 +242,23 @@ export function ActivityDetailPage() {
               <InkStroke className="my-5" />
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-muted">
                 <span className="chip-ink">{activityStatusLabel(data.status)}</span>
-                {open ? <span className="text-jade">报名开放中</span> : <span>报名已关闭</span>}
+                {phase === 'OPEN' && <span className="text-jade">报名开放中</span>}
+                {phase === 'NOT_STARTED' && (
+                  <span>{formatMoment(data.registrationOpenAt)} 开始报名</span>
+                )}
+                {phase === 'CLOSED' && <span>报名已截止</span>}
+                {phase === 'OFF' && <span>报名未开放</span>}
                 {formatRange(data.startAt, data.endAt) && <span>{formatRange(data.startAt, data.endAt)}</span>}
                 {textOf(data.locationText) && <span>{textOf(data.locationText)}</span>}
+                {canStaff && id && (
+                  <button
+                    type="button"
+                    className="rounded-sm border border-rim px-2.5 py-0.5 text-[11px] text-text-secondary hover:border-indigo hover:text-indigo"
+                    onClick={() => setManaging(true)}
+                  >
+                    管理
+                  </button>
+                )}
               </div>
             </header>
 
@@ -299,6 +331,15 @@ export function ActivityDetailPage() {
           />
         )}
       </article>
+
+      {managing && id && (
+        <ActivityAdminDrawer
+          activityId={id}
+          canAdmin={canAdmin}
+          onClose={() => setManaging(false)}
+          onChanged={() => setReloadKey((key) => key + 1)}
+        />
+      )}
     </PageLayout>
   )
 }

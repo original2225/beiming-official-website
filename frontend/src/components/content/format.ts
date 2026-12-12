@@ -171,6 +171,26 @@ export function isActivityRegistrationOpen(
   return isRegistrationOpen(openAt, closeAt, now)
 }
 
+/**
+ * 报名阶段四态 —— 布尔值不够用：活动已经 publish 成 REGISTRATION_OPEN，
+ * 但报名窗口还没到点，页面上写「报名已关闭」是错的（用户会以为报完了）。
+ */
+export type RegistrationPhase = 'OPEN' | 'NOT_STARTED' | 'CLOSED' | 'OFF'
+
+export function activityRegistrationPhase(
+  status: unknown,
+  openAt: unknown,
+  closeAt: unknown,
+  now = Date.now(),
+): RegistrationPhase {
+  if (String(status ?? '').trim() !== 'REGISTRATION_OPEN') return 'OFF'
+  const open = openAt ? Date.parse(String(openAt)) : Number.NaN
+  const close = closeAt ? Date.parse(String(closeAt)) : Number.NaN
+  if (!Number.isNaN(open) && now < open) return 'NOT_STARTED'
+  if (!Number.isNaN(close) && now > close) return 'CLOSED'
+  return 'OPEN'
+}
+
 /** 日历月份键：后端 /calendar/month 只认 `YYYY-MM`，传 year+month 会 400/40001 */
 export function monthKey(year: number, month: number): string {
   return `${year}-${pad(month)}`

@@ -1,7 +1,9 @@
 /** 活动列表页 —— 关键词检索 + 分页 */
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '../../store/authStore'
+import { ActivityCreateDrawer } from '../../components/activity/ActivityCreateDrawer'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -61,6 +63,10 @@ export function ActivityListPage() {
   const [type, setType] = useState('')
   const [sort, setSort] = useState('createdAt_desc')
   const [reloadKey, setReloadKey] = useState(0)
+  const [creating, setCreating] = useState(false)
+  const role = useAuthStore((state) => state.user?.role)
+  const canStaff = role === 'HELPER' || role === 'ADMIN' || role === 'OWNER'
+  const navigate = useNavigate()
   const { data, loading, error, run } = useRequest<PageResult<ActivityItem>>()
 
   useEffect(() => {
@@ -94,6 +100,15 @@ export function ActivityListPage() {
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-secondary">
             服务器活动的报名安排、举办时间与结果发布。
           </p>
+          {canStaff && (
+            <button
+              type="button"
+              className="mt-4 rounded-sm border border-rim px-3 py-1 text-xs text-text-secondary hover:border-indigo hover:text-indigo"
+              onClick={() => setCreating(true)}
+            >
+              新建活动
+            </button>
+          )}
           <InkStroke className="mt-5" />
         </header>
 
@@ -204,6 +219,16 @@ export function ActivityListPage() {
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />
         )}
       </div>
+      {creating && (
+        <ActivityCreateDrawer
+          onClose={() => setCreating(false)}
+          onCreated={(activity) => {
+            setCreating(false)
+            setReloadKey((key) => key + 1)
+            if (activity?.activityId) navigate(`${ROUTES.ACTIVITIES}/${activity.activityId}`)
+          }}
+        />
+      )}
     </PageLayout>
   )
 }
