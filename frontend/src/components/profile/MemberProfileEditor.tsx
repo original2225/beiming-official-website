@@ -190,12 +190,21 @@ export function MemberProfileEditor({ memberId, onClose, onSaved }: Props) {
   const saveMilestones = async () => {
     const trimmed = requireReason()
     if (!trimmed) return
+    // 后端 requiredInstant 走 Instant.parse，只认完整 ISO；日期框给的是 yyyy-MM-dd，空值也不能传 null
+    if (milestones.some((item) => !item.happenedAt)) {
+      setError('每条里程碑都要选日期')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
       await replaceMemberMilestones(
         memberId,
-        milestones.map((item, index) => ({ ...item, sortOrder: index, happenedAt: item.happenedAt || null })),
+        milestones.map((item, index) => ({
+          ...item,
+          sortOrder: index,
+          happenedAt: `${(item.happenedAt ?? '').slice(0, 10)}T00:00:00Z`,
+        })),
         trimmed,
       )
       setNotice('里程碑已保存')
