@@ -4349,3 +4349,19 @@ requestId 取值按各模块既有设施，别照抄：`request.getAttribute("re
 - 花蝉交办「把仓库的 pr 权限打开」。仓库原本 `pull_request_creation_policy = collaborators_only`（只有 4 个协作者能提 PR）。
 - 改法：`gh api -X PATCH repos/original2225/beiming-official-website -f pull_request_creation_policy=all`。回读确认 `pull_request_creation_policy: "all"`、`has_pull_requests: true`、`allow_auto_merge: false`（自动合并没有动）。
 - 现状备忘：仓库 public；协作者 original2225(admin)/zhengJJJJ/Wynstella/xqiyue(write)；main 没有分支保护也没有 ruleset，协作者仍可直接推 main。
+
+## 2026-12-24 14:2x：重启后 Docker 恢复——hypervisor 生效，但 Docker 数据盘回到 6 月旧状态
+
+- 12-24 13:29 重启电脑后 `SystemStartOptions` 已是 `HYPERVISORLAUNCHTYPE=AUTO`、`HypervisorPresent=True`。Docker Desktop 没自启，手动 `Start-Process 'C:\Program Files\Docker\Docker\Docker Desktop.exe'` 后 `docker ps` 就绪。
+- `docker compose up -d`：postgres healthy，backend `Exited (1)`，日志 `FATAL: password authentication failed for user "beiming"`。先以为密码被改，实际是 **Docker 数据盘里是 6 月的旧卷**：
+  - 镜像 `beiming-official-website-backend:latest` / `frontend:latest` 创建于 2026-06-24；卷 `beiming-official-website_beiming-postgres-data` 创建于 2026-06-17。
+  - 库里 `flyway_schema_history` 只到 V15（6-17），`auth_users` 7 个种子用户（owner/admin/helper/user/disabled/banned/deleted，created_at 6-24），`guide_snapshot` 表不存在，业务表全空。12 月的指南/用户/白名单/考勤/社区/题库数据都不在这块盘里。
+  - 时间线：12-23 19:13 Docker Desktop 从 4.79 自动升级到 4.103（install-log.txt），升级时 hypervisor 还没起来 → `wsl --import-in-place docker-desktop ... ext4.vhdx` 失败 `HCS_E_HYPERV_NOT_INSTALLED`（backend 日志 12-23 11:13:59Z）。
+- 修复动作：
+  - `compose.local.env` 补 `BEIMING_GATEWAY_SIGNING_SECRET`（prod profile 必需，缺了会启动失败）；
+  - 库内 `ALTER USER beiming WITH PASSWORD '<compose.local.env 里的值>'` 对齐卷内口令；
+  - `mvn -o package -DskipTests` 重打 jar（原镜像 jar 是 6 月的，只有 15 个迁移）；
+  - `docker compose build backend` + `up -d --force-recreate backend` → Flyway 从 15 跑到 **54**，backend healthy；
+  - `docker compose build frontend` + `up -d frontend` → 三容器 healthy；`/api/v1/unified-backend/health` code:0，18080 返回 200。
+- **待花蝉确认**：12 月的业务数据（指南 58 篇、注册用户、白名单、考勤、社区、题库）有没有别的备份或还在服务器上；题库可用 `scripts/seed-exam-bank.py` 重灌。
+- 教训：Docker Desktop 跨大版本升级时若 hypervisor 未就绪，WSL 发行版导入会失败，重启后 Docker 用的是旧数据盘——先 `docker volume ls` / `docker images` 看创建时间，再判断数据是否丢失。
