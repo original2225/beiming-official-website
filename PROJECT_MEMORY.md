@@ -4343,3 +4343,9 @@ requestId 取值按各模块既有设施，别照抄：`request.getAttribute("re
 **没做（本轮边界）**
 - 43123 的文案「多半是邮箱地址写错了」对 QQ SMTP 风控/认证失败也生效，不准确；单独议题未动。
 - 登录限流仍按用户名（`loginFailures` key=username）且永不衰减（内存计数，只在登录成功时清零）——是有意防撞库，这轮没碰。
+
+## 2026-12-24 09:5x：仓库 PR 权限打开（任何人可提 PR）
+
+- 花蝉交办「把仓库的 pr 权限打开」。仓库原本 `pull_request_creation_policy = collaborators_only`（只有 4 个协作者能提 PR）。
+- 改法：`gh api -X PATCH repos/original2225/beiming-official-website -f pull_request_creation_policy=all`。回读确认 `pull_request_creation_policy: "all"`、`has_pull_requests: true`、`allow_auto_merge: false`（自动合并没有动）。
+- 现状备忘：仓库 public；协作者 original2225(admin)/zhengJJJJ/Wynstella/xqiyue(write)；main 没有分支保护也没有 ruleset，协作者仍可直接推 main。
