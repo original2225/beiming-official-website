@@ -62,6 +62,15 @@ API 文档只保留 `docs/api-reference.md`。每个模块必须在总 API 文�
 
 每次动代码前先检查 `git status --short --branch`。如果发现与当前任务无关的改动，不要回滚，不要覆盖，直接避开。
 
+## 开工前先看远端有没有新提交 / 新 PR（花蝉 2026-12-25 立）
+
+每次开始干活前、以及花蝉说「接手北冥项目」时，必须先做这两步再动手：
+
+1. `git fetch origin --prune`，看 `git status --short --branch` 与 `git log --oneline -3 origin/main`，确认本地是否落后、远端有没有新提交或新合并。
+2. `gh pr list --state open` 看有没有开放的 PR；有就逐条 `gh pr view <n>` 看 diff 范围、CI、是否与 `main` 冲突，给出「能不能合、缺什么」的判断或直接处理。
+
+注意 PR 的 `base` 不一定是 `main`（可能指向另一条特性分支，例如 PR #3 的 base 是 `feat/resource-drive-backend`）。合并前必须确认 base 分支是否已进 `main`；PR 开着但 base 没合时，不要直接把 PR 往 `main` 上搬。
+
 ## 指南维护：官网后台是唯一真源（花蝉 2026-12-09 定）
 
 花蝉已决定弃用 `Beiming-Docs` 文档站（docs.beiming.games），全面转用官网指南模块。因此：
