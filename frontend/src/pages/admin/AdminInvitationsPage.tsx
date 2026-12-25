@@ -19,6 +19,8 @@ import { TimeDisplay } from '../../components/data-display/TimeDisplay'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
+import { useAuthStore } from '../../store/authStore'
+import { OPS_CAPABILITIES } from '../../constants/permissions'
 import { INVITE_TYPE_LABELS, labelOf } from '../../constants/adminLabels'
 import { usePagination } from '../../hooks/usePagination'
 import {
@@ -39,6 +41,7 @@ export interface InvitationRow {
   status: string
   boundRoles: string[]
   boundPermissions: string[]
+  boundUsernames?: string[]
   maxUses: number
   usedCount: number
   expiresAt: string | null
@@ -146,10 +149,14 @@ export function AdminInvitationsPage() {
 
   // 新建表单
   const [showCreate, setShowCreate] = useState(false)
-  const [newType, setNewType] = useState<'PLAYER' | 'ADMIN'>('PLAYER')
+  const [newType, setNewType] = useState<'PLAYER' | 'ADMIN' | 'OWNER'>('PLAYER')
   const [newMaxUses, setNewMaxUses] = useState('10')
   const [newReason, setNewReason] = useState('')
+  // 服主码（2026-12-24 方案一）：只能给名单里的用户名注册，逗号/空格分隔
+  const [newUsernames, setNewUsernames] = useState('')
   const [creating, setCreating] = useState(false)
+  const { user } = useAuthStore()
+  const isOwner = user?.role === 'OWNER'
 
   /**
    * 刚建好的新码，单独留一份给「可复制卡片」用。
@@ -287,12 +294,27 @@ export function AdminInvitationsPage() {
       setErr('请填写创建原因（会写进审计日志）')
       return
     }
+    const boundUsernames = newUsernames
+      .split(/[\s,，]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    if (newType === 'OWNER') {
+      if (!isOwner) {
+        setErr('只有服主可以创建服主邀请码')
+        return
+      }
+      if (boundUsernames.length === 0) {
+        setErr('服主邀请码必须填写限定的用户名（用逗号或空格分隔）')
+        return
+      }
+    }
     setCreating(true)
     try {
       const created = (await createInvitation({
         type: newType,
-        boundRoles: newType === 'ADMIN' ? ['ADMIN'] : ['USER'],
-        boundPermissions: [],
+        boundRoles: newType === 'OWNER' ? ['OWNER'] : newType === 'ADMIN' ? ['ADMIN'] : ['USER'],
+        boundPermissions: newType === 'OWNER' ? OPS_CAPABILITIES : [],
+        ...(newType === 'OWNER' ? { boundUsernames } : {}),
         maxUses,
         reason: newReason.trim(),
       })) as { rawCode?: string; code?: string; invitation?: { codePrefix?: string } }
@@ -304,6 +326,7 @@ export function AdminInvitationsPage() {
       setMsg(plain ? '' : '邀请码已创建（这张码没有返回明文，可在下方列表复制）')
       setShowCreate(false)
       setNewReason('')
+      setNewUsernames('')
       reload()
     } catch (e) {
       setErr(e instanceof ApiError ? describeApiError(e.code, e.message) : '创建失败，请稍后重试')
@@ -496,13 +519,25 @@ export function AdminInvitationsPage() {
               类型
               <select
                 value={newType}
-                onChange={(e) => setNewType(e.target.value as 'PLAYER' | 'ADMIN')}
+                onChange={(e) => setNewType(e.target.value as 'PLAYER' | 'ADMIN' | 'OWNER')}
                 className="mt-1 w-full bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
               >
                 <option value="PLAYER">玩家（USER 角色）</option>
                 <option value="ADMIN">管理员（ADMIN 角色）</option>
+                {isOwner && <option value="OWNER">服主（OWNER 角色，限定用户名）</option>}
               </select>
             </label>
+            {newType === 'OWNER' && (
+              <label className="text-xs text-text-secondary">
+                限定用户名（逗号或空格分隔，只有这些账号能用它注册）
+                <input
+                  value={newUsernames}
+                  onChange={(e) => setNewUsernames(e.target.value)}
+                  placeholder="例如：huachan, x_mie"
+                  className="mt-1 w-full bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+                />
+              </label>
+            )}
             <label className="text-xs text-text-secondary">
               可用次数（1-1000）
               <input

@@ -1,7 +1,9 @@
 /**
- * 我的邀请码 — 用户侧只读视图（2026-12-03）。
+ * 我的邀请码 — 用户侧只读视图（2026-12-03，2026-12-25 扩归属口径）。
  *
- * 数据来自 `GET /auth/me/invitations`，只返回当前账号**自己发出**的码，
+ * 数据来自 `GET /auth/me/invitations`，返回「自己发出的码」，外加（2026-12-25
+ * 方案一）白名单里的账号能看到那张限定用户名、只能注册出服主的 OWNER 码 ——
+ * 这样发码的种子账号删掉后，huachan / x_mie 仍能看见并管理它。
  * 不是注册时要填的那张码。发码权限仍在 ADMIN / OWNER 手里：普通 USER 的
  * 列表恒为空，所以页面必须把「谁能发码」写清楚，不能让玩家以为这里能发码。
  *
@@ -54,6 +56,7 @@ const STATUS_TONE: Record<InvitationStatus, string> = {
 }
 
 const TYPE_LABEL: Record<string, string> = {
+  OWNER: '服主邀请码',
   PLAYER: '玩家邀请码',
   ADMIN: '管理员邀请码',
 }

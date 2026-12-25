@@ -294,6 +294,7 @@ export const EXECUTOR_STATUS_LABELS: Record<string, string> = {
 
 /** 邀请码类型。 */
 export const INVITE_TYPE_LABELS: Record<string, string> = {
+  OWNER: '服主',
   ADMIN: '管理员',
   PLAYER: '玩家',
 }

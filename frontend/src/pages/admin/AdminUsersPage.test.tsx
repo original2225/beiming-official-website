@@ -54,7 +54,8 @@ describe('用户管理', () => {
   it('列出用户，并按 roles 数组显示主角色与状态', async () => {
     renderPage()
     expect(await screen.findByText('chengzi')).toBeTruthy()
-    expect(screen.getByText('服主')).toBeTruthy()
+    // 「服主」既出现在 OWNER 用户角色列，也出现在其他用户角色下拉的 OWNER 选项里
+    expect(screen.getAllByText('服主').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('已禁用')).toBeTruthy()
     // 账号 ID 列给人看的是对外干支号（丙午-0007），不是内部 usr_ uuid。
     expect(screen.getByText('丙午-0007')).toBeTruthy()

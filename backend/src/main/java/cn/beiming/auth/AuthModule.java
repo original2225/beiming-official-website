@@ -410,6 +410,10 @@ class AuthController {
         String type = requiredString(body, "type");
         Set<String> roles = stringSet(body.get("boundRoles"));
         Set<String> permissions = stringSet(body.getOrDefault("boundPermissions", List.of()));
+        Set<String> boundUsernames = body.get("boundUsernames") == null ? Set.of() : stringSet(body.get("boundUsernames"));
+        if (!Set.of("PLAYER", "ADMIN", "OWNER").contains(type)) {
+            throw ApiException.badRequest("type");
+        }
         int maxUses = intValue(body, "maxUses");
         String reason = requiredString(body, "reason");
         String expiresAtValue = optionalString(body, "expiresAt");
@@ -418,7 +422,7 @@ class AuthController {
             throw ApiException.badRequest("invitation");
         }
         store.validateRolesAndPermissions(roles, permissions);
-        return created(store.createInvitation(session.user, type, roles, permissions, maxUses, expiresAt, reason, optionalString(body, "idempotencyKey")));
+        return created(store.createInvitation(session.user, type, roles, permissions, boundUsernames, maxUses, expiresAt, reason, optionalString(body, "idempotencyKey")));
     }
 
     @PatchMapping("/admin/invitations/{invitationId}/disable")
@@ -624,8 +628,10 @@ class AuthLocalWebConfig {
     }
 
     @Bean
-    ApplicationRunner authLocalSeedData(AuthStore store) {
+    ApplicationRunner authLocalSeedData(AuthStore store,
+                                       @org.springframework.beans.factory.annotation.Value("${beiming.auth.local-seed-enabled:true}") boolean localSeedEnabled) {
         return args -> {
+            store.setLocalSeedEnabled(localSeedEnabled);
             store.seedLocalDevDataIfEmpty();
             // 用户读回在 seed 内部完成；会话必须单独读回，否则重启后已发出的 token 全部失效
             store.hydrateSessionsFromStore();
@@ -1113,7 +1119,7 @@ class AuthPostgresPersistence implements AuthPersistence {
     public List<LoadedInvitation> loadInvitations() {
         List<LoadedInvitation> loaded = new ArrayList<>();
         jdbc.query("""
-                SELECT invitation_id, code_prefix, code_hash, code_value, type, bound_roles::text, bound_permissions::text,
+                SELECT invitation_id, code_prefix, code_hash, code_value, type, bound_roles::text, bound_permissions::text, bound_usernames::text,
                        max_uses, used_count, expires_at, created_by, created_at, disabled_at
                 FROM auth_invitations
                 WHERE code_value IS NOT NULL
@@ -1125,6 +1131,7 @@ class AuthPostgresPersistence implements AuthPersistence {
                     result.getString("type"),
                     readStringSet(result.getString("bound_roles")),
                     readStringSet(result.getString("bound_permissions")),
+                    readStringSet(result.getString("bound_usernames")),
                     result.getInt("max_uses"),
                     result.getInt("used_count"),
                     result.getTimestamp("expires_at") == null ? null : timestampOf(result.getTimestamp("expires_at")),
@@ -1240,12 +1247,12 @@ class AuthPostgresPersistence implements AuthPersistence {
     @Transactional
     public void seedInvitation(String rawCode, InvitationRecord invitation) {
         jdbc.update("""
-                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames
                 """,
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
-                json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)),
+                json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)), json(new ArrayList<>(invitation.boundUsernames)),
                 invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
     }
 
@@ -1259,12 +1266,12 @@ class AuthPostgresPersistence implements AuthPersistence {
     @Transactional
     public void persistInvitation(String rawCode, InvitationRecord invitation) {
         jdbc.update("""
-                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames
                 """,
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
-                json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)),
+                json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)), json(new ArrayList<>(invitation.boundUsernames)),
                 invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
     }
 
@@ -1509,6 +1516,16 @@ class AuthStore implements AuthSessionResolver {
     }
     /** 验证码有效期、同账号发码冷却、单个码最多尝试次数。 */
     private static final java.time.Duration EMAIL_CODE_TTL = java.time.Duration.ofMinutes(10);
+    /**
+     * 本地/测试自动播种开关（2026-12-24 方案一加）：
+     * 默认 true 保持 128 个 @SpringBootTest 里「库空就自动种 owner/admin/user」的既有前提；
+     * 部署容器用 BEIMING_AUTH_LOCAL_SEED_ENABLED=false 关掉，删完种子账号后重启不再重新播。
+     */
+    private boolean localSeedEnabled = true;
+
+    void setLocalSeedEnabled(boolean enabled) {
+        this.localSeedEnabled = enabled;
+    }
     private static final java.time.Duration EMAIL_CODE_COOLDOWN = java.time.Duration.ofSeconds(60);
     private static final int EMAIL_CODE_MAX_ATTEMPTS = 5;
     /** 发码限流：同一客户端地址（或同一登录用户）10 分钟最多 10 次，超限 429/44103。 */
@@ -1691,8 +1708,12 @@ class AuthStore implements AuthSessionResolver {
     }
 
     synchronized void seedInvitation(String rawCode, String type, Set<String> roles, Set<String> permissions, int maxUses, Instant expiresAt, String createdByUsername) {
+        seedInvitation(rawCode, type, roles, permissions, Set.of(), maxUses, expiresAt, createdByUsername);
+    }
+
+    synchronized void seedInvitation(String rawCode, String type, Set<String> roles, Set<String> permissions, Set<String> boundUsernames, int maxUses, Instant expiresAt, String createdByUsername) {
         UserAccount creator = findByUsername(createdByUsername);
-        InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, Math.min(rawCode.length(), 8)), encoder.encode(rawCode), type, roles, permissions, maxUses, 0, expiresAt, creator.id, Instant.now());
+        InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, Math.min(rawCode.length(), 8)), encoder.encode(rawCode), type, roles, permissions, boundUsernames, maxUses, 0, expiresAt, creator.id, Instant.now());
         invitationsById.put(invitation.id, invitation);
         invitationIdByCode.put(rawCode, invitation.id);
         persistence.seedInvitation(rawCode, invitation);
@@ -1816,6 +1837,11 @@ class AuthStore implements AuthSessionResolver {
             userIdByUsername.put(existing.username.toLowerCase(Locale.ROOT), existing.id);
         }
         if (!usersById.isEmpty()) {
+            return;
+        }
+        // 部署容器关掉本地播种（BEIMING_AUTH_LOCAL_SEED_ENABLED=false）：
+        // 读库为空时也不许再种 owner/admin/... 那 7 个账号和 3 张种子码。
+        if (!localSeedEnabled) {
             return;
         }
         seedOwner("owner", "Password12345");
@@ -1979,7 +2005,15 @@ class AuthStore implements AuthSessionResolver {
             throw new ApiException(43118, HttpStatus.CONFLICT, "email already in use");
         }
         InvitationRecord invitation = invitationByRawCodeForUse(rawCode);
-        if (invitation.boundRoles.contains("OWNER")) {
+        // 2026-12-24 方案一：OWNER 邀请码不再一律拒绝，但必须命中白名单用户名（boundUsernames）。
+        if ("OWNER".equals(invitation.type)) {
+            if (!invitation.boundRoles.contains("OWNER")) {
+                throw new ApiException(42101, HttpStatus.FORBIDDEN, "owner cannot be registered");
+            }
+            if (!invitation.allowsUsername(username)) {
+                throw new ApiException(42104, HttpStatus.FORBIDDEN, "username not allowed by invitation");
+            }
+        } else if (invitation.boundRoles.contains("OWNER")) {
             throw new ApiException(42101, HttpStatus.FORBIDDEN, "owner cannot be registered");
         }
         if (invitation.usedCount >= invitation.maxUses) {
@@ -1990,7 +2024,9 @@ class AuthStore implements AuthSessionResolver {
         String id = "usr_" + UUID.randomUUID();
         int beforeUsedCount = invitation.usedCount;
         int beforeUsageSize = invitation.usageRecords.size();
-        UserAccount user = new UserAccount(id, username, displayName, encoder.encode(password), invitation.boundRoles, invitation.boundPermissions, "PENDING_PROFILE", Instant.now(), Instant.now());
+        // OWNER 邀请码注册的账号直接 ACTIVE：服主不需要等白名单建档才生效。
+        String initialStatus = "OWNER".equals(invitation.type) ? "ACTIVE" : "PENDING_PROFILE";
+        UserAccount user = new UserAccount(id, username, displayName, encoder.encode(password), invitation.boundRoles, invitation.boundPermissions, initialStatus, Instant.now(), Instant.now());
         // 验证码已在上面消费掉，所以这里直接是「已验证」状态。
         user.email = email;
         user.emailVerified = true;
@@ -2010,6 +2046,9 @@ class AuthStore implements AuthSessionResolver {
                 audit("AUTH_REGISTER_SUCCESS", null, user, "SUCCESS", null, null, null);
                 if ("ADMIN".equals(invitation.type)) {
                     audit("AUTH_ADMIN_INVITATION_USED", null, user, "SUCCESS", null, null, null);
+                }
+                if ("OWNER".equals(invitation.type)) {
+                    audit("AUTH_OWNER_INVITATION_USED", null, user, "SUCCESS", null, null, null);
                 }
             } catch (AuditWriteException exception) {
                 audits.add(new AuditRecord("aud_" + UUID.randomUUID(), RequestIdFilter.currentRequestId(), null, null, user.id, "AUTH_AUDIT_COMPENSATION_RECORDED", null, null, null, "SUCCESS", exception.getMessage(), Instant.now()));
@@ -2779,13 +2818,16 @@ class AuthStore implements AuthSessionResolver {
 
     synchronized Map<String, Object> listInvitations(UserAccount actor, int page, int pageSize, String type, String status, String createdBy) {
         validatePage(page, pageSize);
-        if (type != null && !Set.of("PLAYER", "ADMIN").contains(type)) {
+        if (type != null && !Set.of("PLAYER", "ADMIN", "OWNER").contains(type)) {
             throw ApiException.badRequest("type");
         }
         if (status != null && !Set.of("ACTIVE", "DISABLED", "EXPIRED", "EXHAUSTED").contains(status)) {
             throw ApiException.badRequest("status");
         }
         List<Map<String, Object>> rows = invitationsById.values().stream()
+                // 2026-12-24 方案一：服主码只让 OWNER 与白名单账号看见，普通 ADMIN 看不到。
+                .filter(invitation -> !invitation.isOwnerBound() || actor.roles.contains("OWNER")
+                        || invitation.isBoundTo(actor.username))
                 .filter(invitation -> type == null || invitation.type.equals(type))
                 .filter(invitation -> status == null || invitationStatus(invitation).equals(status))
                 .filter(invitation -> createdBy == null || invitation.createdBy.equals(createdBy))
@@ -2795,8 +2837,8 @@ class AuthStore implements AuthSessionResolver {
         return page(rows, page, pageSize);
     }
 
-    synchronized Map<String, Object> createInvitation(UserAccount actor, String type, Set<String> roles, Set<String> permissions, int maxUses, Instant expiresAt, String reason, String idempotencyKey) {
-        String signature = signature(actor.id, type, roles, permissions, maxUses, expiresAt);
+    synchronized Map<String, Object> createInvitation(UserAccount actor, String type, Set<String> roles, Set<String> permissions, Set<String> boundUsernames, int maxUses, Instant expiresAt, String reason, String idempotencyKey) {
+        String signature = signature(actor.id, type, roles, permissions, boundUsernames, maxUses, expiresAt);
         if (idempotencyKey != null) {
             IdempotencyRecord old = invitationIdempotency.get(actor.id + ":" + idempotencyKey);
             if (old != null) {
@@ -2806,17 +2848,38 @@ class AuthStore implements AuthSessionResolver {
                 return old.payload;
             }
         }
-        if ("ADMIN".equals(type) && !actor.roles.contains("OWNER")) {
+        boolean ownerActor = actor.roles.contains("OWNER");
+        if ("ADMIN".equals(type) && !ownerActor) {
             throw new ApiException(42102, HttpStatus.FORBIDDEN, "admin invitation requires owner");
         }
-        if (!actor.roles.contains("OWNER") && (roles.contains("ADMIN") || roles.contains("OWNER") || !permissions.isEmpty())) {
+        if ("OWNER".equals(type)) {
+            // 2026-12-24 方案一：服主码只有服主能发，且必须限定用户名白名单。
+            if (!ownerActor) {
+                throw new ApiException(42101, HttpStatus.FORBIDDEN, "cannot grant owner");
+            }
+            if (!roles.contains("OWNER") || permissions.isEmpty() || boundUsernames.isEmpty()) {
+                throw ApiException.badRequest("ownerInvitation");
+            }
+            for (String username : boundUsernames) {
+                if (!username.matches("[A-Za-z0-9_]{3,32}")) {
+                    throw ApiException.badRequest("boundUsernames");
+                }
+            }
+        } else if (!boundUsernames.isEmpty()) {
+            throw ApiException.badRequest("boundUsernames");
+        }
+        if (!ownerActor && (roles.contains("ADMIN") || roles.contains("OWNER") || !permissions.isEmpty())) {
             throw new ApiException(42103, HttpStatus.FORBIDDEN, "cannot grant permissions");
         }
-        if (roles.contains("OWNER")) {
+        if (roles.contains("OWNER") && !"OWNER".equals(type)) {
             throw new ApiException(42101, HttpStatus.FORBIDDEN, "cannot grant owner");
         }
         String rawCode = "BM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
-        InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, 8), encoder.encode(rawCode), type, roles, permissions, maxUses, 0, expiresAt, actor.id, Instant.now());
+        Set<String> normalizedBound = new LinkedHashSet<>();
+        for (String username : boundUsernames) {
+            normalizedBound.add(username.toLowerCase(Locale.ROOT));
+        }
+        InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, 8), encoder.encode(rawCode), type, roles, permissions, normalizedBound, maxUses, 0, expiresAt, actor.id, Instant.now());
         invitationsById.put(invitation.id, invitation);
         invitationIdByCode.put(rawCode, invitation.id);
         // 落库：少了这一句，新建的邀请码只活在内存里，重启即消失
@@ -2834,7 +2897,10 @@ class AuthStore implements AuthSessionResolver {
         if (invitation == null) {
             throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation not found");
         }
-        if (!actor.roles.contains("OWNER") && (!Objects.equals(invitation.createdBy, actor.id) || !"PLAYER".equals(invitation.type))) {
+        boolean ownerActor = actor.roles.contains("OWNER");
+        boolean boundManager = invitation.isOwnerBound() && invitation.isBoundTo(actor.username);
+        if (!ownerActor && !boundManager
+                && !(Objects.equals(invitation.createdBy, actor.id) && "PLAYER".equals(invitation.type))) {
             throw new ApiException(42001, HttpStatus.FORBIDDEN, "role insufficient");
         }
         if (invitation.disabledAt == null) {
@@ -2851,7 +2917,7 @@ class AuthStore implements AuthSessionResolver {
         if (invitation == null) {
             throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation not found");
         }
-        if (!actor.roles.contains("OWNER") && !Objects.equals(invitation.createdBy, actor.id)) {
+        if (!actor.roles.contains("OWNER") && !ownsInvitation(actor, invitation)) {
             throw new ApiException(42001, HttpStatus.FORBIDDEN, "role insufficient");
         }
         return page(invitation.usageRecords, page, pageSize);
@@ -2866,11 +2932,20 @@ class AuthStore implements AuthSessionResolver {
     synchronized Map<String, Object> myInvitations(UserAccount actor, int page, int pageSize) {
         validatePage(page, pageSize);
         List<Map<String, Object>> rows = invitationsById.values().stream()
-                .filter(invitation -> Objects.equals(invitation.createdBy, actor.id))
+                .filter(invitation -> ownsInvitation(actor, invitation))
                 .sorted(Comparator.comparing((InvitationRecord invitation) -> invitation.createdAt).reversed())
                 .map(this::myInvitationSummary)
                 .toList();
         return page(rows, page, pageSize);
+    }
+
+    /**
+     * 用户侧归属判定：创建人本人，或这张码的白名单里的账号（2026-12-24 方案一：
+     * 服主码只给 boundUsernames 里的账号看和管理，发码的 seed 账号删掉后归他们接）。
+     */
+    private boolean ownsInvitation(UserAccount actor, InvitationRecord invitation) {
+        return Objects.equals(invitation.createdBy, actor.id)
+                || (invitation.isOwnerBound() && invitation.isBoundTo(actor.username));
     }
 
     /**
@@ -2882,7 +2957,7 @@ class AuthStore implements AuthSessionResolver {
     synchronized Map<String, Object> myInvitationUsageRecords(UserAccount actor, String invitationId, int page, int pageSize) {
         validatePage(page, pageSize);
         InvitationRecord invitation = invitationsById.get(invitationId);
-        if (invitation == null || !Objects.equals(invitation.createdBy, actor.id)) {
+        if (invitation == null || !ownsInvitation(actor, invitation)) {
             throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation not found");
         }
         return page(usageRecordsOf(invitation), page, pageSize);
@@ -2908,6 +2983,7 @@ class AuthStore implements AuthSessionResolver {
                 "maxUses", invitation.maxUses,
                 "usedCount", invitation.usedCount,
                 "remainingUses", Math.max(0, invitation.maxUses - invitation.usedCount),
+                "boundUsernames", new ArrayList<>(invitation.boundUsernames),
                 "createdAt", invitation.createdAt.toString(),
                 "expiresAt", invitation.expiresAt == null ? null : invitation.expiresAt.toString(),
                 "disabledAt", invitation.disabledAt == null ? null : invitation.disabledAt.toString(),
@@ -3199,6 +3275,7 @@ class AuthStore implements AuthSessionResolver {
                 "status", invitationStatus(invitation),
                 "boundRoles", new ArrayList<>(invitation.boundRoles),
                 "boundPermissions", new ArrayList<>(invitation.boundPermissions),
+                "boundUsernames", new ArrayList<>(invitation.boundUsernames),
                 "maxUses", invitation.maxUses,
                 "usedCount", invitation.usedCount,
                 "expiresAt", invitation.expiresAt == null ? null : invitation.expiresAt.toString(),
@@ -3449,6 +3526,8 @@ class InvitationRecord {
     final String type;
     final Set<String> boundRoles;
     final Set<String> boundPermissions;
+    /** 只允许这些用户名（小写）用它注册；空集合 = 不限制（2026-12-24 方案一）。 */
+    final Set<String> boundUsernames;
     final int maxUses;
     int usedCount;
     final Instant expiresAt;
@@ -3458,17 +3537,37 @@ class InvitationRecord {
     final List<Map<String, Object>> usageRecords = new ArrayList<>();
 
     InvitationRecord(String id, String codePrefix, String codeHash, String type, Set<String> boundRoles, Set<String> boundPermissions, int maxUses, int usedCount, Instant expiresAt, String createdBy, Instant createdAt) {
+        this(id, codePrefix, codeHash, type, boundRoles, boundPermissions, Set.of(), maxUses, usedCount, expiresAt, createdBy, createdAt);
+    }
+
+    InvitationRecord(String id, String codePrefix, String codeHash, String type, Set<String> boundRoles, Set<String> boundPermissions, Set<String> boundUsernames, int maxUses, int usedCount, Instant expiresAt, String createdBy, Instant createdAt) {
         this.id = id;
         this.codePrefix = codePrefix;
         this.codeHash = codeHash;
         this.type = type;
         this.boundRoles = new LinkedHashSet<>(boundRoles);
         this.boundPermissions = new LinkedHashSet<>(boundPermissions);
+        this.boundUsernames = new LinkedHashSet<>(boundUsernames == null ? Set.of() : boundUsernames);
         this.maxUses = maxUses;
         this.usedCount = usedCount;
         this.expiresAt = expiresAt;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
+    }
+
+    /** 该用户名是否被这张码允许注册（大小写不敏感）。白名单为空则谁都行。 */
+    boolean allowsUsername(String username) {
+        return boundUsernames.isEmpty() || boundUsernames.contains(username == null ? "" : username.toLowerCase(Locale.ROOT));
+    }
+
+    /** 这张码是不是「限定用户名」的 OWNER 码：只有白名单里的账号能看、能管。 */
+    boolean isOwnerBound() {
+        return "OWNER".equals(type);
+    }
+
+    /** 该用户名是否在限定名单里（大小写不敏感）。 */
+    boolean isBoundTo(String username) {
+        return boundUsernames.contains(username == null ? "" : username.toLowerCase(Locale.ROOT));
     }
 }
 

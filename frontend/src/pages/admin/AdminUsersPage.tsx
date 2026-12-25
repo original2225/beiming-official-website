@@ -23,6 +23,7 @@ import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { useAuthStore } from '../../store/authStore'
+import { OPS_CAPABILITIES } from '../../constants/permissions'
 import { getAdminUsers, updateAdminUser, updateUserRoles } from '../../api/modules/admin'
 import type { AdminUserPage, AdminUserView } from '../../types/view-models'
 import type { Role } from '../../types/common'
@@ -72,7 +73,8 @@ export function AdminUsersPage() {
     try {
       await updateUserRoles(u.id, {
         roles: [role],
-        permissions: [],
+        // 设成服主（交接服主）时必须同时带上全部运维能力点，否则新服主操作面是空的。
+        permissions: role === 'OWNER' ? OPS_CAPABILITIES : [],
         reason: reason.trim(),
       })
       setMsg(`已把「${u.username}」设为${ROLE_LABEL[role]}`)
@@ -171,6 +173,7 @@ export function AdminUsersPage() {
                     <option value="USER">玩家</option>
                     <option value="HELPER">管理员</option>
                     <option value="ADMIN">超级管理员</option>
+                    <option value="OWNER">服主</option>
                   </select>
                 )
               },

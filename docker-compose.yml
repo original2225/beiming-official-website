@@ -30,6 +30,8 @@ services:
       # 2026-12-13：线路自动探测默认关闭（否则拿主类当配置类的单元测试会打外网），
       # 只在真实部署里显式打开。关掉这个，状态页会退回「地址已公布 · 实时状态待采集」。
       SERVER_STATUS_PROBE_ENABLED: "true"
+      # 2026-12-24 方案一：删掉 6 月种子账号后不许再自动播种（读库为空也不种）。
+      BEIMING_AUTH_LOCAL_SEED_ENABLED: "false"
     ports:
       # 8135 在 2026-12-02 重启后落进了 Windows 保留段 8113-8212，映射报
       # "bind: An attempt was made to access a socket in a way forbidden by its access permissions"。

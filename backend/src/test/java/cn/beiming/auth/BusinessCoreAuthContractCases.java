@@ -50,6 +50,7 @@ abstract class BusinessCoreAuthContractCases {
             AUTH-INV-CREATE-001 AUTH-INV-CREATE-002 AUTH-INV-CREATE-003 AUTH-INV-CREATE-004 AUTH-INV-CREATE-005 AUTH-INV-CREATE-006 AUTH-INV-CREATE-007 AUTH-INV-CREATE-008 AUTH-INV-CREATE-009 AUTH-INV-CREATE-010 AUTH-INV-CREATE-011
             AUTH-INV-DISABLE-001 AUTH-INV-DISABLE-002 AUTH-INV-DISABLE-003 AUTH-INV-DISABLE-004 AUTH-INV-DISABLE-005 AUTH-INV-DISABLE-006
             AUTH-INV-USAGE-001 AUTH-INV-USAGE-002 AUTH-INV-USAGE-003 AUTH-INV-USAGE-004
+            AUTH-OWNER-INV-001 AUTH-OWNER-INV-002 AUTH-OWNER-INV-003 AUTH-OWNER-INV-004 AUTH-OWNER-INV-005 AUTH-OWNER-INV-006
             AUTH-STATE-001 AUTH-STATE-002 AUTH-STATE-003 AUTH-STATE-004 AUTH-STATE-005 AUTH-STATE-006 AUTH-STATE-007 AUTH-STATE-008 AUTH-STATE-009
             AUTH-SEC-001 AUTH-SEC-002 AUTH-SEC-003 AUTH-SEC-004 AUTH-SEC-005 AUTH-SEC-006 AUTH-SEC-007 AUTH-SEC-008
             """;
@@ -167,7 +168,7 @@ abstract class BusinessCoreAuthContractCases {
         Set<String> mapped = pattern.matcher(TEST_DOCUMENT_COVERAGE).results()
                 .map(java.util.regex.MatchResult::group)
                 .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
-        assertThat(mapped).hasSize(158);
+        assertThat(mapped).hasSize(164);
         assertThat(TEST_DOCUMENT_COVERAGE).contains("AUTH-COM-001", "AUTH-REG-001", "AUTH-LOGIN-001",
                 "AUTH-SESSION-LIST-001", "AUTH-PWD-019", "AUTH-INV-USAGE-004", "AUTH-SEC-008");
     }
@@ -825,6 +826,103 @@ abstract class BusinessCoreAuthContractCases {
         mvc.perform(get("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].rawCode").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("AUTH-OWNER-INV-001/002 owner invitation is owner-only and requires a username whitelist")
+    void ownerInvitationCreateContract() throws Exception {
+        String ownerToken = login("owner");
+        String adminToken = login("admin");
+        List<String> allPermissions = List.of("NODE_READ", "NODE_WRITE", "CONTAINER_OPERATE", "VM_OPERATE",
+                "FILE_MANAGE", "TERMINAL_ACCESS", "HIGH_RISK_APPROVE");
+        Map<String, Object> body = Map.of(
+                "type", "OWNER",
+                "boundRoles", List.of("OWNER"),
+                "boundPermissions", allPermissions,
+                "boundUsernames", List.of("huachan", "x_mie"),
+                "maxUses", 2,
+                "reason", "owner handover");
+
+        // 只有 OWNER 能建 OWNER 码：ADMIN 建回 403/42101
+        performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(adminToken)), body, 403, 42101);
+        // 缺用户名白名单、缺 OWNER 角色、缺权限点都算参数非法
+        performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)),
+                Map.of("type", "OWNER", "boundRoles", List.of("OWNER"), "boundPermissions", allPermissions,
+                        "maxUses", 2, "reason", "x"), 400, 40001);
+        performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)),
+                Map.of("type", "OWNER", "boundRoles", List.of("USER"), "boundPermissions", allPermissions,
+                        "boundUsernames", List.of("huachan"), "maxUses", 2, "reason", "x"), 400, 40001);
+        // 非 OWNER 码不接受 boundUsernames
+        performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)),
+                Map.of("type", "PLAYER", "boundRoles", List.of("USER"), "boundUsernames", List.of("huachan"),
+                        "maxUses", 1, "reason", "x"), 400, 40001);
+
+        JsonNode created = performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)), body, 201);
+        assertThat(created.at("/data/rawCode").asText()).isNotBlank();
+        assertThat(created.at("/data/invitation/type").asText()).isEqualTo("OWNER");
+        assertThat(values(created.at("/data/invitation/boundUsernames"))).containsExactly("huachan", "x_mie");
+        assertThat(values(created.at("/data/invitation/boundRoles"))).containsExactly("OWNER");
+    }
+
+    @Test
+    @DisplayName("AUTH-OWNER-INV-003/004/005/006 owner invitation registration whitelist, visibility and management")
+    void ownerInvitationRegistrationAndVisibility() throws Exception {
+        String ownerToken = login("owner");
+        List<String> allPermissions = List.of("NODE_READ", "NODE_WRITE", "CONTAINER_OPERATE", "VM_OPERATE",
+                "FILE_MANAGE", "TERMINAL_ACCESS", "HIGH_RISK_APPROVE");
+        JsonNode created = performJson(post("/api/v1/auth/admin/invitations").header("Authorization", bearer(ownerToken)),
+                Map.of("type", "OWNER", "boundRoles", List.of("OWNER"), "boundPermissions", allPermissions,
+                        "boundUsernames", List.of("huachan", "x_mie", "x_third"),
+                        "maxUses", 2, "reason", "owner handover"), 201);
+        String rawCode = created.at("/data/rawCode").asText();
+        String invitationId = created.at("/data/invitation/id").asText();
+
+        // 白名单外的用户名拿这张码注册：403/42104，不消耗次数
+        performJson(post("/api/v1/auth/register"), registerBody(rawCode, "outsider_x"), 403, 42104);
+        assertThat(store.invitationUsedCount(rawCode)).isZero();
+        store.resetRegisterAttempts();
+
+        // 白名单内注册：直接 ACTIVE + OWNER 角色
+        JsonNode huachanReg = performJson(post("/api/v1/auth/register"), registerBody(rawCode, "huachan"), 201);
+        assertThat(huachanReg.at("/data/user/status").asText()).isEqualTo("ACTIVE");
+        assertThat(values(huachanReg.at("/data/user/roles"))).containsExactly("OWNER");
+
+        // 新 OWNER 在 /me/invitations 能看到并管理这张码（虽然 createdBy 是原 owner）
+        String newOwnerToken = huachanReg.at("/data/accessToken").asText();
+        mvc.perform(get("/api/v1/auth/me/invitations").header("Authorization", bearer(newOwnerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(invitationId))
+                .andExpect(jsonPath("$.data.items[0].code").value(rawCode))
+                .andExpect(jsonPath("$.data.items[0].boundUsernames[0]").value("huachan"));
+
+        // 普通 ADMIN 看不到这张 OWNER 码（列表被过滤，使用记录也被拒）
+        String adminToken = login("admin");
+        JsonNode adminList = performJson(get("/api/v1/auth/admin/invitations")
+                .header("Authorization", bearer(adminToken))
+                .param("pageSize", "100"), 200);
+        for (JsonNode item : adminList.at("/data/items")) {
+            assertThat(item.path("type").asText()).isNotEqualTo("OWNER");
+            assertThat(item.path("id").asText()).isNotEqualTo(invitationId);
+        }
+        mvc.perform(get("/api/v1/auth/admin/invitations/" + invitationId + "/usage-records")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(42001));
+
+        // 第二个人用完额度 → EXHAUSTED；第三个白名单名字拿它注册 → 43114
+        JsonNode xmieReg = performJson(post("/api/v1/auth/register"), registerBody(rawCode, "x_mie"), 201);
+        assertThat(xmieReg.at("/data/user/roles/0").asText()).isEqualTo("OWNER");
+        performJson(post("/api/v1/auth/register"), registerBody(rawCode, "x_third"), 409, 43114);
+
+        // 用完的 OWNER 码：白名单里的 OWNER 账号可以停用它（管理口径归白名单账号）
+        String xmieToken = xmieReg.at("/data/accessToken").asText();
+        mvc.perform(patch("/api/v1/auth/admin/invitations/" + invitationId + "/disable")
+                        .header("Authorization", bearer(xmieToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("reason", "handover done"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DISABLED"));
     }
 
     @Test

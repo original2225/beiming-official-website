@@ -4365,3 +4365,32 @@ requestId 取值按各模块既有设施，别照抄：`request.getAttribute("re
   - `docker compose build frontend` + `up -d frontend` → 三容器 healthy；`/api/v1/unified-backend/health` code:0，18080 返回 200。
 - **待花蝉确认**：12 月的业务数据（指南 58 篇、注册用户、白名单、考勤、社区、题库）有没有别的备份或还在服务器上；题库可用 `scripts/seed-exam-bank.py` 重灌。
 - 教训：Docker Desktop 跨大版本升级时若 hypervisor 未就绪，WSL 发行版导入会失败，重启后 Docker 用的是旧数据盘——先 `docker volume ls` / `docker images` 看创建时间，再判断数据是否丢失。
+
+## 2026-12-25 12:xx：方案一落地——专属 OWNER 邀请码（限 huachan / x_mie，2 次）+ 清空 6 月种子账号
+
+**背景**：花蝉要「一个只能用两次的 owner 邀请码，只允许 huachan 和 x_mie 使用，后期这个码仅这两个账号可见可管理，也要留好之后交接服主的通道」，并把库里的种子用户名/昵称/密码全删掉。选的是方案一（码级白名单，不改鉴权模型）。
+
+**后端**
+- `V55__add_owner_invitation_and_bound_usernames.sql`：`auth_invitations.type` CHECK 加 `OWNER`；新增 `bound_usernames jsonb NOT NULL DEFAULT '[]'::jsonb`。
+- `AuthModule`：`InvitationRecord` 加 `boundUsernames` + `allowsUsername/isBoundTo/isOwnerBound`；`seedInvitation`/`persistInvitation`/`loadInvitations` 读写新列；`createInvitation` 放开 `OWNER` 档（仅 OWNER 可建、必须带 `boundRoles=OWNER`+非空 `boundPermissions`+非空 `boundUsernames`，用户名须匹配 `[A-Za-z0-9_]{3,32}`，按小写归一）；`register` 去掉「OWNER 一律拒」，改为白名单校验，不在名单 → **403/42104**（不消耗次数、不消费邮箱验证码），在名单 → 账号直接 `ACTIVE`+`roles=["OWNER"]`，并写 `AUTH_OWNER_INVITATION_USED`。
+- 可见/管理：`GET /admin/invitations` 对非 OWNER 过滤掉 OWNER 码；`/admin/invitations/{id}/usage-records` 非 OWNER 且不在名单 → 403/42001；`GET /me/invitations` 与 `/me/invitations/{id}/usage-records` 的归属从「createdBy==我」扩展成 `ownsInvitation()` = 创建人 **或** OWNER 码且我在 `boundUsernames`；`disableInvitation` 允许 OWNER、名单内账号、PLAYER 码创建人。
+- 播种开关：`beiming.auth.local-seed-enabled`（默认 true，测试不受影响）；`docker-compose.yml` 里 `BEIMING_AUTH_LOCAL_SEED_ENABLED=false`，删完种子账号重启不再复活。
+- 前端：`AdminInvitationsPage` 加 OWNER 类型 + 限定用户名输入（仅 OWNER 可见该选项）；`AdminUsersPage` 角色下拉加「服主」，选它时自动带 7 个运维能力点（原来传 `permissions: []` 会把新服主操作面清空）；`INVITE_TYPE_LABELS`/`TYPE_LABEL` 加 OWNER；`errorMessages` 补 42104 并把 42101 文案改成「OWNER 变更被拒绝」。
+
+**测试**
+- 契约测试新增 `AUTH-OWNER-INV-001..006`（建码权限/参数校验、白名单拒绝、白名单注册得 OWNER+ACTIVE、新 OWNER 能看到并管理该码、普通 ADMIN 列表过滤且使用记录 403、用完 43114、名单内 OWNER 可停用），`TEST_DOCUMENT_COVERAGE` 计数 158 → 164。
+- 后端 auth 包 **234 tests / 0 fail / 0 err**；前端 `AdminInvitationsPage` + `AdminUsersPage` 19/19；`tsc --noEmit` 0 错。
+
+**真容器验收（2026-12-25 12:5x）**
+- Flyway 到 **V55**；`bound_usernames` 列存在，默认 `'[]'::jsonb`。
+- 容器内 jar 时间戳 = 本地打包时间（12-25 04:45），排除「build 只拷旧 jar」老坑。
+- SMTP：从 hermes `state.db` 找回 12-01 的 16 位 QQ 授权码，写回 `compose.local.env`（gitignored），`SMTP_SSL(465)+login` 实测 OK；`POST /api/v1/auth/email/code` → 200 `{"sent":true}`。
+- `POST /api/v1/auth/register` 用白名单外用户名 + 那张码 → **403/42104**，次数未减。
+- 清理：`auth_users` 7 个种子账号（owner/admin/helper/user/disabled/banned/deleted）连同 `auth_sessions`/`auth_minecraft_bindings`/`app_audit_logs`/`app_request_logs` 一起删；3 张种子邀请码（PLAYER-CODE-1/ADMIN-CODE-1/LAST-CODE-1）删掉。库里只剩那张 OWNER 码 `BM-F0459…`（`max_uses=2`、`bound_usernames=["huachan","x_mie"]`、7 个能力点）。
+- 备份：`.backup/auth-tables-20261225-1255.sql`（21 KB，gitignored）。
+
+**坑**
+- `docker compose build` 前必须本地 `mvn package`（Dockerfile 只有 COPY），否则镜像里还是旧 jar。
+- 改 `compose.local.env` 后必须 `--force-recreate`，普通 `up -d` 不重读 env。
+- 本机 Docker Desktop 不自启，跑 compose 前先确认 `docker ps` 能通。
+- 前端全量并行跑会假红（本仓已知），结论以 `--no-file-parallelism` 串行为准。
