@@ -4394,3 +4394,36 @@ requestId 取值按各模块既有设施，别照抄：`request.getAttribute("re
 - 改 `compose.local.env` 后必须 `--force-recreate`，普通 `up -d` 不重读 env。
 - 本机 Docker Desktop 不自启，跑 compose 前先确认 `docker ps` 能通。
 - 前端全量并行跑会假红（本仓已知），结论以 `--no-file-parallelism` 串行为准。
+
+## 2026-12-25 14:50：接手 GitHub PR #3 —— 只摘 9 个前端提交，整分支不能合
+
+花蝉 12-25 交代「每次开工前 / 接手北冥项目都先看有没有新提交或新 PR」。查下来：
+PR #1/#2 已合，**PR #3 OPEN**（作者 `moseskong0715`，来自 fork）。
+
+**为什么不能整条合**（试合并验证过）：
+- base 不是 `main`，是 `feat/resource-drive-backend`（`508d0c0`）。那个分支上还挂着 13 个
+  resource/云盘后端提交（`DriveClient`、`resource_drive_bindings`、`resourceDrive.ts` 等），
+  云盘后端本身还没进 main，合并会一并带进来 22 个提交。
+- 迁移号重号：分支的 `V55__resource_drive_node.sql` 与 main 已有的 V55 撞号，Flyway 启动即失败。
+- 分支的 `V56__purge_resource_data.sql` 会 `DELETE` 现网 **28 条 resource_items / 27 版本 /
+  26 入口**，属于不可逆数据清空。
+- 无 CI 检查、无 review。
+
+**做法**：PR #3 自己的 9 个提交一个都没碰 resource/drive（`git diff 508d0c0 pull/3/head --name-only`
+里没有任何 resource/drive 文件），是纯前端。于是把这 9 个提交 cherry-pick 到 main，
+逐个保留原作者与提交信息，没有冲突。
+
+**它依赖的后端端点 main 上都有**（已核）：`/api/v1/follows/me/following|followers`、
+`/follows/me/members/{id}/follow`、`/community/me/comments/{commentId}/like|reports`，
+`FollowsModule`、`follows.ts`、`V52__create_follows_table.sql` 早已在 main。
+
+**验证**：`tsc --noEmit` 通过；前端串行全量 **107 文件 / 610 测试全绿**；后端全量 **1024 测试全绿**。
+合并后 main `fb5506e`，已 push。PR #3 已留言说明并关闭。
+
+**坑**
+- `git worktree add` 后 `--force` 删不掉时（Windows 文件占用），`git worktree prune` 即可，
+  分支本身用 `git branch -D` 清。
+- 调原生 `java` 时 MSYS 路径 `/c/...` 不认，`-classpath`/`-Dmaven.home` 必须写 `C:/...`，
+  否则报 `找不到或无法加载主类 org.codehaus.plexus.classworlds.launcher.Launcher`。
+- 这个 base 分支的 13 个提交仍待评审：云盘后端要不要上、`V56` 清空资源数据是否同意，
+  需要花蝉拍板后才能动。
