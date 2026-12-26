@@ -1933,6 +1933,17 @@ nav.bm-nav:not(.bm-nav-overlay) {
     min-width: 0;
   }
 
+  /* 框选中禁掉整页文本选择与光标变化（2026-11-30 云盘框选的第 ② 条）：
+     只在拖动期间挂 body 类，松手就摘 —— 平时要保留正常的复制能力。 */
+  body.mq-dragging {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  body.mq-dragging * {
+    cursor: default !important;
+  }
+
   /* 纵深位移比上浮稍长一点：横向 18px 在 240ms 内比纵向 6px 更容易被看见，
      时长给到 280ms 才不显得急。 */
   .content-swap--deeper {

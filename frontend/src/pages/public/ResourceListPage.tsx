@@ -5,8 +5,8 @@
  * 版本在 `latestVersion.versionName`、是否可下载看 `downloadAvailable`。
  * 下载次数在 `downloads`（后端 2026-12-05 起从 resource_download_records 聚合），0 次时不显示。
  */
-import { useCallback, useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CheckSquare, Download, Grid2X2, LayoutList, Search } from 'lucide-react'
 import { withVersionPrefix } from '../../components/content/format'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LibraryShell } from '../../components/library/LibraryShell'
@@ -28,6 +28,8 @@ import { ResourceCreateDrawer } from '../../components/resource/ResourceCreateDr
 import type { ResourceSummary } from '../../types/domain'
 import type { PageResult } from '../../types/api'
 import { leadSentence } from '../../lib/leadText'
+import { readFlag, writeFlag } from '../../utils/persistedFlag'
+import { cn } from '../../utils/cn'
 
 export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   CLIENT_PACK: '客户端整合',
@@ -46,6 +48,9 @@ export const VISIBILITY_LABEL: Record<string, string> = {
   MEMBER_ONLY: '仅成员',
   ADMIN_ONLY: '仅管理员',
 }
+
+/** 列表 / 宫格视图偏好。persistedFlag 只存布尔，所以存「是否宫格」。 */
+const GRID_KEY = 'library_resource_grid'
 
 /** 没有封面时占位用的印章字——取资源类型的第一层含义，比空白或随机字母好认。 */
 const TYPE_SEAL: Record<string, string> = {
@@ -103,6 +108,23 @@ export function ResourceListPage() {
   const [creating, setCreating] = useState(false)
   /** 拖动归类后的提示。资源和分类都异步，用户需要一句话确认「刚才那一下生效了」。 */
   const [dropNotice, setDropNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  /** 列表 / 宫格视图。落盘的理由同左栏折叠：这是「我这台机器习惯怎么用」。 */
+  const [grid, setGrid] = useState(() => readFlag(GRID_KEY, false))
+  /**
+   * 框选（2026-12-26）。存的是 resourceId 集合。
+   *
+   * 为什么要自己算矩形而不是用现成的复选框列表：云盘那套的核心手感是
+   * 「在空白处按住拖一个框，框到谁选谁」。用复选框只能一个个点，长列表很慢。
+   * 但框选本身不改数据、没有后端接口，纯粹是界面层选择态 —— 批量操作要有
+   * 后端契约才能上线，所以这里只做「选中」和「看清选了哪些」，
+   * 不摆一个点了没反应的「批量下载」按钮。
+   */
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const surfaceRef = useRef<HTMLDivElement | null>(null)
+  const dragStart = useRef<{ x: number; y: number; additive: boolean } | null>(null)
+  /** 框选刚收尾时置 true，让紧随其后的 click 自己消费一次（见上面第 ③ 条）。 */
+  const mqMoved = useRef(false)
   const role = useAuthStore((state) => state.user?.role)
   const canAdmin = role === 'ADMIN' || role === 'OWNER'
   const navigate = useNavigate()
@@ -123,6 +145,76 @@ export function ResourceListPage() {
   }
   const { page, pageSize, goTo, reset } = usePagination({ defaultPageSize: 12 })
   const { data, loading, error, run } = useRequest<PageResult<ResourceSummary>>()
+
+  /**
+   * 框选三件套（2026-11-30 在云盘那边踩出来的，缺一个就坏）：
+   *   ① 起手必须在空白处 —— 点在行上放行，否则「拖已选中的行去别处」会变成框选；
+   *   ② preventDefault + body 挂类 —— 只做前者选区可能已经开始，只做后者会禁掉整页复制；
+   *   ③ 松手后浏览器补发的那次 click 要吞掉 —— 不吞的话刚框中的行会被 toggle 掉，
+   *      现象是「框选完少选一个」。
+   */
+  const rowPick = (resourceId: string, additive: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(additive ? prev : [])
+      if (prev.has(resourceId) && additive) next.delete(resourceId)
+      else next.add(resourceId)
+      return next
+    })
+  }
+
+  const onSurfaceMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    // ① 点在行/链接/按钮上放行
+    if ((event.target as HTMLElement).closest('[data-resource-row], a, button')) return
+    if (event.button !== 0) return
+    // ② 防止原生文本选择
+    event.preventDefault()
+    document.body.classList.add('mq-dragging')
+    const additive = event.ctrlKey || event.metaKey || event.shiftKey
+    dragStart.current = { x: event.clientX, y: event.clientY, additive }
+    if (!additive) setSelected(new Set())
+    setMarquee({ x: event.clientX, y: event.clientY, w: 0, h: 0 })
+  }
+
+  useEffect(() => {
+    const onMove = (event: MouseEvent) => {
+      const start = dragStart.current
+      if (!start) return
+      const left = Math.min(start.x, event.clientX)
+      const top = Math.min(start.y, event.clientY)
+      const width = Math.abs(event.clientX - start.x)
+      const height = Math.abs(event.clientY - start.y)
+      setMarquee({ x: left, y: top, w: width, h: height })
+      // 命中判定：每次移动都重算，不做增量（行数最多一页 12 个，重算比维护状态简单可靠）
+      if (width < 4 && height < 4) return
+      const hits = new Set<string>()
+      document.querySelectorAll<HTMLElement>('[data-resource-row]').forEach((element) => {
+        const rect = element.getBoundingClientRect()
+        const overlaps = rect.left < left + width && rect.right > left
+          && rect.top < top + height && rect.bottom > top
+        if (overlaps) {
+          const id = element.dataset.resourceRow
+          if (id) hits.add(id)
+        }
+      })
+      setSelected((prev) => new Set(start.additive ? [...prev, ...hits] : [...hits]))
+    }
+    const onUp = () => {
+      if (!dragStart.current) return
+      dragStart.current = null
+      document.body.classList.remove('mq-dragging')
+      setMarquee(null)
+      // ③ 标记「这次松手是框选收尾」，让紧随其后的 click 自己消费掉一次
+      mqMoved.current = true
+      window.setTimeout(() => { mqMoved.current = false }, 0)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.classList.remove('mq-dragging')
+    }
+  }, [])
 
   useEffect(() => {
     getResourceCategories()
@@ -273,6 +365,34 @@ export function ResourceListPage() {
                 清除筛选
               </button>
             )}
+            <div className="ml-auto flex items-center gap-2">
+              {selected.size > 0 && (
+                <span className="flex items-center gap-1.5 text-xs text-indigo" role="status">
+                  <CheckSquare size={13} aria-hidden />
+                  已选 {selected.size} 项
+                  <button
+                    type="button"
+                    onClick={() => setSelected(new Set())}
+                    className="text-text-muted hover:text-foreground"
+                  >
+                    取消
+                  </button>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !grid
+                  setGrid(next)
+                  writeFlag(GRID_KEY, next)
+                }}
+                aria-label={grid ? '切换为列表视图' : '切换为宫格视图'}
+                title={grid ? '列表视图' : '宫格视图'}
+                className="grid h-7 w-7 place-items-center rounded-[6px] border border-rim text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
+              >
+                {grid ? <LayoutList size={14} /> : <Grid2X2 size={14} />}
+              </button>
+            </div>
           </div>
         }
       >
@@ -332,7 +452,85 @@ export function ResourceListPage() {
       )}
 
       {!loading && !error && data && data.items.length > 0 && (
-        <div className="overflow-x-auto">
+        <div
+          ref={surfaceRef}
+          onMouseDown={onSurfaceMouseDown}
+          className={cn('relative select-none', marquee && 'cursor-crosshair')}
+        >
+          {/* 框选矩形：fixed + 视口坐标，pointer-events:none 压过列表。
+              配色走淡墨而不是系统蓝 —— 纯蓝块看起来像浏览器自带控件。 */}
+          {marquee && (
+            <div
+              aria-hidden
+              className="pointer-events-none fixed z-40 rounded-[2px] border border-indigo/50 bg-indigo/[0.07]"
+              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+            />
+          )}
+
+          {grid ? (
+            <div className="grid grid-cols-2 gap-3 pb-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {data.items.map((resource) => {
+                const picked = selected.has(resource.resourceId)
+                return (
+                  <div
+                    key={resource.resourceId}
+                    data-resource-row={resource.resourceId}
+                    className={cn(
+                      'group cursor-grab overflow-hidden rounded-[8px] border bg-surface-light transition-colors active:cursor-grabbing',
+                      picked ? 'border-indigo ring-1 ring-indigo/40' : 'border-rim hover:border-rim-active',
+                    )}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(RESOURCE_DRAG_MIME, resource.resourceId)
+                      event.dataTransfer.effectAllowed = 'move'
+                    }}
+                  >
+                    <Link
+                      to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
+                      state={{ title: resource.title }}
+                      className="block"
+                      onClick={(event) => {
+                        if (mqMoved.current) { event.preventDefault(); mqMoved.current = false }
+                      }}
+                    >
+                      <div className="grid h-28 place-items-center overflow-hidden bg-rice-50/40">
+                        {resource.coverUrl ? (
+                          <img src={resource.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="font-display text-2xl text-ochre" aria-hidden>
+                            {TYPE_SEAL[resource.type ?? ''] ?? '资'}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                    <div className="space-y-1 p-2">
+                      <Link
+                        to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
+                        state={{ title: resource.title }}
+                        className="block truncate text-xs font-medium text-text-primary group-hover:text-indigo"
+                        title={resource.title}
+                        onClick={(event) => {
+                          if (mqMoved.current) { event.preventDefault(); mqMoved.current = false }
+                        }}
+                      >
+                        {resource.title}
+                      </Link>
+                      <div className="flex items-center justify-between text-[11px] text-text-muted">
+                        <span className="truncate">{resource.type ? (RESOURCE_TYPE_LABEL[resource.type] ?? resource.type) : '—'}</span>
+                        {resource.downloadAvailable && (
+                          <span className="flex shrink-0 items-center gap-0.5 text-jade">
+                            <Download size={11} aria-hidden />
+                            {resource.downloads > 0 ? resource.downloads.toLocaleString() : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+          <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-separate border-spacing-y-1.5 text-left">
             <thead>
               <tr className="text-[13px] text-text-muted">
@@ -350,8 +548,20 @@ export function ResourceListPage() {
               {data.items.map((resource) => (
                 <tr
                   key={resource.resourceId}
-                  className="group cursor-grab active:cursor-grabbing"
+                  data-resource-row={resource.resourceId}
+                  className={cn(
+                    'group cursor-grab active:cursor-grabbing',
+                    selected.has(resource.resourceId) && '[&>td]:!border-indigo/50 [&>td]:bg-indigo/[0.06]',
+                  )}
                   draggable
+                  onClick={(event) => {
+                    // ③ 框选刚收尾：吞掉这次补发的 click，否则刚框中的行会被 toggle 掉
+                    if (mqMoved.current) { event.preventDefault(); event.stopPropagation(); mqMoved.current = false; return }
+                    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                      event.preventDefault()
+                      rowPick(resource.resourceId, true)
+                    }
+                  }}
                   onDragStart={(event) => {
                     // 拖到左栏分类上就改成那一类（2026-12-26）。
                     // 用自定义 MIME，落点才分得清「拖资源」和「拖一段文字」。
@@ -421,6 +631,8 @@ export function ResourceListPage() {
               ))}
             </tbody>
           </table>
+          </div>
+          )}
         </div>
       )}
 
