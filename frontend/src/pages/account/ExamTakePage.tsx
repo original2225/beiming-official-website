@@ -153,6 +153,8 @@ export function ExamTakePage() {
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
   const dirty = useRef(false)
+  /** 单选自动翻页的计时器句柄：翻页/卸载时要清掉，否则连点两题会叠两个 setTimeout。 */
+  const autoAdvance = useRef<number | null>(null)
 
   const questions = useMemo(() => data?.questions ?? data?.items ?? [], [data])
   const { text: clockText, left: clockLeft, urgent } = useCountdown(data?.expiresAt)
@@ -201,6 +203,29 @@ export function ExamTakePage() {
     setAnswers((current) => ({ ...current, [questionId]: next }))
   }, [])
 
+  /**
+   * 选中一个选项。
+   *
+   * 单选题 / 判断题（2026-12-26 花蝉：「选好后自动跳转」）：选完停 240ms 再翻到下一题。
+   * 为什么不是立刻跳：单选点一下就有结果，瞬间换页会让人怀疑「我是不是点错了」，
+   * 240ms 刚好够看到选中态和勾，又不会拖沓。已经是最后一题就停在原地——自动跳出去
+   * 等于替考生交卷，那不行。
+   */
+  const AUTO_ADVANCE_MS = 240
+  /**
+   * 手动翻页/跳题入口统一走这里：先清掉待执行的自动翻页计时器。
+   *
+   * 不清的话会出现连环跳：点了选项 A（排一个 240ms 后翻页），人马上点了「上一题」，
+   * 240ms 后那次自动翻页照样执行，结果从"上一题"又被往前顶一格——用户会觉得页面在抢控制权。
+   */
+  const goToQuestion = useCallback((next: number) => {
+    if (autoAdvance.current !== null) {
+      window.clearTimeout(autoAdvance.current)
+      autoAdvance.current = null
+    }
+    setActive(Math.max(0, Math.min(questions.length - 1, next)))
+  }, [questions.length])
+
   const toggleOption = (question: ExamQuestion, optionId: string) => {
     const current = answers[question.questionId] ?? emptyAnswer()
     if (question.type === 'MULTIPLE_CHOICE') {
@@ -211,7 +236,26 @@ export function ExamTakePage() {
       return
     }
     setAnswer(question.questionId, { ...current, selectedOptionIds: [optionId] })
+    // 单选/判断：答完自动翻页（最后一题不跳，否则等于替人交卷）
+    const hasNext = active < questions.length - 1
+    if (hasNext && !autoAdvance.current) {
+      autoAdvance.current = window.setTimeout(() => {
+        autoAdvance.current = null
+        setActive((i) => Math.min(questions.length - 1, i + 1))
+      }, AUTO_ADVANCE_MS)
+    }
   }
+
+  /**
+   * 组件卸载时清掉待执行的自动翻页（交完卷跳走、直接关页都会卸载）。
+   * 不清的话定时器仍会 fire 一次 setActive，在已卸载的组件上更新状态。
+   */
+  useEffect(() => () => {
+    if (autoAdvance.current !== null) {
+      window.clearTimeout(autoAdvance.current)
+      autoAdvance.current = null
+    }
+  }, [])
 
   const answerPayload = useCallback(
     () =>
@@ -474,7 +518,7 @@ export function ExamTakePage() {
 
           <div className="flex items-center justify-between border-t border-ink/10 px-5 py-3">
             <button
-              onClick={() => setActive((i) => Math.max(0, i - 1))}
+              onClick={() => goToQuestion(active - 1)}
               disabled={active === 0}
               className="flex items-center gap-1 text-xs text-ochre hover:text-indigo
                 disabled:cursor-not-allowed disabled:opacity-40"
@@ -495,7 +539,7 @@ export function ExamTakePage() {
               </button>
             ) : (
               <button
-                onClick={() => setActive((i) => Math.min(questions.length - 1, i + 1))}
+                onClick={() => goToQuestion(active + 1)}
                 className="flex items-center gap-1 text-xs text-ochre hover:text-indigo"
               >
                 下一题
@@ -513,7 +557,7 @@ export function ExamTakePage() {
             return (
               <button
                 key={item.questionId}
-                onClick={() => setActive(index)}
+                onClick={() => goToQuestion(index)}
                 aria-current={current ? 'true' : undefined}
                 className={`h-7 w-7 text-[11px] tabular-nums ${
                   current
