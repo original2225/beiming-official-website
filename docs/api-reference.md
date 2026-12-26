@@ -1104,6 +1104,36 @@ PostgreSQL 是 `attendance` 正式持久化验收依据。成功写接口必须�
 
 `material` 当前同样只完成接口、契约测试和依赖降级边界，尚未进入正式 PostgreSQL 持久化阶段：迁移目录没有 `material` 迁移，运维摘要自报 `productionGaps` 包含 `PERSISTENT_STORAGE_NOT_ENABLED`、`REAL_AUTH_ADAPTER_NOT_ENABLED`、`REAL_PROFILE_ADAPTER_NOT_ENABLED`、`REAL_NOTIFICATION_ADAPTER_NOT_ENABLED`、`REAL_OBJECT_STORAGE_NOT_ENABLED` 和 `GATEWAY_INTERNAL_SIGNATURE_NOT_ENABLED`。正式验收必须在补齐 Flyway 迁移、真实对象存储适配和真实 HTTP 加 SQL 校验后重新完成。
 
+## drive-mount 模块接口
+
+`drive-mount` 由 `business-core` 承载，路径前缀为 `/api/v1/drive-mounts`，负责把外部网盘（当前只接 OneDrive 个人盘）以**只读盘位**的形式挂进云盘，供资源库页面浏览目录和下载文件。
+
+**核心边界（与 `resource`、`material` 的分工）**：盘位里的文件**不落本地库**——`drive-mount` 不建 `drv_node` 树、不复制文件内容、不保存文件元数据快照；浏览时实时向外部盘查询，下载时实时转发。因此盘位里的条目没有 `resourceId`，不能出现在 `GET /api/v1/resources` 里，也不能被打包下载或加进 `resource_download_records`。`resource` 继续负责「已登记的资源条目」，盘位负责「外部盘上的原始文件」，两者是并列的两个浏览入口。
+
+**文件层是 rclone 的 HTTP 远程控制（`rclone rcd`），后端只做反向代理**。这一条是硬约束，不是实现细节：Microsoft Graph 的 `refresh_token` 属于**机密客户端**，换新 `access_token` 时必须带 `client_secret`（2026-12-26 实测回来 `AADSTS70002: must include a 'client_secret'`），而没有自己的 Azure 应用就拿不到这个 secret。因此后端**不得**自行调 Graph、**不得**自己实现 token 刷新、**不得**在库或代码里保存 `access_token` / `refresh_token`。token 的持有与刷新全部交给 rclone 进程（它的 `onedrive` backend 自带刷新逻辑），后端只按路径转发请求。
+
+rclone 一侧的部署要求：必须开 `--rc-serve`（否则文件流端点 404）、必须开 `--rc-user` / `--rc-pass` 的 Basic 认证（**实测**：未认证请求 rclone 会校验 Host 头，只认 localhost，容器里的后端访问 `host.docker.internal:5572` 会直接 403）、必须 `--rc-addr 0.0.0.0:5572` 让容器连得到。后端读这三个环境变量：`DRIVE_MOUNT_RCLONE_BASE_URL`、`DRIVE_MOUNT_RCLONE_USER`、`DRIVE_MOUNT_RCLONE_PASSWORD`（对应 `drive-mount.rclone.*`）。**凭据只放环境变量，不进仓库、不进镜像、不进响应。** 盘位配置走 `DRIVE_MOUNT_REMOTES`，形如 `mountId|label|visibility|root;…`；不配时默认一条 `onedrive|OneDrive|PUBLIC|`。
+
+盘位状态包括 `ACTIVE`、`DISABLED` 和 `UNAVAILABLE`。`DISABLED` 由管理员关闭；`UNAVAILABLE` 表示上游 rclone 或外部盘不可达（凭据过期、网络不通、限流），此时读接口返回依赖错误，**不得自愈重试**——这属于缺凭据或上游故障，要直接报给人，不要当成网络抖动写回归代码。
+
+接口包括 `GET /`、`GET /{mountId}/quota`、`GET /{mountId}/entries` 和 `GET /{mountId}/content`。
+
+`GET /` 返回当前操作者可见的盘位列表，字段包括 `mountId`、`label`、`provider`、`status`、`readOnly`、`visibility`、`rootLabel` 和 `lastCheckedAt`。`provider` 当前固定为 `ONEDRIVE_PERSONAL`。公开读取不要求登录，只返回 `visibility=PUBLIC` 的盘位；`AUTHENTICATED` 盘位要求登录；`MEMBER_ONLY` 盘位要求 profile 成员状态为 `ACTIVE` 或 `INACTIVE`。**响应不得包含 `access_token`、`refresh_token`、`client_secret`、`drive_id`、rclone 远程名、rclone 监听地址或任何上游凭据。**
+
+`GET /{mountId}/quota` 返回 `mountId`、`totalBytes`、`usedBytes`、`freeBytes` 和 `checkedAt`。上游不支持配额时 `totalBytes` / `freeBytes` 返回 `null`，不得报错。
+
+`GET /{mountId}/entries` 支持 `path`（相对盘位根的 POSIX 路径，缺省为空表示根目录）和 `sort`（`name_asc`、`name_desc`、`size_asc`、`size_desc`、`modified_asc`、`modified_desc`，缺省 `name_asc`）。返回字段包括 `mountId`、`path`、`parentPath`、`entries` 和 `truncated`。每个条目字段包括 `name`、`path`、`isDir`、`sizeBytes`、`mimeType`、`modifiedAt`、`childCount`（仅目录，未知时为 `null`）和 `unsupported`（布尔，`true` 表示该条目存在但无法浏览，见下）。**`path` 必须做穿越防护**：拒绝含 `..` 段、绝对路径、盘符或反斜杠的输入，规范化后仍须落在盘位根之内，否则返回 `400/43801`。
+
+`GET /{mountId}/content` 以字节流返回文件内容，支持 `Range` 请求（返回 `206` 与 `Content-Range`，供视频拖动进度和断点续传），响应头 `Content-Type` 取上游 MIME、`Content-Length` 取实际长度，并带 RFC 5987 的 `Content-Disposition`（中文文件名用 `filename*=UTF-8''…`）。**这是唯一下载入口，不签发第三方直链**：实测 `rclone link` 只给 `1drv.ms` 分享短链并明确提示 `Don't know how to convert share link to direct link`，直接甩给浏览器会变成分享页而不是文件。因此下载带宽走本服务。
+
+**`Personal Vault`（个人保管库）必须显式标为不支持**：微软 Graph 列不出其内容（实测 `invalidRequest: invalidResourceId: ObjectHandle is Invalid`）。该条目在 `entries` 里照常返回 `isDir=true` 且 `unsupported=true`，前端据此显示「个人保管库不支持浏览」的说明，**不得让它表现成 404 或整目录报错**——否则一次列举失败会把整个盘位打空。
+
+错误码：路径非法 `400/43801`，字段校验失败 `400/40001`，排序非法 `400/40003`，未登录 `401/41000`，角色或成员状态不足 `403/42001`，盘位不存在 `404/43800`，路径不存在 `404/43802`，盘位已禁用 `409/43811`，只读盘位执行写操作 `409/43810`，auth 依赖不可用或超时或结构不兼容分别 `502/46600`、`504/46601`、`502/46602`，profile 依赖不可用或超时或结构不兼容分别 `502/46610`、`504/46611`、`502/46612`，上游盘不可用或超时或凭据失效分别 `502/46830`、`504/46831`、`502/46832`，模块内部错误 `500/51800`，审计写入失败 `500/51801`。
+
+写操作在本次交付内**一律不实现**（`readOnly` 恒为 `true`），出现任何写意图返回 `409/43810`。后续若开写，必须作为本模块的新变更单独走「补文档 → 补红测试 → 改实现」的闭环，不得直接放开。
+
+验收口径：契约测试用 `MockMvc` + 可替换的上游客户端桩，覆盖目录列举、路径穿越拒绝、`Personal Vault` 的 `unsupported` 标记、`Range` 分段、盘位不可用时的错误码，**并断言响应体不含任何凭据字段**。真实 OneDrive 端到端（真实列举、真实下载、真实配额）在容器环境用真实 rclone 进程验证，记录在 `PROJECT_MEMORY.md`；本地无代理时上游不可达属预期，不得用假数据冒充通过。
+
 ## online-map 模块接口
 
 `online-map` 由 `portal-core` 承载，路径前缀为 `/api/v1/online-map`，负责在线地图 provider、世界、图层、marker、区域、嵌入配置和健康快照，共 34 个路由。公开读取接口不要求登录，只返回 `publicVisible=true` 的 provider、世界、图层、marker 和区域。后台读取接口要求 `HELPER`、`ADMIN` 或 `OWNER`；后台写接口要求 `ADMIN` 或 `OWNER`；provider 健康刷新等运维动作要求 `NODE_WRITE` 能力点，高风险动作要求 `HIGH_RISK_APPROVE` 并带二次确认，否则返回 `403/42003`。`GET /admin/ops/summary` 要求 `OWNER`。

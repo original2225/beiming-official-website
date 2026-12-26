@@ -49,7 +49,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
                 "cn.beiming.portalcore",
                 "cn.beiming.guide",
                 "cn.beiming.material",
-                "cn.beiming.onlinemap"
+                "cn.beiming.onlinemap",
+                "cn.beiming.drivemount"
         },
         nameGenerator = FullyQualifiedAnnotationBeanNameGenerator.class,
         excludeFilters = @ComponentScan.Filter(
