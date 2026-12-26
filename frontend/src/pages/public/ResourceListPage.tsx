@@ -52,6 +52,22 @@ export const VISIBILITY_LABEL: Record<string, string> = {
 /** 列表 / 宫格视图偏好。persistedFlag 只存布尔，所以存「是否宫格」。 */
 const GRID_KEY = 'library_resource_grid'
 
+/**
+ * 排序（2026-12-26）。后端 `GET /api/v1/resources` 早就支持 `sort`，
+ * 公开接口的允许集合是 publishedAt_desc / updatedAt_desc / title_asc / downloadUpdatedAt_desc
+ * （`ResourceModule.publicResources` 里 requireSort 白名单）—— 前端一直没接，
+ * 所以列表只能按默认的发布时间倒序看。这里把这四个接出来。
+ *
+ * 只放后端认的值：自己编一个逗号会被 400/40003 invalid sort 顶回来。
+ */
+const SORT_OPTIONS = [
+  { value: 'publishedAt_desc', label: '最近发布' },
+  { value: 'updatedAt_desc', label: '最近更新' },
+  { value: 'downloadUpdatedAt_desc', label: '最近有下载' },
+  { value: 'title_asc', label: '名称 A→Z' },
+] as const
+type ResourceSort = (typeof SORT_OPTIONS)[number]['value']
+
 /** 没有封面时占位用的印章字——取资源类型的第一层含义，比空白或随机字母好认。 */
 const TYPE_SEAL: Record<string, string> = {
   CLIENT_PACK: '整',
@@ -110,6 +126,7 @@ export function ResourceListPage() {
   const [dropNotice, setDropNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   /** 列表 / 宫格视图。落盘的理由同左栏折叠：这是「我这台机器习惯怎么用」。 */
   const [grid, setGrid] = useState(() => readFlag(GRID_KEY, false))
+  const [sort, setSort] = useState<ResourceSort>('publishedAt_desc')
   /**
    * 框选（2026-12-26）。存的是 resourceId 集合。
    *
@@ -238,9 +255,10 @@ export function ResourceListPage() {
         keyword: keyword || undefined,
         type: type || undefined,
         categoryId: categoryId || undefined,
+        sort,
       }),
     )
-  }, [run, page, pageSize, keyword, type, categoryId])
+  }, [run, page, pageSize, keyword, type, categoryId, sort])
 
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault()
@@ -283,6 +301,7 @@ export function ResourceListPage() {
             keyword: keyword || undefined,
             type: type || undefined,
             categoryId: categoryId || undefined,
+            sort,
           }),
         )
       } catch (err) {
@@ -366,6 +385,21 @@ export function ResourceListPage() {
               </button>
             )}
             <div className="ml-auto flex items-center gap-2">
+              {/* 排序：后端白名单四个值，这里一一对应。切换时退回第一页 ——
+                  排序变了页码含义也变了，停在原页会看到「顺序变了但位置奇怪」。 */}
+              <select
+                value={sort}
+                onChange={(event) => {
+                  setSort(event.target.value as ResourceSort)
+                  reset()
+                }}
+                aria-label="排序方式"
+                className="rounded-[6px] border border-rim bg-surface-light px-1.5 py-1 text-xs text-text-primary"
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
               {selected.size > 0 && (
                 <span className="flex items-center gap-1.5 text-xs text-indigo" role="status">
                   <CheckSquare size={13} aria-hidden />
@@ -427,6 +461,7 @@ export function ResourceListPage() {
                 keyword: keyword || undefined,
                 type: type || undefined,
                 categoryId: categoryId || undefined,
+                sort,
               }),
             )
           }
