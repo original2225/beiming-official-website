@@ -33,11 +33,17 @@ const paper = {
 const getExamPaper = vi.fn(async (_sessionId: string) => paper)
 const saveExamAnswers = vi.fn(async (_sessionId: string, _body: unknown) => ({}))
 const submitExam = vi.fn(async (_sessionId: string, _body?: unknown) => ({}))
+const pauseExam = vi.fn(async (_sessionId: string, _body?: unknown) => ({
+  data: { ...paper, pausedAt: new Date().toISOString() },
+}))
+const resumeExam = vi.fn(async (_sessionId: string, _body?: unknown) => ({ data: paper }))
 
 vi.mock('../../api/modules/account', () => ({
   getExamPaper: (sessionId: string) => getExamPaper(sessionId),
   saveExamAnswers: (sessionId: string, body: unknown) => saveExamAnswers(sessionId, body),
   submitExam: (sessionId: string, body?: unknown) => submitExam(sessionId, body),
+  pauseExam: (sessionId: string, body?: unknown) => pauseExam(sessionId, body),
+  resumeExam: (sessionId: string, body?: unknown) => resumeExam(sessionId, body),
 }))
 
 import { ExamTakePage } from './ExamTakePage'
@@ -90,7 +96,11 @@ describe('ExamTakePage 独立答题页', () => {
       fireEvent.click(screen.getByRole('button', { name: /不能/ }))
       await waitFor(() => expect(screen.getByText('1/2')).toBeTruthy())
 
-      vi.advanceTimersByTime(20000)
+      // 2026-12-26 花蝉报「客观题也不会及时保存，刷新页面会丢失」：
+      // 原来只在 20 秒定时器里存，选完就刷新等于白答。现在改动后 600ms 防抖存一次。
+      // 用 async 版推进：同步 advanceTimersByTime 只把定时器推到点，saveDraftNow 里
+      // 的 await 微任务要等下一轮才跑完，waitFor 会先拿到空调用。
+      await vi.advanceTimersByTimeAsync(600)
       await waitFor(() => expect(saveExamAnswers).toHaveBeenCalled())
       const [sid, body] = saveExamAnswers.mock.calls[0] as [string, Record<string, unknown>]
       expect(sid).toBe('s-live')
@@ -124,5 +134,29 @@ describe('ExamTakePage 独立答题页', () => {
     renderTake()
     expect(await screen.findByText(/网络异常，请检查连接后重试/)).toBeTruthy()
     expect(screen.getByRole('button', { name: '返回考核台' })).toBeTruthy()
+  })
+
+  /**
+   * 2026-12-26 花蝉：「没有回到考核台或者首页的方式」+「暂时退出答题台应该
+   * 给予暂停考试时间」。这条钉住三件事：两个回退入口存在、暂时离开真的发 pause、
+   * 暂停后页面明确说「已暂停」而不是继续跳秒。
+   */
+  it('提供考核台/首页入口，暂时离开会暂停计时并显示已暂停', async () => {
+    renderTake()
+    await screen.findByText(/末影箱能否被活塞推动/)
+
+    expect(screen.getByRole('button', { name: '回考核台' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '回首页' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /暂时离开/ }))
+    await waitFor(() => expect(pauseExam).toHaveBeenCalled())
+    expect(pauseExam.mock.calls[0][0]).toBe('s-live')
+
+    // 遮罩与顶栏都要说「已暂停」，并且给「继续答题」的出口
+    expect(await screen.findByText(/已暂停计时/)).toBeTruthy()
+    // 顶栏与遮罩都给了「继续答题」，取第一个即可
+    fireEvent.click(screen.getAllByRole('button', { name: /继续答题/ })[0])
+    await waitFor(() => expect(resumeExam).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByText(/已暂停计时/)).toBeNull())
   })
 })

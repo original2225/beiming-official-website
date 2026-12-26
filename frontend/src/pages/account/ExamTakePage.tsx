@@ -18,13 +18,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Clock, Send } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Clock, Home, Pause, Play, Send } from 'lucide-react'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import {
   getExamPaper,
+  pauseExam,
+  resumeExam,
   saveExamAnswers,
   submitExam,
 } from '../../api/modules/account'
@@ -80,6 +82,12 @@ interface ExamPaper {
   answers?: SavedAnswer[]
   /** 上次存草稿的时间；null/缺省 = 从没存过。 */
   lastSavedAt?: string | null
+  /** 暂停开始时刻，null = 正在计时（2026-12-26）。 */
+  pausedAt?: string | null
+  /** 累计暂停秒数，用于说明「这一场用过多久暂停」。 */
+  pausedTotalSeconds?: number
+  /** 本场是否允许暂停；false = 特殊安排的不暂停连考。 */
+  allowPause?: boolean
 }
 
 interface SavedAnswer {
@@ -152,11 +160,24 @@ export function ExamTakePage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
+  /**
+   * 暂停态（2026-12-26）：`null` = 正在计时；有值 = 这一场已暂停，倒计时冻结。
+   * 值从 paper 的 pausedAt 初始化，pause/resume 后由接口响应刷新。
+   */
+  const [pausedAt, setPausedAt] = useState<string | null>(null)
+  const [pausing, setPausing] = useState(false)
   const dirty = useRef(false)
+  /** 最新答案的同步副本。防抖保存是 600ms 后才跑，那时 setState 的闭包里还是旧
+   *  answers —— 直接从 ref 读才拿得到刚点的那个选项（2026-12-26 实测踩到）。 */
+  const answersRef = useRef<Record<string, AnswerState>>({})
+  /** 题目列表的同步副本：防抖保存是异步跑的，闭包里读到的 questions 可能是
+   *  useRequest 重跑后短暂的 undefined（实测 payload 变成空数组的直接原因）。 */
+  const questionsRef = useRef<ExamQuestion[]>([])
   /** 单选自动翻页的计时器句柄：翻页/卸载时要清掉，否则连点两题会叠两个 setTimeout。 */
   const autoAdvance = useRef<number | null>(null)
 
   const questions = useMemo(() => data?.questions ?? data?.items ?? [], [data])
+  questionsRef.current = questions
   const { text: clockText, left: clockLeft, urgent } = useCountdown(data?.expiresAt)
 
   useEffect(() => {
@@ -183,8 +204,15 @@ export function ExamTakePage() {
       }
     }
     restored.current = true
+    answersRef.current = next
     setAnswers(next)
     setNotice(data.lastSavedAt ? '已恢复上次没交的作答' : '')
+  }, [data])
+
+  // 暂停态以服务端为准：刷新/重进卷面时先读 pausedAt，别让页面自己猜。
+  useEffect(() => {
+    if (!data) return
+    setPausedAt(data.pausedAt ?? null)
   }, [data])
 
   // 刷新/关页前拦一下：草稿是每题改动就存，但可能正在输入简答
@@ -196,11 +224,6 @@ export function ExamTakePage() {
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [])
-
-  const setAnswer = useCallback((questionId: string, next: AnswerState) => {
-    dirty.current = true
-    setAnswers((current) => ({ ...current, [questionId]: next }))
   }, [])
 
   /**
@@ -259,9 +282,9 @@ export function ExamTakePage() {
 
   const answerPayload = useCallback(
     () =>
-      questions
+      questionsRef.current
         .map((question) => {
-          const answer = answers[question.questionId] ?? emptyAnswer()
+          const answer = answersRef.current[question.questionId] ?? emptyAnswer()
           if (question.type === 'SHORT_TEXT') {
             return answer.textAnswer.trim()
               ? { questionId: question.questionId, textAnswer: answer.textAnswer.trim() }
@@ -272,11 +295,20 @@ export function ExamTakePage() {
             : null
         })
         .filter(Boolean),
-    [answers, questions],
+    [],
   )
 
-  /** 存草稿。失败不影响继续答，只在角落提示 —— 不能因为存不上就把人拦在卷面上。 */
-  const flushDraft = useCallback(async () => {
+  /**
+   * 存草稿。失败不影响继续答，只在角落提示 —— 不能因为存不上就把人拦在卷面上。
+   *
+   * <p>2026-12-26 花蝉报「客观题也不会及时保存，刷新页面会丢失」：原来只在
+   * 20 秒定时器里存，客观题又是「选完 240ms 自动翻到下一题」——连点十题刷新，
+   * 那十题一个都没落库。所以改为**每题改动后 600ms 防抖存一次**（客观题点一下
+   * 就存，简答边打边攒），20 秒定时器保留当兜底。防抖而不是立刻发：连点选项
+   * 会打出一串 PUT，后端每条都要写审计 + 幂等 + 请求日志，没必要。
+   */
+  const saveTimer = useRef<number | null>(null)
+  const saveDraftNow = useCallback(async () => {
     if (!sessionId || !dirty.current) return
     setSaving(true)
     try {
@@ -294,11 +326,52 @@ export function ExamTakePage() {
     }
   }, [sessionId, answerPayload])
 
-  // 每 20 秒自动存一次：答题中途关标签也不至于全丢
+  /** 改动后防抖存草稿。setAnswer 每改一次都会调它。 */
+  const scheduleDraftSave = useCallback(() => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null
+      void saveDraftNow()
+    }, 600)
+  }, [saveDraftNow])
+
+  const flushDraft = saveDraftNow
+
+  /**
+   * 改动即入队的入口。排在这里是因为它依赖上面的 scheduleDraftSave：
+   * 放到 scheduleDraftSave 前面会被 TS 判「used before declaration」。
+   */
+  const setAnswer = useCallback((questionId: string, next: AnswerState) => {
+    dirty.current = true
+    // ref 必须**同步**写：防抖保存 600ms 后才跑，而 setAnswers 的 updater 在
+    // React 批处理里可能还没执行，从 updater 里写会让保存读到 old 值（实测空数组）。
+    answersRef.current = { ...answersRef.current, [questionId]: next }
+    setAnswers((current) => ({ ...current, [questionId]: next }))
+    // 2026-12-26：改完就排一次防抖保存，不等 20 秒定时器。
+    scheduleDraftSave()
+  }, [scheduleDraftSave])
+
+  // 卸载/离开前把待存的改动立刻写出去：不然防抖窗口里刷新就白改了。
   useEffect(() => {
-    const timer = window.setInterval(() => void flushDraft(), 20_000)
+    const onHide = () => {
+      if (saveTimer.current !== null) {
+        window.clearTimeout(saveTimer.current)
+        saveTimer.current = null
+        void saveDraftNow()
+      }
+    }
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      onHide()
+    }
+  }, [saveDraftNow])
+
+  // 每 20 秒兜底存一次（防抖之外，简答长时间不打字也能落一次）
+  useEffect(() => {
+    const timer = window.setInterval(() => void saveDraftNow(), 20_000)
     return () => window.clearInterval(timer)
-  }, [flushDraft])
+  }, [saveDraftNow])
 
   const unanswered = questions.filter(
     (question) => !isAnswered(question, answers[question.questionId] ?? emptyAnswer()),
@@ -331,9 +404,47 @@ export function ExamTakePage() {
     }
   }
 
+  /**
+   * 暂停 / 继续（2026-12-26 花蝉）。
+   *
+   * <p>暂停走服务端：只把前端遮罩关掉不够 —— 刷新后倒计时会照旧流逝，等于没暂停。
+   * 这里拿响应里的 pausedAt 覆盖本地状态，再让 useCountdown 用新 expiresAt 重算。
+   */
+  const togglePause = async () => {
+    if (!sessionId || pausing) return
+    setPausing(true)
+    setFailure('')
+    try {
+      if (pausedAt) {
+        await resumeExam(sessionId, { idempotencyKey: newIdempotencyKey() })
+        setPausedAt(null)
+        // 顺延后的 expiresAt 必须重取：本地那份还是暂停前的，不重取倒计时会少算暂停时长。
+        await run(() => getExamPaper(sessionId) as Promise<ExamPaper>)
+      } else {
+        await flushDraft()
+        const paused = await pauseExam(sessionId, { idempotencyKey: newIdempotencyKey() }) as { data?: ExamPaper }
+        setPausedAt(paused?.data?.pausedAt ?? new Date().toISOString())
+      }
+    } catch (e: unknown) {
+      setFailure(
+        e instanceof ApiError
+          ? describeApiError(e.code, e.message)
+          : '暂停操作失败，请稍后重试。',
+      )
+    } finally {
+      setPausing(false)
+    }
+  }
+
   const backToExam = () => {
     if (dirty.current && !window.confirm('还有改动没保存，确定离开？')) return
     navigate(ROUTES.EXAM)
+  }
+
+  /** 回首页：考核前想先翻服规/指南时用（花蝉 2026-12-26：「给足新注册用户阅读时间」）。 */
+  const goHome = () => {
+    if (dirty.current && !window.confirm('还有改动没保存，确定离开？')) return
+    navigate(ROUTES.HOME)
   }
 
   if (loading) {
@@ -397,14 +508,43 @@ export function ExamTakePage() {
           </div>
 
           <div className="ml-auto flex items-center gap-3">
+            {/* 回到考核台 / 首页（2026-12-26 花蝉：「没有回到考核台或者首页的方式」）。
+                两个入口都留着：回考核台看进度，回首页去翻服规和指南（他说要给足新注册
+                用户阅读时间，别让人被锁在卷面里出不去）。 */}
+            <button
+              onClick={backToExam}
+              aria-label="回考核台"
+              className="flex items-center gap-1 text-xs text-text-muted transition-colors hover:text-indigo"
+            >
+              <ArrowLeft size={13} /> 考核台
+            </button>
+            <button
+              onClick={goHome}
+              aria-label="回首页"
+              className="flex items-center gap-1 text-xs text-text-muted transition-colors hover:text-indigo"
+            >
+              <Home size={13} /> 首页
+            </button>
+            {/* 允许暂停的场次才给这个键；不暂停连考只留文字说明为什么没有 */}
+            {data?.allowPause !== false && (
+              <button
+                onClick={() => void togglePause()}
+                disabled={pausing}
+                aria-label={pausedAt ? '继续答题' : '暂时离开（暂停计时）'}
+                className="flex items-center gap-1 text-xs text-ochre transition-colors hover:text-indigo disabled:opacity-50"
+              >
+                {pausedAt ? <Play size={13} /> : <Pause size={13} />}
+                {pausedAt ? '继续答题' : '暂时离开'}
+              </button>
+            )}
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs tabular-nums ${
-                urgent ? 'text-cinnabar' : 'text-text-secondary'
+                pausedAt ? 'text-text-muted' : urgent ? 'text-cinnabar' : 'text-text-secondary'
               }`}
-              aria-label={clockText ? `剩余 ${clockText}` : '不限时'}
+              aria-label={pausedAt ? '已暂停' : clockText ? `剩余 ${clockText}` : '不限时'}
             >
               <Clock size={13} />
-              {clockText ?? '不限时'}
+              {pausedAt ? '已暂停' : clockText ?? '不限时'}
             </div>
             <span className="text-xs text-text-muted tabular-nums">
               {answeredCount}/{questions.length}
@@ -431,6 +571,38 @@ export function ExamTakePage() {
       </header>
 
       <main className="mx-auto max-w-4xl px-6 py-8">
+        {/* 暂停遮罩（2026-12-26 花蝉：「考生也可以选择暂时不进行答题，先去浏览服规
+            或者说指南中心的文章」）。这层不是拦人，是让人明确知道「现在计时确实停了」——
+            没有它，离座回来只看到倒计时数字没动，会怀疑是不是页面卡了。 */}
+        {pausedAt && (
+          <div className="mb-4 border-l-2 border-ochre bg-ochre/5 px-3 py-2.5" role="status">
+            <p className="flex items-center gap-1.5 text-xs text-ochre">
+              <Pause size={12} /> 已暂停计时
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-text-secondary">
+              现在可以先去翻服规、看指南中心的文章，回来看「继续答题」接着答。
+              {typeof data?.pausedTotalSeconds === 'number' && data.pausedTotalSeconds > 0 && (
+                <> 这一场累计暂停 {Math.round(data.pausedTotalSeconds / 60)} 分钟。</>
+              )}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() => void togglePause()}
+                disabled={pausing}
+                className="flex items-center gap-1 bg-ochre-deep px-2.5 py-1 text-[11px] text-rice-50 transition-colors hover:bg-ochre disabled:opacity-60"
+              >
+                <Play size={11} /> 继续答题
+              </button>
+              <button
+                onClick={goHome}
+                className="border border-rim px-2.5 py-1 text-[11px] text-text-secondary transition-colors hover:border-indigo/40"
+              >
+                去翻服规/指南
+              </button>
+            </div>
+          </div>
+        )}
+
         {failure && (
           <div
             role="alert"
