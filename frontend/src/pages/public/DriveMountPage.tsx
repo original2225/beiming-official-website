@@ -79,12 +79,26 @@ function isPreviewableImage(entry: DriveEntry) {
   return !entry.isDir && (entry.mimeType ?? '').startsWith('image/')
 }
 
+/**
+ * 能不能把 content 直链交给浏览器原生请求（`<img src>` / `<a download>`）。
+ *
+ * 只有 PUBLIC 盘位可以。content 端点只认 Authorization 头，而 `<img>`、`<a download>`
+ * 带不上自定义请求头 —— 对 AUTHENTICATED / MEMBER_ONLY 盘位这样用，结果是图片裂开、
+ * 下载拿到 401，而且**界面完全感知不到**（原生请求失败不会走到我们的 catch）。
+ * 与其留一个点了没反应的按钮，不如按可见性显式降级。
+ */
+function canUseDirectLink(mount: DriveMount | null) {
+  return mount?.visibility === 'PUBLIC'
+}
+
 export function DriveMountPage() {
   const [params, setParams] = useSearchParams()
   const mountId = params.get('mount') ?? 'onedrive'
   const path = params.get('path') ?? ''
   const sort = (params.get('sort') as DriveSortKey) ?? 'name_asc'
   const [view, setView] = useState<'list' | 'grid'>(() => (readFlag(VIEW_KEY, false) ? 'grid' : 'list'))
+  /** 缩略图加载失败的 path 集合。盘位图片是从远端实时拉的，挂了就退回图标，别留一个碎图。 */
+  const [brokenThumbs, setBrokenThumbs] = useState<Set<string>>(() => new Set())
 
   const [mounts, setMounts] = useState<DriveMount[] | null>(null)
   const [mountError, setMountError] = useState<string | null>(null)
@@ -176,6 +190,7 @@ export function DriveMountPage() {
   }
 
   const entries = page?.entries ?? []
+  const directLinkOk = canUseDirectLink(currentMount)
 
   const rowAction = (entry: DriveEntry) => {
     if (entry.unsupported) return null
@@ -188,6 +203,15 @@ export function DriveMountPage() {
         >
           打开
         </button>
+      )
+    }
+    if (!directLinkOk) {
+      // 非公开盘位：直链带不上 Authorization 头（见 canUseDirectLink），
+      // 与其放一个点了 401 的下载键，不如直接说清楚为什么不能下。
+      return (
+        <span className="text-[11px] text-text-muted" title="该盘位不公开，直链下载带不上认证头">
+          需登录下载
+        </span>
       )
     }
     return (
@@ -370,12 +394,13 @@ export function DriveMountPage() {
                   className="group overflow-hidden rounded-[8px] border border-rim bg-surface-light transition-colors hover:border-rim-active"
                 >
                   <div className="grid h-28 place-items-center bg-surface-dark/5">
-                    {isPreviewableImage(entry) ? (
+                    {isPreviewableImage(entry) && directLinkOk && !brokenThumbs.has(entry.path) ? (
                       <img
                         src={contentUrl(mountId, entry.path)}
                         alt={entry.name}
                         loading="lazy"
                         className="h-full w-full object-cover"
+                        onError={() => setBrokenThumbs((prev) => new Set(prev).add(entry.path))}
                       />
                     ) : (
                       <Icon size={30} className={entry.isDir ? 'text-indigo' : 'text-text-muted'} aria-hidden />

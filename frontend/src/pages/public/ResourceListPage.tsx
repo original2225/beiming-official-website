@@ -542,6 +542,9 @@ export function ResourceListPage() {
                 <th scope="col" className="px-4 py-0 font-normal w-28">版本</th>
                 <th scope="col" className="px-4 py-0 font-normal w-24">下载</th>
                 <th scope="col" className="px-4 py-0 font-normal w-24">可见性</th>
+                <th scope="col" className="px-4 py-0 font-normal w-20">
+                  <span className="sr-only">操作</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -618,7 +621,7 @@ export function ResourceListPage() {
                       <span className="ml-1.5">↓ {resource.downloads.toLocaleString()}</span>
                     )}
                   </td>
-                  <td className="rounded-r-[8px] border-y border-r border-rim bg-surface-light px-4 py-3 align-middle group-hover:border-rim-active">
+                  <td className="border-y border-rim bg-surface-light px-4 py-3 align-middle group-hover:border-rim-active">
                     {resource.visibility && resource.visibility !== 'PUBLIC' ? (
                       <span className="inline-block whitespace-nowrap rounded-[4px] border border-rim px-1.5 py-0.5 text-[11px] text-ochre">
                         {VISIBILITY_LABEL[resource.visibility] ?? resource.visibility}
@@ -626,6 +629,18 @@ export function ResourceListPage() {
                     ) : (
                       <span className="text-xs text-text-muted">公开</span>
                     )}
+                  </td>
+                  {/* 行内操作（2026-12-26）：列表里直接给「查看」，不用先点标题再找入口。
+                      下载不放这里 —— 资源下载要先 POST 换票据，票据里的 downloadUrl 才有效，
+                      那是详情页的职责；列表里放一个点了没反应的下载按钮比不放更糟。 */}
+                  <td className="rounded-r-[8px] border-y border-r border-rim bg-surface-light px-4 py-3 align-middle group-hover:border-rim-active">
+                    <Link
+                      to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
+                      state={{ title: resource.title }}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-rim px-2 py-1 text-xs text-text-secondary transition-colors hover:border-indigo hover:text-indigo"
+                    >
+                      查看
+                    </Link>
                   </td>
                 </tr>
               ))}
