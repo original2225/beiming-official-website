@@ -4427,3 +4427,75 @@ PR #1/#2 已合，**PR #3 OPEN**（作者 `moseskong0715`，来自 fork）。
   否则报 `找不到或无法加载主类 org.codehaus.plexus.classworlds.launcher.Launcher`。
 - 这个 base 分支的 13 个提交仍待评审：云盘后端要不要上、`V56` 清空资源数据是否同意，
   需要花蝉拍板后才能动。
+
+## 2026-12-26：OneDrive 作为只读盘位挂进云盘 + 资源库整页铺满
+
+花蝉交代「先把 OneDrive 的挂载问题解决了，再按顺序开工」：把个人 OneDrive 当一块盘挂进
+北冥云盘（只读浏览 → 下载），之后把资源库页面按云盘样式重做并加应有的功能。
+
+### OneDrive 怎么挂通的（关键结论，别再走回头路）
+
+**不用 Azure、不用学校邮箱、不碰 device code**：`rclone` 自带一个可用的 client_id
+（`b15665d9-eda6-4092-8539-0eec376afd59`），走**授权码 + 本地回调**（`127.0.0.1:53682`）
+能授权成功。此前「只能注册 Azure 应用」的结论是错的 —— device code 被封 ≠ 授权码流程被封。
+
+**后端不直接调 Microsoft Graph**，而是把 `rclone rcd` 当文件层做反向代理：
+Graph 的 `refresh_token` 属机密客户端，换 token 必须带 `client_secret`
+（实测 `AADSTS70002: The provided request must include a 'client_secret'`），
+没自己的 Azure 应用就拿不到。rclone 的 onedrive backend 自带刷新逻辑（secret 编在二进制里），
+所以 token 的持有与刷新全交给 rclone 进程，**后端不持有、不存、不刷新任何 token**。
+
+后端写完后新增 `drive-mount` 模块（`cn.beiming.drivemount.DriveMountModule`）：
+`GET /api/v1/drive-mounts`、`/{mountId}/quota`、`/{mountId}/entries`、`/{mountId}/content`。
+条目**不落库**（不建 `drv_node`、无 `resourceId`），所以前端单独一页 `/drive`，
+和 `/resources` 并列，不是资源类型。
+
+### 实测踩到的坑（都已修，改这模块前先看）
+
+- `rclone rcd` 必须开 `--rc-serve`，否则文件流端点 404。
+- **必须开 `--rc-user`/`--rc-pass`**：未认证请求 rclone 校验 Host 头只认 localhost，
+  容器里访问 `host.docker.internal:5572` 直接 403。
+- rclone 的 `/operations/*` 一律 **POST + JSON 体**，GET 会 404（会被映射成 43802「路径不存在」）。
+- 文件服务 URL 是 `/[remote:]/path`，方括号和冒号是 URI 保留字符，直接 `new URI(...)` 抛
+  `URISyntaxException` → 必须整段百分号编码，且只编一次。
+- `Personal Vault` 微软列不出（`invalidResourceId: ObjectHandle is Invalid`），
+  且该错误会**中断整个 lsjson** → 条目照常返回但标 `unsupported=true`，界面写「不支持浏览」，
+  不能让它表现成 404，否则一次列举失败把整个盘位打空。
+- `rclone link` 只给 `1drv.ms` 分享短链（NOTICE 明确说不会转直链）→ 下载必须走服务端流式转发，
+  带宽记在本服务账上。
+- `content` 端点只认 `Authorization` 头，`<img src>` / `<a download>` 带不上头 →
+  **只有 `visibility=PUBLIC` 的盘位能直接用直链**，非公开盘位显式降级为「需登录下载」。
+- 配置走 `compose.local.env` 的 `DRIVE_MOUNT_RCLONE_*`（gitignored）；
+  改完必须 `docker compose up -d --force-recreate backend`，普通 `up -d` 不重读 env。
+- 换账号只改 `DRIVE_MOUNT_REMOTES` 与 rclone 的 remote，不动代码。
+
+### 资源库「两侧大片留白」的根因（不是资源库自己的问题）
+
+`AppShell.tsx` 对**所有公开页**套了 `max-w-7xl + mx-auto + p-4`，资源库路径上还挂了
+`SiteFooter` 与水滴栏的 `pr-24`。现在按路径豁免这三样（`LIBRARY_PREFIXES = /resources /materials /drive`），
+并锁定视口高度 `h-screen overflow-hidden`（滚动交库壳内滚，否则列表一长左栏跟着滚走）。
+
+**还有一层隐藏收缩**：`<main>` 变成 flex 容器后，中间夹着的 `ShellRoute .content-swap`
+（换场动画包裹层）和 `PageErrorBoundary` 都是普通块，按内容宽度收缩 ——
+实测 1440px 窗口里三栏只占 916px、右侧空出 524px。补了 `[data-library-main]` 下的撑满样式。
+
+### 资源库新增功能（纯前端可做的部分）
+
+宫格/列表双视图（2/3/4/5 列自适应，偏好落 localStorage）、框选多选、
+行内「查看」操作列。**框选的三个必做动作**（云盘那边踩过的，缺一个就坏）：
+① 起手必须在空白处（点在行/链接/按钮上放行）；② `preventDefault` + body 挂类；
+③ 松手后浏览器补发的 click 要吞掉，否则刚框中的行会被 toggle。
+实测从表头空白拖过前三行 → 选中 3 项、计数正确、松手保留。
+
+**没做**（要有后端契约或下一页，别顺手加）：复制/剪切/粘贴、新建文件夹、回收站、
+上传、批量下载、分享、详情面板、预览、配额条、传输队列、快捷键。
+盘位条目没有 `resourceId`，资源下载还要 POST 换票据 —— 这两件是有原因的，不是漏做。
+
+### 验证
+
+后端 `DriveMountApiContractTest` 15 条全绿（桩服务校验 Basic 认证头、断言响应不含凭据）；
+前端串行全量 108 文件 / 615 测试全绿；`tsc -p tsconfig.app.json --noEmit` 干净。
+真实端到端（容器 → 宿主 rclone → OneDrive）：盘位 `ACTIVE`、配额 5GB/2GB 可用 3GB、
+9 个顶层目录、PNG 完整下载 556020 字节、Range 返回 206 与正确 `Content-Range`。
+浏览器实测：铺满（1440 窗口三栏撑满、无页脚）、点进子目录面包屑正确、宫格 5 列 210px、
+框选 3 项、列表「操作」列有「查看」。
