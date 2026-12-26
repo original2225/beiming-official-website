@@ -168,6 +168,27 @@ function shell(path: string, element: React.ReactNode, direction: NavDirection) 
 }
 
 /**
+ * 资源库 / 素材库专用壳（2026-12-26 从 feat/resource-drive-backend 摘回）。
+ *
+ * 语义上等同于 shell，但要标出来：页面自己用 LibraryShell 铺满整屏
+ * （左图标栏 + 左右抽屉），花蝉 2026-12-22 的要求是「整页铺满、左右贴边、
+ * 无外边距、外框线和卡片感」。独立函数是让这条意图在路由层看得见 ——
+ * 以后谁要动这两个页的外壳，先看到这里写着「别塞回普通卡片壳」。
+ */
+function libraryShell(path: string, element: React.ReactNode, direction: NavDirection) {
+  return (
+    <Route
+      path={path}
+      element={
+        <AppShell pathname={path}>
+          <ShellRoute direction={direction}>{element}</ShellRoute>
+        </AppShell>
+      }
+    />
+  )
+}
+
+/**
  * 后台页专用壳：与 shell 相同，只在内容区外再包一层 Suspense。
  * 后台页走 React.lazy，首次进某页要等 chunk；骨架放在 ShellRoute 里面
  * 而不是整棵路由外面 —— 侧栏/顶栏不跟着闪，只内容区占位。
@@ -250,12 +271,12 @@ export function AppRouter() {
       {shell(ROUTES.ANNOUNCEMENT_DETAIL, <AnnouncementDetailPage />, direction)}
       {shell(ROUTES.GUIDES, ctx(<GuideListPage />), direction)}
       {shell(ROUTES.GUIDE_DETAIL, <GuideDetailPage />, direction)}
-      {shell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
+      {libraryShell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
       {shell(ROUTES.RESOURCE_DETAIL, <ResourceDetailPage />, direction)}
       {shell(ROUTES.SERVER_STATUS, <ServerStatusPage />, direction)}
       {shell(ROUTES.MEMBERS, ctx(<MemberListPage />), direction)}
       {shell(ROUTES.MEMBER_DETAIL, ctx(<MemberDetailPage />), direction)}
-      {shell(ROUTES.MATERIALS, <MaterialListPage />, direction)}
+      {libraryShell(ROUTES.MATERIALS, <MaterialListPage />, direction)}
       {shell(ROUTES.MATERIAL_DETAIL, <MaterialDetailPage />, direction)}
       {shell(ROUTES.MAP, <OnlineMapPage />, direction)}
       {shell(ROUTES.ACTIVITIES, <ActivityListPage />, direction)}
