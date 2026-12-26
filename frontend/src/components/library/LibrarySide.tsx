@@ -26,19 +26,29 @@ import { ROUTES } from '../../constants/routes'
 import { img } from '../../constants/images'
 import { cn } from '../../utils/cn'
 
+/**
+ * 资源拖拽用的自定义 MIME（2026-12-26）。
+ *
+ * 用自己的类型而不是 `text/plain`：这样落点能一眼分清「我们在拖一条资源」
+ * 和「用户在拖一段选中的文字」，也不用担心别的页面往这里拖纯文本被误当成资源。
+ */
+export const RESOURCE_DRAG_MIME = 'application/x-beiming-resource'
+
 /** 左栏入口。顺序照云盘：主目录在前，分类在后，素材库隔一段。 */
 const RAIL: Array<{
   label: string
   to: string
   icon: typeof LayoutGrid
   match: (path: string, search: string) => boolean
+  /** 拖动落点：资源拖到这个分类上就等于把它的 type 改成这个值（2026-12-26）。 */
+  dropType?: string
 }> = [
   { label: '资源库', to: ROUTES.RESOURCES, icon: LayoutGrid, match: (p, s) => p === ROUTES.RESOURCES && !s.includes('type=') },
-  { label: '客户端整合', to: `${ROUTES.RESOURCES}?type=CLIENT_PACK`, icon: Box, match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=CLIENT_PACK') },
-  { label: '资源包', to: `${ROUTES.RESOURCES}?type=RESOURCE_PACK`, icon: Layers, match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=RESOURCE_PACK') },
-  { label: '光影包', to: `${ROUTES.RESOURCES}?type=SHADER_PACK`, icon: Sun, match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=SHADER_PACK') },
-  { label: '地图存档', to: `${ROUTES.RESOURCES}?type=MAP_FILE`, icon: Map, match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=MAP_FILE') },
-  { label: '规则文档', to: `${ROUTES.RESOURCES}?type=RULE_DOCUMENT`, icon: FileText, match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=RULE_DOCUMENT') },
+  { label: '客户端整合', to: `${ROUTES.RESOURCES}?type=CLIENT_PACK`, icon: Box, dropType: 'CLIENT_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=CLIENT_PACK') },
+  { label: '资源包', to: `${ROUTES.RESOURCES}?type=RESOURCE_PACK`, icon: Layers, dropType: 'RESOURCE_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=RESOURCE_PACK') },
+  { label: '光影包', to: `${ROUTES.RESOURCES}?type=SHADER_PACK`, icon: Sun, dropType: 'SHADER_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=SHADER_PACK') },
+  { label: '地图存档', to: `${ROUTES.RESOURCES}?type=MAP_FILE`, icon: Map, dropType: 'MAP_FILE', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=MAP_FILE') },
+  { label: '规则文档', to: `${ROUTES.RESOURCES}?type=RULE_DOCUMENT`, icon: FileText, dropType: 'RULE_DOCUMENT', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=RULE_DOCUMENT') },
   { label: '素材库', to: ROUTES.MATERIALS, icon: ImageIcon, match: (p) => p.startsWith(ROUTES.MATERIALS) },
 ]
 
@@ -56,11 +66,24 @@ interface LibrarySideProps {
   mobileOpen: boolean
   /** 窄屏点导航项后收起 */
   onNavigate: () => void
+  /** 资源被拖到某个分类上：把资源改成该类型（由页面实现，侧栏只管收手势）。 */
+  onResourceDrop?: (resourceId: string, type: string) => void
 }
 
-export function LibrarySide({ collapsed, onToggle, mobileOpen, onNavigate }: LibrarySideProps) {
+export function LibrarySide({
+  collapsed,
+  onToggle,
+  mobileOpen,
+  onNavigate,
+  onResourceDrop = () => {},
+}: LibrarySideProps) {
   const { pathname, search } = useLocation()
   const [tip, setTip] = useState<Tip | null>(null)
+  /**
+   * 哪个分类正被拖着经过。用单值而不是每项一个 state ——
+   * `item()` 在 RAIL.map 里调用，里面挂 hook 会违反 Hooks 规则（渲染数量随列表变）。
+   */
+  const [overKey, setOverKey] = useState<string | null>(null)
 
   const showTip = (el: HTMLElement, label: string) => {
     if (!collapsed) return
@@ -68,10 +91,18 @@ export function LibrarySide({ collapsed, onToggle, mobileOpen, onNavigate }: Lib
     setTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 })
   }
 
-  /** 导航项两种形态共用一份渲染，避免「收起态」和「展开态」各写一遍走偏。 */
+  /**
+   * 导航项两种形态共用一份渲染，避免「收起态」和「展开态」各写一遍走偏。
+   *
+   * 拖动落点（2026-12-26）：带 `dropType` 的分类项可以接住从列表拖来的资源，
+   * 放下就等于把该资源的 type 改成这一类。`dragover` 必须 `preventDefault`，
+   * 否则浏览器根本不派发 `drop`（这是 HTML5 拖放最常见的坑）。
+   */
   const item = (entry: (typeof RAIL)[number], mini: boolean) => {
-    const { label, to, icon: Icon, match } = entry
+    const { label, to, icon: Icon, match, dropType } = entry
     const active = match(pathname, search)
+    const canDrop = Boolean(dropType)
+    const over = overKey === to
     return (
       <Link
         key={to}
@@ -83,15 +114,34 @@ export function LibrarySide({ collapsed, onToggle, mobileOpen, onNavigate }: Lib
         onMouseLeave={() => setTip(null)}
         onFocus={(event) => showTip(event.currentTarget, label)}
         onBlur={() => setTip(null)}
+        {...(canDrop
+          ? {
+              onDragOver: (event: React.DragEvent<HTMLAnchorElement>) => {
+                if (!event.dataTransfer.types.includes(RESOURCE_DRAG_MIME)) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setOverKey(to)
+              },
+              onDragLeave: () => setOverKey(null),
+              onDrop: (event: React.DragEvent<HTMLAnchorElement>) => {
+                event.preventDefault()
+                setOverKey(null)
+                const resourceId = event.dataTransfer.getData(RESOURCE_DRAG_MIME)
+                if (resourceId && dropType) onResourceDrop(resourceId, dropType)
+              },
+            }
+          : {})}
         className={cn(
           'group/nav flex items-center rounded-[8px] transition-[background-color,color] duration-150',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo',
           mini
             ? 'h-[42px] w-full justify-center'
             : 'gap-2.5 py-[11px] pl-[22px] pr-3 text-[15px] leading-[22px]',
-          active
-            ? 'bg-indigo/10 font-semibold text-indigo'
-            : 'text-text-secondary hover:bg-ink/10 hover:text-text-primary',
+          over
+            ? 'bg-jade/15 font-semibold text-jade ring-1 ring-inset ring-jade/40'
+            : active
+              ? 'bg-indigo/10 font-semibold text-indigo'
+              : 'text-text-secondary hover:bg-ink/10 hover:text-text-primary',
         )}
       >
         <Icon

@@ -5,11 +5,13 @@
  * 版本在 `latestVersion.versionName`、是否可下载看 `downloadAvailable`。
  * 下载次数在 `downloads`（后端 2026-12-05 起从 resource_download_records 聚合），0 次时不显示。
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { withVersionPrefix } from '../../components/content/format'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LibraryShell } from '../../components/library/LibraryShell'
+import { RESOURCE_DRAG_MIME } from '../../components/library/LibrarySide'
+import { patchResource } from '../../api/modules/resourceAdmin'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
@@ -18,6 +20,7 @@ import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
 import { getResourceCategories, getResources } from '../../api/modules/public'
 import { describeApiError } from '../../api/errorMessages'
+import { ApiError } from '../../types/api'
 import { ROUTES } from '../../constants/routes'
 import { useAuthStore } from '../../store/authStore'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -44,6 +47,53 @@ export const VISIBILITY_LABEL: Record<string, string> = {
   ADMIN_ONLY: '仅管理员',
 }
 
+/** 没有封面时占位用的印章字——取资源类型的第一层含义，比空白或随机字母好认。 */
+const TYPE_SEAL: Record<string, string> = {
+  CLIENT_PACK: '整',
+  RESOURCE_PACK: '材',
+  SHADER_PACK: '影',
+  MAP_FILE: '图',
+  RULE_DOCUMENT: '规',
+  ACTIVITY_RESOURCE: '活',
+  GUIDE_ATTACHMENT: '附',
+  OTHER: '资',
+}
+
+/**
+ * 资源缩略图（2026-12-26 花蝉要求）。
+ *
+ * 三层兜底，依次降级——**任何一层都不能把整行渲染崩掉**：
+ *   1. `coverUrl` 有值 → 显示封面图
+ *   2. 图片加载失败（404 / 外链挂了）→ 退到印章字
+ *   3. 连 coverUrl 都没有 → 直接印章字
+ *
+ * 用 `<img>` 而不是 CSS background-image：background 加载失败时浏览器静默留白，
+ * 用户看到的就是一个空格子，既不知道是没封面还是挂了；`onError` 才能察觉并降级。
+ */
+function ResourceThumb({ resource }: { resource: ResourceSummary }) {
+  const [broken, setBroken] = useState(false)
+  const seal = TYPE_SEAL[resource.type ?? ''] ?? '资'
+  const showImage = Boolean(resource.coverUrl) && !broken
+
+  return (
+    <span className="grid h-9 w-12 shrink-0 place-items-center overflow-hidden rounded-[4px] border border-rim bg-rice-50">
+      {showImage ? (
+        <img
+          src={resource.coverUrl}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <span className="font-display text-sm text-ochre" aria-hidden>
+          {seal}
+        </span>
+      )}
+    </span>
+  )
+}
+
 
 export function ResourceListPage() {
   const [draft, setDraft] = useState('')
@@ -51,6 +101,8 @@ export function ResourceListPage() {
   const [categoryId, setCategoryId] = useState('')
   const [categories, setCategories] = useState<{ categoryId: string; name: string }[]>([])
   const [creating, setCreating] = useState(false)
+  /** 拖动归类后的提示。资源和分类都异步，用户需要一句话确认「刚才那一下生效了」。 */
+  const [dropNotice, setDropNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const role = useAuthStore((state) => state.user?.role)
   const canAdmin = role === 'ADMIN' || role === 'OWNER'
   const navigate = useNavigate()
@@ -116,9 +168,45 @@ export function ResourceListPage() {
 
   const filtered = Boolean(keyword || type || categoryId)
 
+  /**
+   * 把资源拖到左栏某个分类上 = 改它的 type（2026-12-26）。
+   *
+   * 三件事必须做全，少一件都会让用户以为「拖了但没反应」：
+   *   1. 成功后重新拉列表（不刷新就得手动 F5 才看见变化）
+   *   2. 失败要把原因说出来——权限不足(42001)和网络错给同一句话等于没说
+   *   3. 拖到它原本所在的分类不请求，直接返回（避免无意义的审计记录）
+   */
+  const moveResourceToType = useCallback(
+    async (resourceId: string, nextType: string) => {
+      const current = (data?.items ?? []).find((item) => item.resourceId === resourceId)
+      if (current && current.type === nextType) return
+      const label = RESOURCE_TYPE_LABEL[nextType] ?? nextType
+      try {
+        await patchResource(resourceId, { type: nextType, reason: `资源库拖动归类：改为 ${label}` })
+        setDropNotice({ tone: 'ok', text: `已移动到「${label}」` })
+        run(() =>
+          getResources({
+            page,
+            pageSize,
+            keyword: keyword || undefined,
+            type: type || undefined,
+            categoryId: categoryId || undefined,
+          }),
+        )
+      } catch (err) {
+        setDropNotice({
+          tone: 'err',
+          text: err instanceof ApiError ? describeApiError(err.code, err.message) : '移动失败，请重试',
+        })
+      }
+    },
+    [data?.items, run, page, pageSize, keyword, type, categoryId],
+  )
+
   return (
     <PageLayout variant="public">
       <LibraryShell
+        onResourceDrop={moveResourceToType}
         trail={type ? ['资源库', RESOURCE_TYPE_LABEL[type] ?? type] : ['资源库']}
         actions={
           <>
@@ -191,6 +279,19 @@ export function ResourceListPage() {
 
       {loading && <LoadingState />}
 
+      {dropNotice && (
+        <p
+          role="status"
+          className={
+            dropNotice.tone === 'ok'
+              ? 'mb-3 rounded-md border-l-2 border-jade bg-jade/5 px-3 py-2 text-xs text-jade'
+              : 'mb-3 rounded-md border-l-2 border-cinnabar bg-cinnabar/5 px-3 py-2 text-xs text-cinnabar'
+          }
+        >
+          {dropNotice.text}
+        </p>
+      )}
+
       {!loading && error && (
         <ErrorState
           message={
@@ -235,6 +336,9 @@ export function ResourceListPage() {
           <table className="w-full min-w-[640px] border-separate border-spacing-y-1.5 text-left">
             <thead>
               <tr className="text-[13px] text-text-muted">
+                <th scope="col" className="w-14 px-4 py-0 font-normal">
+                  <span className="sr-only">缩略图</span>
+                </th>
                 <th scope="col" className="px-4 py-0 font-normal">名称</th>
                 <th scope="col" className="px-4 py-0 font-normal w-32">类型</th>
                 <th scope="col" className="px-4 py-0 font-normal w-28">版本</th>
@@ -244,8 +348,31 @@ export function ResourceListPage() {
             </thead>
             <tbody>
               {data.items.map((resource) => (
-                <tr key={resource.resourceId} className="group">
+                <tr
+                  key={resource.resourceId}
+                  className="group cursor-grab active:cursor-grabbing"
+                  draggable
+                  onDragStart={(event) => {
+                    // 拖到左栏分类上就改成那一类（2026-12-26）。
+                    // 用自定义 MIME，落点才分得清「拖资源」和「拖一段文字」。
+                    event.dataTransfer.setData(RESOURCE_DRAG_MIME, resource.resourceId)
+                    event.dataTransfer.effectAllowed = 'move'
+                  }}
+                >
+                  {/* 缩略图（2026-12-26 花蝉要求上线）：有 coverUrl 就显示封面，
+                      没有就按资源类型给一个印章字占位——比一排空白格子好认。 */}
                   <td className="rounded-l-[8px] border-y border-l border-rim bg-surface-light px-4 py-3 align-middle group-hover:border-rim-active">
+                    <Link
+                      to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
+                      state={{ title: resource.title }}
+                      className="block"
+                      tabIndex={-1}
+                      aria-hidden
+                    >
+                      <ResourceThumb resource={resource} />
+                    </Link>
+                  </td>
+                  <td className="border-y border-rim bg-surface-light px-4 py-3 align-middle group-hover:border-rim-active">
                     <Link
                       to={ROUTES.RESOURCE_DETAIL.replace(':id', resource.resourceId)}
                       state={{ title: resource.title }}

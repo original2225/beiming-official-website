@@ -49,9 +49,11 @@ interface LibraryShellProps {
   /** 列表上方的搜索与筛选条 */
   bar?: ReactNode
   children: ReactNode
+  /** 资源被拖到左栏分类上时回调（2026-12-26）。页面负责真正改数据。 */
+  onResourceDrop?: (resourceId: string, type: string) => void
 }
 
-export function LibraryShell({ trail, actions, bar, children }: LibraryShellProps) {
+export function LibraryShell({ trail, actions, bar, children, onResourceDrop }: LibraryShellProps) {
   const [collapsed, setCollapsed] = useState(() => readFlag(SIDE_KEY, false))
   const [railOpen, setRailOpen] = useState(() => readFlag(RAIL_KEY, false))
   /**
@@ -101,6 +103,7 @@ export function LibraryShell({ trail, actions, bar, children }: LibraryShellProp
   return (
     <div data-library-shell className="relative flex min-h-0 w-full flex-1">
       <LibrarySide
+        onResourceDrop={onResourceDrop}
         collapsed={collapsed}
         onToggle={toggleSide}
         mobileOpen={mobileOpen}

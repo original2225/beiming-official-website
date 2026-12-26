@@ -63,6 +63,26 @@ export async function createResource(payload: {
   })
 }
 
+/**
+ * 改资源条目的部分字段（2026-12-26 加入）。
+ *
+ * 用途：资源库里把一条资源拖到左栏某个分类上，等于改它的 `type`。
+ * 后端 `PATCH /admin/items/{resourceId}` 本来就有，之前前端只接了状态流转
+ * （publish/offline/...），没有一个能改普通字段的入口。
+ *
+ * `reason` 必填是后端审计要求，不能省；`idempotencyKey` 带上字段内容，
+ * 同一个改动重复拖动不会写两次审计。
+ */
+export async function patchResource(
+  resourceId: string,
+  payload: { type?: string; categoryId?: string; title?: string; summary?: string; visibility?: string; reason: string },
+) {
+  return patch<AdminResource>(`/api/v1/resources/admin/items/${encodeURIComponent(resourceId)}`, {
+    ...payload,
+    idempotencyKey: `res-patch-${resourceId}-${Object.keys(payload).sort().join('-')}-${Object.values(payload).join('-')}`,
+  })
+}
+
 export type ResourceTransition =
   | 'submit-review'
   | 'approve'
