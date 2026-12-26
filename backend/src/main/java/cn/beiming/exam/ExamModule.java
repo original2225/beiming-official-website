@@ -184,6 +184,24 @@ class ExamController {
         return ok(payload);
     }
 
+    @PostMapping("/me/sessions/{sessionId}/pause")
+    Map<String, Object> pause(@RequestHeader(value = "Authorization", required = false) String authorization,
+                              @PathVariable String sessionId,
+                              @RequestBody(required = false) Map<String, Object> body,
+                              HttpServletRequest request) {
+        ExamUser user = auth.requireUser(authorization, request);
+        return ok(store.pause(user, sessionId, bodyOrEmpty(body), request));
+    }
+
+    @PostMapping("/me/sessions/{sessionId}/resume")
+    Map<String, Object> resume(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @PathVariable String sessionId,
+                               @RequestBody(required = false) Map<String, Object> body,
+                               HttpServletRequest request) {
+        ExamUser user = auth.requireUser(authorization, request);
+        return ok(store.resume(user, sessionId, bodyOrEmpty(body), request));
+    }
+
     @PatchMapping("/me/sessions/{sessionId}/supplement")
     Map<String, Object> supplement(@RequestHeader(value = "Authorization", required = false) String authorization,
                                    @PathVariable String sessionId,
@@ -703,6 +721,12 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.submittedAt = nullableText(row.get("submittedAt"));
         session.reviewedAt = nullableText(row.get("reviewedAt"));
         session.expiresAt = nullableText(row.get("expiresAt"));
+        // 暂停三件（V57）。不回填的后果很隐蔽：暂停中重启，pausedAt 归 null → 前端把
+        // 「已暂停」画成「正在计时」，倒计时重新开始走，考生以为时间被偷了。
+        session.pausedAt = nullableText(row.get("pausedAt"));
+        session.pausedTotalSeconds = intOr(row.get("pausedTotalSeconds"), 0);
+        // allow_pause 默认 true：老场次没有这一列时按「允许暂停」处理，不能默认关掉。
+        session.allowPause = !Boolean.FALSE.equals(row.get("allowPause"));
         session.passedAt = nullableText(row.get("passedAt"));
         session.cancelledAt = nullableText(row.get("cancelledAt"));
         session.createdAt = nullableText(row.get("createdAt"));
@@ -986,6 +1010,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         session.paperId = "paper-" + session.sessionId;
         session.questions = selected;
         session.timeLimitMinutes = template.timeLimitMinutes;
+        // 允许暂停与否在出卷那一刻快照下来：模板事后被改不该影响已发出的卷，
+        // 否则一场「不暂停连考」可能在中途被改成能暂停，规则就失效了（2026-12-26）。
+        session.allowPause = template.allowPause;
         session.passScore = template.passScore;
         session.objectivePassScore = template.objectivePassScore;
         session.startedAt = nowIso();
@@ -1063,6 +1090,93 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         // persistAnswerWrite 里连同 upsertSession 一起写（不新增幂等 scope / 审计条数）。
         persistence.persistAnswerWrite(request, user.userId(), actorRole(user), "exam.save-answers", "EXAM_ANSWERS_SAVED", idempotencyKey(body), canonical(body), answerPersistenceView(session, sheet), sheet, 200);
         return sheet;
+    }
+
+    /**
+     * 暂时离开：把这一场冻结成「暂停」，暂停期间不计时（2026-12-26 花蝉定）。
+     *
+     * <p>花蝉原话：「暂时退出答题台应该给予暂停考试时间，对于特殊安排的考试才需要不暂停连考。
+     * 考生也可以选择暂时不进行答题，先去浏览服规或者说指南中心的文章，给足新注册用户阅读时间
+     * 再让其完成入服考核」。
+     *
+     * <p>实现只要记一个 pausedAt，不动 expiresAt。剩余时间 = expiresAt − now，
+     * 恢复那一刻把「暂停时长」补给 expiresAt，等价于暂停期间时间没走。
+     * 全程只写两次库，不必每秒落一次剩余秒数。
+     *
+     * <p>为什么不直接在暂停时顺延 expiresAt：那样暂停中途重启，读回的是被推后的
+     * expiresAt，剩余时间算出来偏多；记 pausedAt 则 expiresAt 始终代表
+     * 「不含暂停」的真实截止点，语义单一。
+     */
+    synchronized Map<String, Object> pause(ExamUser user, String sessionId, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        IdempotencyRecord replay = replay(user.userId(), "PAUSE:" + sessionId, body);
+        if (replay != null) return replay.value();
+        ExamSessionRecord session = requireOwnedSession(user, sessionId);
+        if (!"IN_PROGRESS".equals(session.status)) {
+            throw new ExamException(409, 43913, "cannot pause");
+        }
+        if (!session.allowPause) {
+            // 特殊安排的不暂停连考：说清是规则不允许，不是系统抽风。
+            throw new ExamException(409, 43928, "this session does not allow pause");
+        }
+        requireNotExpired(session, "cannot pause");
+        if (session.pausedAt != null) {
+            // 幂等：已经在暂停态，原样返回，不重复计时。
+            return sessionView(session, false);
+        }
+        session.pausedAt = nowIso();
+        session.updatedAt = nowIso();
+        audit(user, "EXAM_SESSION", session.sessionId, "EXAM_PAUSED", "LOW", "IN_PROGRESS", session.status, null);
+        Map<String, Object> view = sessionView(session, false);
+        remember(user.userId(), "PAUSE:" + sessionId, body, view);
+        persistence.persistSessionWrite(request, user.userId(), actorRole(user), "exam.pause", "EXAM_PAUSED", "LOW", "IN_PROGRESS", session.status, null, idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
+        return view;
+    }
+
+    /**
+     * 继续答题：把暂停时长补回 expiresAt（2026-12-26 花蝉定）。
+     *
+     * <p>顺延量 = 现在 − pausedAt，同时累加 pausedTotalSeconds 供前端展示。
+     * 顺延结果必须写库：只算内存的话，暂停中重启一次 expiresAt 回到暂停前，
+     * 考生凭空丢时间——与 answer_snapshot 那次假持久化是同一类坑。
+     */
+    synchronized Map<String, Object> resume(ExamUser user, String sessionId, Map<String, Object> body, HttpServletRequest request) {
+        validateIdempotencyKey(body);
+        IdempotencyRecord replay = replay(user.userId(), "RESUME:" + sessionId, body);
+        if (replay != null) return replay.value();
+        ExamSessionRecord session = requireOwnedSession(user, sessionId);
+        if (!"IN_PROGRESS".equals(session.status)) {
+            throw new ExamException(409, 43913, "cannot resume");
+        }
+        if (session.pausedAt == null) {
+            // 没暂停就 resume：幂等放过，别报错——前端重复点击很常见。
+            return sessionView(session, false);
+        }
+        java.time.Instant pausedAt;
+        try {
+            pausedAt = java.time.Instant.parse(session.pausedAt);
+        } catch (java.time.format.DateTimeParseException e) {
+            // 脏数据别把人卡死在暂停态：清掉标记放行。
+            session.pausedAt = null;
+            session.updatedAt = nowIso();
+            return sessionView(session, false);
+        }
+        long pausedSeconds = Math.max(0, java.time.Duration.between(pausedAt, java.time.Instant.now()).getSeconds());
+        session.pausedTotalSeconds += (int) pausedSeconds;
+        if (session.expiresAt != null && !session.expiresAt.isBlank()) {
+            try {
+                session.expiresAt = java.time.Instant.parse(session.expiresAt).plusSeconds(pausedSeconds).toString();
+            } catch (java.time.format.DateTimeParseException ignored) {
+                // 时间串坏掉就只清暂停标记，不改 expiresAt。
+            }
+        }
+        session.pausedAt = null;
+        session.updatedAt = nowIso();
+        audit(user, "EXAM_SESSION", session.sessionId, "EXAM_RESUMED", "LOW", "IN_PROGRESS", session.status, null);
+        Map<String, Object> view = sessionView(session, false);
+        remember(user.userId(), "RESUME:" + sessionId, body, view);
+        persistence.persistSessionWrite(request, user.userId(), actorRole(user), "exam.resume", "EXAM_RESUMED", "LOW", "IN_PROGRESS", session.status, null, idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
+        return view;
     }
 
     synchronized Map<String, Object> submit(ExamUser user, String sessionId, Map<String, Object> body, HttpServletRequest request) {
@@ -2021,7 +2135,11 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
 
     private Map<String, Object> sessionView(ExamSessionRecord session, boolean admin) {
         Map<String, Object> view = mapOf("sessionId", session.sessionId, "applicationId", session.applicationId, "handoffVersion", session.onboardingHandoffVersion, "userId", session.userId, "displayNameSnapshot", session.displayName, "minecraftBindingSnapshot", session.minecraftBinding, "reviewDirection", session.reviewDirection, "origin", session.origin == null ? "IMMEDIATE" : session.origin, "stage", session.stage == null ? "DIRECTION" : session.stage, "attemptType", session.attemptType, "difficulty", session.difficulty, "status", session.status, "result", session.result, "templateId", session.templateId, "templateVersion", session.templateVersion, "paperId", session.paperId, // 服型与撤销块同一口径：能反推卷面构成，只给能操作的 ADMIN/OWNER。键保留、值 null，前端按「没有」处理。
-                "serverType", admin ? session.serverType : null, "timeLimitMinutes", session.timeLimitMinutes, "passScore", session.passScore, "objectivePassScore", session.objectivePassScore, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null, "createdAt", session.createdAt, "updatedAt", session.updatedAt);
+                "serverType", admin ? session.serverType : null, "timeLimitMinutes", session.timeLimitMinutes, "passScore", session.passScore, "objectivePassScore", session.objectivePassScore, "scoreSummary", session.submittedAt == null ? null : scoreSummary(session), "manualReview", manualReviewView(session, admin), "supplementRequest", supplementView(session, admin), "notificationStatus", session.notificationStatus, "degraded", false, "degradeReasons", List.of(), "startedAt", session.startedAt, "lastSavedAt", session.lastSavedAt, "submittedAt", session.submittedAt, "reviewedAt", session.reviewedAt, "expiresAt", session.expiresAt, "passedAt", session.passedAt, "cancelledAt", session.cancelledAt, "retakeAuthorized", session.retakeAuthorized, "qualificationRevocation", admin ? session.qualificationRevocation : null,
+                // 暂停三件走 sessionView 一起落库：sessionPersistenceView 以它为底，
+                // 少这一句就等于「接口看着成功、重启后暂停态消失」（本模块踩过同类的假持久化）。
+                "pausedAt", session.pausedAt, "pausedTotalSeconds", session.pausedTotalSeconds, "allowPause", session.allowPause,
+                "createdAt", session.createdAt, "updatedAt", session.updatedAt);
         return view;
     }
 
@@ -2054,7 +2172,10 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         // 前端作答页的倒计时读 expiresAt（ExamTakePage 的 useCountdown(data?.expiresAt)）；
         // 这里不带它，限时再正确页面也只会显示「不限时」。
         // startedAt 一并给出：前端要用它算「已经过了多久」，不必再单开一次场次查询。
-        return mapOf("paperId", session.paperId, "sessionId", session.sessionId, "templateId", session.templateId, "templateVersion", session.templateVersion, "reviewDirection", session.reviewDirection, "paperDirection", paperDirection, "attemptType", session.attemptType, "timeLimitMinutes", session.timeLimitMinutes, "startedAt", session.startedAt, "expiresAt", session.expiresAt, "questions", session.questions.stream().map(q -> questionView(q, admin)).toList(), "totalScore", objective + manual, "objectiveTotalScore", objective, "manualTotalScore", manual, "generatedAt", session.createdAt, "answers", session.answers, "lastSavedAt", session.lastSavedAt);
+        return mapOf("paperId", session.paperId, "sessionId", session.sessionId, "templateId", session.templateId, "templateVersion", session.templateVersion, "reviewDirection", session.reviewDirection, "paperDirection", paperDirection, "attemptType", session.attemptType, "timeLimitMinutes", session.timeLimitMinutes, "startedAt", session.startedAt, "expiresAt", session.expiresAt, "questions", session.questions.stream().map(q -> questionView(q, admin)).toList(), "totalScore", objective + manual, "objectiveTotalScore", objective, "manualTotalScore", manual, "generatedAt", session.createdAt, "answers", session.answers, "lastSavedAt", session.lastSavedAt,
+                // 暂停态必须外露给答题页：前端据 pausedAt 画「已暂停」遮罩并停掉倒计时，
+                // allowPause 决定要不要显示「暂时离开」按钮（2026-12-26 花蝉）。
+                "pausedAt", session.pausedAt, "pausedTotalSeconds", session.pausedTotalSeconds, "allowPause", session.allowPause);
     }
 
     private Map<String, Object> questionView(ExamQuestionRecord question, boolean admin) {
@@ -2067,7 +2188,7 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
     }
 
     private Map<String, Object> templateView(PaperTemplateRecord template) {
-        return mapOf("templateId", template.templateId, "version", template.version, "name", template.name, "reviewDirection", template.reviewDirection, "serverType", template.serverType, "difficulty", template.difficulty, "status", template.status, "timeLimitMinutes", template.timeLimitMinutes, "passScore", template.passScore, "objectivePassScore", template.objectivePassScore, "questionRules", template.questionRules, "contentRuleVersion", template.contentRuleVersion, "retakeCooldownHours", template.retakeCooldownHours, "createdAt", template.createdAt, "updatedAt", template.updatedAt, "publishedAt", template.publishedAt);
+        return mapOf("templateId", template.templateId, "version", template.version, "name", template.name, "reviewDirection", template.reviewDirection, "serverType", template.serverType, "difficulty", template.difficulty, "status", template.status, "timeLimitMinutes", template.timeLimitMinutes, "passScore", template.passScore, "objectivePassScore", template.objectivePassScore, "questionRules", template.questionRules, "contentRuleVersion", template.contentRuleVersion, "retakeCooldownHours", template.retakeCooldownHours, "allowPause", template.allowPause, "createdAt", template.createdAt, "updatedAt", template.updatedAt, "publishedAt", template.publishedAt);
     }
 
     private Map<String, Object> sessionPersistenceView(ExamSessionRecord session) {
@@ -2182,6 +2303,13 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         template.serverType = serverType;
         template.contentRuleVersion = string(body.get("contentRuleVersion"));
         template.retakeCooldownHours = cooldown;
+        // 不暂停连考（2026-12-26 花蝉：「对于特殊安排的考试才需要不暂停连考」）。
+        // 缺省 true：老调用方不传就是允许暂停，行为不变。
+        if (body.containsKey("allowPause")) {
+            Object raw = body.get("allowPause");
+            if (!(raw instanceof Boolean)) throw new ExamException(400, 40001, "invalid allowPause");
+            template.allowPause = (Boolean) raw;
+        }
         return template;
     }
 
@@ -2718,6 +2846,23 @@ class ExamSessionRecord {
     Map<String, Object> qualificationRevocation;
     String createdAt;
     String updatedAt;
+    /**
+     * 暂停计时（2026-12-26 花蝉：「暂时退出答题台应该给予暂停考试时间」）。
+     *
+     * <p>pausedAt 是进入暂停的时刻，null 表示没暂停。resume 时把这段时间顺延到
+     * expiresAt 上，所以暂停期间考生可以去看服规、翻指南，回来接着答。
+     *
+     * <p>为什么用两个字段而不是一个「剩余秒数」：剩余秒数要每秒写库，写不动；
+     * 用「暂停开始时刻」就能在恢复那一刻一次性算出顺延量，全程只写两次。
+     */
+    String pausedAt;
+    /** 累计暂停秒数，给前端说「这一场已经用过多久暂停」。 */
+    int pausedTotalSeconds;
+    /**
+     * 本场是否允许暂停。false = 特殊安排的不暂停连考（花蝉 2026-12-26）。
+     * 出卷时从模板快照下来，改模板不影响已发出的卷。
+     */
+    boolean allowPause = true;
 }
 
 class ExamQuestionRecord {
@@ -2755,6 +2900,8 @@ class PaperTemplateRecord {
     List<Map<String, Object>> questionRules = List.of();
     String contentRuleVersion;
     int retakeCooldownHours;
+    /** 默认允许暂停；管理员按「特殊安排的考试不暂停连考」把它关掉（2026-12-26 花蝉）。 */
+    boolean allowPause = true;
     String createdAt;
     String updatedAt;
     String publishedAt;

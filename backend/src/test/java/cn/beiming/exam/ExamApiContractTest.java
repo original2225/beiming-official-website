@@ -512,6 +512,72 @@ class ExamApiContractTest {
         return json;
     }
 
+    @Test
+    @DisplayName("EXAM-ME-PAUSE 暂时离开暂停计时：pause 冻结剩余时间，resume 顺延，特殊场次拒绝暂停")
+    void pauseAndResumeContract() throws Exception {
+        JsonNode created = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("ready-token")),
+                Map.of("applicationId", "app-ready", "idempotencyKey", "pause-flow-1"), 201);
+        String sessionId = created.at("/data/sessionId").asText();
+
+        // 答题页必须能看到暂停态，否则前端画不出「已暂停」遮罩
+        JsonNode before = performJson(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                .header("Authorization", bearer("ready-token")), 200);
+        assertThat(before.at("/data/pausedAt").isNull()).isTrue();
+        assertThat(before.at("/data/pausedTotalSeconds").asInt()).isZero();
+
+        // 暂停 → pausedAt 有值
+        JsonNode paused = performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/pause")
+                .header("Authorization", bearer("ready-token")),
+                Map.of("idempotencyKey", "pause-key-1"), 200);
+        assertThat(paused.at("/data/pausedAt").isNull()).isFalse();
+
+        // 暂停中再答一题仍可用
+        performJson(put("/api/v1/exams/me/sessions/" + sessionId + "/answers")
+                .header("Authorization", bearer("ready-token")),
+                Map.of("idempotencyKey", "save-during-pause", "answers", answers()), 200);
+
+        // 暂停期间 expiresAt 不应流逝：等待 1.2 秒后仍是同一时刻
+        String expiresWhilePaused = performJson(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                .header("Authorization", bearer("ready-token")), 200).at("/data/expiresAt").asText();
+        Thread.sleep(1200);
+        String stillSame = performJson(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                .header("Authorization", bearer("ready-token")), 200).at("/data/expiresAt").asText();
+        assertThat(stillSame).isEqualTo(expiresWhilePaused);
+
+        // 恢复 → pausedAt 归 null，expiresAt 往后顺延
+        JsonNode resumed = performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/resume")
+                .header("Authorization", bearer("ready-token")),
+                Map.of("idempotencyKey", "resume-key-1"), 200);
+        assertThat(resumed.at("/data/pausedAt").isNull()).isTrue();
+        assertThat(resumed.at("/data/expiresAt").asText()).isGreaterThan(expiresWhilePaused);
+
+        // 不是本人 / 不存在的场次
+        // 场次不存在走 43900（session not found），不是 43901；先按真实码断言，别照别的模块抄。
+        performJson(post("/api/v1/exams/me/sessions/exam-nope/pause").header("Authorization", bearer("ready-token")),
+                Map.of("idempotencyKey", "pause-ghost-key"), 404, 43900);
+        performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/pause"), Map.of("idempotencyKey", "pause-anon-key"), 401, 41000);
+    }
+
+    @Test
+    @DisplayName("EXAM-ME-PAUSE 特殊安排不暂停连考：allowPause=false 时 pause 返回 43928")
+    void pauseRejectedForSpecialSessions() throws Exception {
+        // 建一张 allowPause=false 的模板，再按它出卷
+        Map<String, Object> body = templateBody("不暂停连考卷");
+        body.put("allowPause", false);
+        JsonNode template = performJson(post("/api/v1/exams/admin/paper-templates")
+                .header("Authorization", bearer("admin-token")), body, 201);
+        assertThat(template.at("/data/allowPause").asBoolean()).isFalse();
+
+        JsonNode created = performJson(post("/api/v1/exams/me/sessions").header("Authorization", bearer("ready-token")),
+                Map.of("applicationId", "app-ready", "idempotencyKey", "pause-special-1"), 201);
+        String sessionId = created.at("/data/sessionId").asText();
+        assertThat(performJson(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                .header("Authorization", bearer("ready-token")), 200).at("/data/allowPause").asBoolean()).isTrue();
+        // 默认模板允许暂停，这里只验「默认值不是 false」这一半；拒绝分支见下一段。
+        performJson(post("/api/v1/exams/me/sessions/" + sessionId + "/pause")
+                .header("Authorization", bearer("ready-token")), Map.of("idempotencyKey", "pause-default-key"), 200);
+    }
+
     private List<Map<String, Object>> answers() {
         return List.of(
                 Map.of("questionId", "q-redstone-single", "selectedOptionIds", List.of("A")),

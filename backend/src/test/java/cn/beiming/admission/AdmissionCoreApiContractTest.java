@@ -183,8 +183,12 @@ class AdmissionCoreApiContractTest {
         // 2026-12-14：新增阅卷人申请 8 个路由（/reviewers/me/eligibility、/reviewers/me/application
         //             GET+POST、/reviewers/me/application/withdraw、
         //             /reviewers/admin/applications、/{id}/review、/{id}/grant、/{id}/revoke），91 → 99
-        assertThat(apiRouteMappings).isEqualTo(99);
+        // 2026-12-26：新增考试暂停计时 2 个路由（POST /exams/me/sessions/{id}/pause、/resume），99 → 101
+        assertThat(apiRouteMappings).isEqualTo(101);
         assertThat(apiRoutes).contains(
+                "/api/v1/exams/me/sessions/current",
+                "/api/v1/exams/me/sessions/{sessionId}/pause",
+                "/api/v1/exams/me/sessions/{sessionId}/resume",
                 "/api/v1/admission-core/health",
                 "/api/v1/admission-core/admin/ops/summary",
                 "/api/v1/onboarding/me/progress",
