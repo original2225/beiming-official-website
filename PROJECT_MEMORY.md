@@ -4530,3 +4530,39 @@ Graph 的 `refresh_token` 属机密客户端，换 token 必须带 `client_secre
 **明确不做：资源详情页的文件预览。** 资源下载要先 `POST …/download` 换票据，
 而**签发票据即计一次下载、写 `RESOURCE_DOWNLOADED` 审计**（API 文档写明）。
 拿它做预览会污染下载量和审计记录。要做预览必须后端另给只读预览端点，不能在详情页顺手调票据。
+
+### 2026-12-26 续（晚）：花蝉五条交办全落地
+
+按交办顺序：答题页暂停计时、客观题改选即存、账号 ID 归位、邀请码批次、游戏账号多绑定，
+外加资源库全量回归（2026-12-26 截图报的「考试时间到、账号 ID 丙午-0008」就是这批问题的现场）。
+
+- **考试暂停计时**（`4f75852`）：`POST /exams/me/sessions/{id}/pause|resume`。
+  暂停只记 `pausedAt` 不动 `expiresAt`；恢复时把暂停时长补回截止时间并累加
+  `pausedTotalSeconds`。为什么不在暂停时顺延 `expiresAt`：那样暂停中重启会读回
+  被推后的截止时间，剩余时间算出来偏多。模板 `allowPause`（默认 true）快照到场次，
+  false 的场次 pause 回 409/43928 —— 花蝉原话「特殊安排的考试才需要不暂停连考」。
+  答题页顶栏加了「考核台/首页」回退入口 + 暂停遮罩 + 「去翻服规/指南」。
+- **客观题改选即存**（`2616f51`）：原来只在 20 秒定时器存，客观题选完 240ms 自动翻页，
+  连点十题刷新就全没了。改 600ms 防抖 + pagehide 强制写。两个实测坑：
+  (1) 防抖保存读答案必须同步写 ref，放 setState updater 里 600ms 后读到旧值，payload 变空数组；
+  (2) questions 也走 ref，useRequest 重跑时 data 短暂为 undefined，闭包拿到空题列表。
+- **账号 ID 归位**（`2cc4fbb`）：V56 把 huachan 纠回 丙午-0001。计数器按库里真人号段
+  实际最大号重算而非硬写 1（硬写会在生产重发已发出的号撞唯一索引）；
+  0001 被别人占则整段跳过；换号两段式（先 TMP- 再落目标）因唯一索引非 DEFERRABLE。
+- **邀请码批次**（`a2ab9d7` + `1dda928`）：V58 加 batch_id。批次前缀 = 2位年+3位英文月+
+  2位日（26DEC26）；count（1-50）批量建码；GET /me/invitations/batches/{batchId}/pick
+  服务端随机挑未用的（前端随机会拿到过期数据），整批用完 43114。前端按 batchId 聚合出
+  「这一批 N 张」+「随机复制一张」。
+- **游戏账号多绑定**（`894020d`）：V59 删绑定表 user_id 唯一约束，加 binding_id（解绑引用）
+  与 primary_binding（每用户一个主绑定，部分唯一索引兜底）。首个绑定免费，后续要
+  bindingGrantCode（type=BINDING 邀请码，消耗 usedCount）或 binding_allowance 额度
+  （管理员 PATCH 放行），都没有 403/42105；上限 8 个 43117。解主绑定自动提最早那个为主。
+  GET /me 的 minecraftBinding 单对象保留返主绑定，网关/白名单快照老调用方不动。
+- **资源库全量回归**（`1595a8d`）：API 层 17 项验收全过（列表字段齐、无后台字段泄露、
+  sort 白名单、by-slug 404/43600、分类字段、keyword、匿名下载票、MEMBER_ONLY 匿名拒绝
+  401/41000、版本缺失 404/43602、票据无密码泄露、分页 400/40002）；前端补排序 UI 用例。
+
+踩到的环境坑：TestRestTemplate 默认 JDK 客户端发不了 PATCH
+（java.net.ProtocolException），要 java.net.http.HttpClient 手写，绑定额度接口的测试因此换 HTTP 客户端。
+
+待验收：后端全量 clean test 在跑（alltest5.log）；跑绿后本轮 push。
