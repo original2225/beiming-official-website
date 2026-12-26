@@ -4468,6 +4468,12 @@ Graph 的 `refresh_token` 属机密客户端，换 token 必须带 `client_secre
 - 配置走 `compose.local.env` 的 `DRIVE_MOUNT_RCLONE_*`（gitignored）；
   改完必须 `docker compose up -d --force-recreate backend`，普通 `up -d` 不重读 env。
 - 换账号只改 `DRIVE_MOUNT_REMOTES` 与 rclone 的 remote，不动代码。
+- **rcd 必须常驻，不能挂在对话会话里**：实测用 `subprocess.Popen` 起的 rcd 会随父进程退出
+  一起消失（`rc4.log` 只有启动两行、无报错，进程和端口同时没了），表现是盘位突然
+  「连不上 OneDrive」。本机已加开机自启（`notices/rclone-rcd-start.vbs` + Startup 的
+  `Hermes_RcloneRcd.vbs`）；**部署到 Linux 服务器时要换成 systemd/supervisord，
+  不能沿用本机的 VBS 方案**，并且必须让 rcd 的进程管理（重启、日志、健康检查）
+  和容器分开 —— 它比后端进程更容易挂。
 
 ### 资源库「两侧大片留白」的根因（不是资源库自己的问题）
 

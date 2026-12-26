@@ -571,14 +571,26 @@ final class DrivePaths {
      * 文件路径：不允许空（空 = 目录，不是文件）。
      * 拒绝顺序很重要——先看有没有穿越段，再看是不是绝对路径，最后才 normalize，否则
      * `a/../../b` 会被 normalize 成 `../b` 之后「看起来」合法。
+     *
+     * 控制字符与长度限制照 2026-12-01 beiming-drive 那条自查结论补的：脏名字会一路带到
+     * Content-Disposition 头和日志里，控制字符能把日志行切断；超长路径会让上游 400，
+     * 报出来的错又跟真正的原因（名字太长）对不上。
      */
     static String normalizeFilePath(String raw) {
         if (raw == null) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "path is required");
         String value = raw.trim();
         if (value.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "path is required");
+        if (value.length() > 1024) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "path too long");
         if (value.indexOf('\\') >= 0) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "backslash not allowed");
         if (value.startsWith("/")) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "absolute path not allowed");
         if (value.contains(":")) throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "drive letter not allowed");
+        for (int index = 0; index < value.length(); index++) {
+            char ch = value.charAt(index);
+            // 控制字符（含 \0、\r、\n、\t）一律拒绝：它们会污染 Content-Disposition 和日志。
+            if (ch < 0x20 || ch == 0x7F) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, 43801, "control character not allowed");
+            }
+        }
         List<String> stack = new ArrayList<>();
         for (String segment : value.split("/")) {
             if (segment.isEmpty() || ".".equals(segment)) continue;
