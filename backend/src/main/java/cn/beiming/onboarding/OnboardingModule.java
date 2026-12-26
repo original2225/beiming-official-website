@@ -862,7 +862,15 @@ class OnboardingStore {
         view.put("userId", app.userId);
         view.put("displayNameSnapshot", app.displayName);
         view.put("authStatusSnapshot", source == null ? "ACTIVE" : source.status());
-        view.put("minecraftBindingSnapshot", app.minecraftBinding);
+        // 2026-12-26 花蝉报「游戏内 ID 不能预览」：申请记录建得早的时候
+        // minecraft_binding_snapshot 是 `{}`（空对象，绑定时只写了 profileConfirmation，
+        // 没回填到申请上），前端 `?.minecraftId ?? '——'` 就显示成横线。
+        // 申请上没有就退到用户当前的绑定——绑定了就是绑定了，不该因为快照没回填而看不见。
+        Map<String, Object> bindingSnapshot = app.minecraftBinding;
+        if ((bindingSnapshot == null || bindingSnapshot.isEmpty()) && source != null) {
+            bindingSnapshot = source.minecraftBinding();
+        }
+        view.put("minecraftBindingSnapshot", bindingSnapshot);
         view.put("profileSummary", profileSummary(source));
         view.put("status", app.status);
         view.put("currentStep", currentStep(app, source));

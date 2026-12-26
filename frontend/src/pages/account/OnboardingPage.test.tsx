@@ -102,7 +102,7 @@ describe('OnboardingPage 入服流程', () => {
     await waitFor(() => expect(confirmProfile).toHaveBeenCalledTimes(1))
   })
 
-  it('资料已确认但守则未确认 → 显示「我已读并同意」，点了调 confirmRules', async () => {
+  it('资料已确认但守则未确认 → 条文分页且未读完时不能点同意', async () => {
     getOnboardingProgress.mockImplementation(async () => ({
       currentStep: 'RULES_CONFIRMED',
       status: 'IN_PROGRESS',
@@ -112,9 +112,17 @@ describe('OnboardingPage 入服流程', () => {
       steps: [STEP('PROFILE_CONFIRMED', 'COMPLETED')],
     }))
     renderPage()
-    await waitFor(() => expect(screen.getByRole('button', { name: '我已读并同意' })).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '我已读并同意' }))
-    await waitFor(() => expect(confirmRules).toHaveBeenCalledTimes(1))
+
+    // 2026-12-26 花蝉要求「不读完不许点同意」：条文改为分页 + 每页 9 秒倒计时，
+    // 现在一进来「下一页」是禁用的、第一页也还看不到「我已读并同意」。
+    // 9 秒解锁与逐页翻完的时序逻辑放在 RulesReader.test.tsx 用假计时器单独验，
+    // 这里用真实计时器只验「门槛存在」——两者混在一起会撞 waitFor/fake timers。
+    const next = await screen.findByRole('button', { name: /下一页/ })
+    expect(next).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /我已读并同意/ })).toBeNull()
+    // 条文正文是内嵌的，不是外链跳走
+    expect(screen.getByText('成员公约')).toBeInTheDocument()
+    expect(confirmRules).not.toHaveBeenCalled()
   })
 
   it('读进度失败 → 显示错误态与重试按钮', async () => {

@@ -40,7 +40,8 @@ import {
 import { ApiError } from '../../types/api'
 import { FormField } from '../../components/forms/FormField'
 import { ROUTES } from '../../constants/routes'
-import { DOC_SERVER_RULES } from '../../constants/rulesContent'
+import { DOC_SERVER_RULES, RULE_PAGES } from '../../constants/rulesContent'
+import { RulesReader } from '../../components/auth/RulesReader'
 import { newIdempotencyKey } from '../../utils/idempotency'
 import type { OnboardingProgressView } from '../../types/view-models'
 
@@ -585,32 +586,19 @@ export function OnboardingPage() {
                       阅读并确认服务器守则
                     </h2>
                     <p className="mt-2 max-w-prose text-[13.5px] leading-[2.2] text-text-secondary">
-                      这是加入服务器前必须确认的规则。没读完就确认，之后违规一样按服规处理。
+                      这是加入服务器前必须确认的规则。条文分页显示，每页停留满 9 秒才能翻页，
+                      全部读完才能点「我已读并同意」。没读完就确认，之后违规一样按服规处理。
                     </p>
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
-                      <a
-                        href={RULES_DOC_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-display text-xs text-indigo underline-offset-2 hover:underline"
-                      >
-                        先读一遍《{data.rules?.ruleTitle ?? '服务器规则'}》→
-                      </a>
-                      <span className="text-[11px] text-text-muted">
-                        版本 {data.rules?.ruleVersion ?? '——'}
-                      </span>
-                    </div>
-                    {/* 后端这份 guideRoute 给的是 "/rules"，前端没有这个路由 ——
-                        直接 <Link to> 就是点一下 404。所以固定走官方文档，
-                        别信后端给的跳转地址（知识库 2026-12-02 targetRoute 那一条）。 */}
-                    <button
-                      type="button"
-                      onClick={handleConfirmRules}
-                      disabled={busy}
-                      className="btn-ink mt-5 text-sm disabled:opacity-40"
-                    >
-                      {busy ? '提交中…' : '我已读并同意'}
-                    </button>
+                    {/* 2026-12-26 花蝉：旧版只有一个外链 + 一个直接可点的同意按钮，等于不读也能过。
+                        改成内嵌全文分页 + 每页 9 秒倒计时，最后一页读完才出可点的同意按钮。 */}
+                    <RulesReader
+                      pages={RULE_PAGES}
+                      ruleTitle={data.rules?.ruleTitle ?? '北冥服务器规则'}
+                      ruleVersion={data.rules?.ruleVersion}
+                      docUrl={RULES_DOC_URL}
+                      onConfirm={handleConfirmRules}
+                      busy={busy}
+                    />
                   </>
                 )}
 
