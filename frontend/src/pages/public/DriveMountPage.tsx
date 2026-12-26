@@ -13,8 +13,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  ArrowDownWideNarrow, ChevronRight, Download, File as FileIcon, FileText, Film, Folder,
-  Image as ImageIcon, Loader2, Lock, RefreshCw, Grid2X2, List, Music, TriangleAlert,
+  ArrowDownWideNarrow, ChevronRight, Download, Eye, File as FileIcon, FileText, Film, Folder,
+  Image as ImageIcon, Info, Loader2, Lock, RefreshCw, Grid2X2, List, Music, Search, TriangleAlert, X,
 } from 'lucide-react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { LibraryShell } from '../../components/library/LibraryShell'
@@ -107,6 +107,12 @@ export function DriveMountPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadTick, setReloadTick] = useState(0)
+  /** 当前目录内的即时筛选（2026-12-26）。做的是**本页过滤**不是全盘搜索：
+   *  盘位列目录是一次远程往返，全盘搜索要递归遍历整棵树，几万文件会把 rclone
+   *  拖到超时；而「在这个文件夹里找东西」是绝大多数实际用法。 */
+  const [keyword, setKeyword] = useState('')
+  /** 打开预览/详情的条目。null = 都没打开。 */
+  const [preview, setPreview] = useState<DriveEntry | null>(null)
 
   // 盘位列表只在挂载时取一次；失败就给一句人话，不要把后端错误码抛给用户看。
   useEffect(() => {
@@ -192,6 +198,13 @@ export function DriveMountPage() {
   const entries = page?.entries ?? []
   const directLinkOk = canUseDirectLink(currentMount)
 
+  /** 按关键词过滤当前目录。大小写不敏感；空关键词不改变列表。 */
+  const visibleEntries = useMemo(() => {
+    const needle = keyword.trim().toLowerCase()
+    if (!needle) return entries
+    return entries.filter((entry) => entry.name.toLowerCase().includes(needle))
+  }, [entries, keyword])
+
   const rowAction = (entry: DriveEntry) => {
     if (entry.unsupported) return null
     if (entry.isDir) {
@@ -209,19 +222,37 @@ export function DriveMountPage() {
       // 非公开盘位：直链带不上 Authorization 头（见 canUseDirectLink），
       // 与其放一个点了 401 的下载键，不如直接说清楚为什么不能下。
       return (
-        <span className="text-[11px] text-text-muted" title="该盘位不公开，直链下载带不上认证头">
-          需登录下载
-        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPreview(entry)}
+            className="rounded-[6px] border border-rim px-2 py-1 text-xs text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
+          >
+            详情
+          </button>
+          <span className="text-[11px] text-text-muted" title="该盘位不公开，直链下载带不上认证头">
+            需登录下载
+          </span>
+        </div>
       )
     }
     return (
-      <a
-        href={contentUrl(mountId, entry.path)}
-        download={entry.name}
-        className="inline-flex items-center gap-1 rounded-[6px] border border-rim px-2 py-1 text-xs text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
-      >
-        <Download size={13} /> 下载
-      </a>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setPreview(entry)}
+          className="inline-flex items-center gap-1 rounded-[6px] border border-rim px-2 py-1 text-xs text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
+        >
+          <Eye size={13} /> 预览
+        </button>
+        <a
+          href={contentUrl(mountId, entry.path)}
+          download={entry.name}
+          className="inline-flex items-center gap-1 rounded-[6px] border border-rim px-2 py-1 text-xs text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
+        >
+          <Download size={13} /> 下载
+        </a>
+      </div>
     )
   }
 
@@ -255,6 +286,30 @@ export function DriveMountPage() {
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-2">
+        {/* 当前目录筛选。只有两个以上条目时才出 —— 一个文件还搜什么 */}
+        {entries.length > 1 && (
+          <label className="relative flex items-center">
+            <Search size={13} className="absolute left-2 text-text-muted" aria-hidden />
+            <input
+              type="search"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder={`在「${path ? crumbs[crumbs.length - 1]?.name ?? '' : (currentMount?.label ?? 'OneDrive')}」内筛选`}
+              aria-label="筛选当前文件夹"
+              className="w-44 rounded-[6px] border border-rim bg-surface-light py-1 pl-7 pr-6 text-xs text-text-primary placeholder:text-text-muted focus:border-rim-active focus:outline-none"
+            />
+            {keyword && (
+              <button
+                type="button"
+                onClick={() => setKeyword('')}
+                aria-label="清除筛选"
+                className="absolute right-1.5 text-text-muted hover:text-text-primary"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </label>
+        )}
         <label className="flex items-center gap-1.5 text-xs text-text-muted">
           <ArrowDownWideNarrow size={14} aria-hidden />
           <select
@@ -334,6 +389,13 @@ export function DriveMountPage() {
           <div className="py-12 text-center text-sm text-text-muted">这个文件夹是空的</div>
         )}
 
+        {/* 搜索无结果单独一句：和「文件夹本来就是空的」不是一回事，别让人以为文件没了 */}
+        {!mountError && !loading && !error && entries.length > 0 && visibleEntries.length === 0 && (
+          <div className="py-10 text-center text-sm text-text-muted">
+            当前文件夹里没有匹配「{keyword.trim()}」的文件
+          </div>
+        )}
+
         {!mountError && !loading && !error && entries.length > 0 && view === 'list' && (
           <table className="w-full table-auto border-collapse text-sm">
             <thead>
@@ -345,7 +407,7 @@ export function DriveMountPage() {
               </tr>
             </thead>
             <tbody>
-              {entries.map((entry) => {
+              {visibleEntries.map((entry) => {
                 const Icon = entryIcon(entry)
                 return (
                   <tr key={entry.path} className="group border-b border-rim/60 transition-colors hover:bg-surface-light">
@@ -386,7 +448,7 @@ export function DriveMountPage() {
 
         {!mountError && !loading && !error && entries.length > 0 && view === 'grid' && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {entries.map((entry) => {
+            {visibleEntries.map((entry) => {
               const Icon = entryIcon(entry)
               return (
                 <div
@@ -433,6 +495,100 @@ export function DriveMountPage() {
                 </div>
               )
             })}
+          </div>
+        )}
+
+        {/* 预览/详情（2026-12-26）。云盘里点一下看得到东西是基本手感。
+            只做「看得见的」：图片直接看、音视频给原生播放器、文本给一个「在新窗口打开」——
+            不在这里做文本内联渲染，因为那要先把整份文件读进内存，而盘位大文件很常见。
+            所有媒体都走 contentUrl 直链，因此和缩略图同一条限制：只对 PUBLIC 盘位有效。 */}
+        {preview && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${preview.name} 预览`}
+            onClick={() => setPreview(null)}
+          >
+            <div
+              className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-[10px] border border-rim bg-surface-light shadow-xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-rim px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-text-primary" title={preview.name}>{preview.name}</p>
+                  <p className="mt-0.5 truncate text-xs text-text-muted" title={preview.path}>{preview.path}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  aria-label="关闭预览"
+                  className="shrink-0 rounded-[6px] border border-rim p-1 text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-auto bg-surface-dark/5">
+                {!directLinkOk ? (
+                  <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-sm text-text-muted">
+                    <Info size={20} aria-hidden />
+                    <span>这块盘不公开，预览需要带认证，浏览器原生请求带不上。</span>
+                    <span className="text-xs">把它设成公开盘位后才能直接预览。</span>
+                  </div>
+                ) : isPreviewableImage(preview) ? (
+                  <img
+                    src={contentUrl(mountId, preview.path)}
+                    alt={preview.name}
+                    className="mx-auto max-h-[60vh] w-auto object-contain"
+                  />
+                ) : (preview.mimeType ?? '').startsWith('video/') ? (
+                  <video src={contentUrl(mountId, preview.path)} controls className="mx-auto max-h-[60vh] w-full" />
+                ) : (preview.mimeType ?? '').startsWith('audio/') ? (
+                  <div className="px-6 py-12">
+                    <audio src={contentUrl(mountId, preview.path)} controls className="w-full" />
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-sm text-text-muted">
+                    <FileIcon size={22} aria-hidden />
+                    <span>这类文件不在这里预览</span>
+                    <a
+                      href={contentUrl(mountId, preview.path)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-[6px] border border-rim px-2.5 py-1 text-xs text-text-secondary hover:border-rim-active hover:text-text-primary"
+                    >
+                      在新窗口打开
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-rim px-4 py-3 text-xs">
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-text-muted">类型</dt>
+                  <dd className="min-w-0 truncate text-text-primary">
+                    {preview.isDir ? '文件夹' : (preview.mimeType ?? '未知')}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-text-muted">大小</dt>
+                  <dd className="text-text-primary">
+                    {preview.isDir ? '—' : formatBytes(preview.sizeBytes)}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-text-muted">修改时间</dt>
+                  <dd className="text-text-primary">{formatTime(preview.modifiedAt)}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-text-muted">位置</dt>
+                  <dd className="min-w-0 truncate text-text-primary" title={currentMount?.label}>
+                    {currentMount?.label ?? 'OneDrive'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
           </div>
         )}
 
