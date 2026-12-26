@@ -24,7 +24,7 @@ import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
 import { useRequest } from '../../hooks/useRequest'
 import { usePagination } from '../../hooks/usePagination'
-import { getMyInvitationUsageRecords, getMyInvitations } from '../../api/modules/account'
+import { getMyInvitationUsageRecords, getMyInvitations, pickInvitationFromBatch } from '../../api/modules/account'
 import { describeApiError } from '../../api/errorMessages'
 import { ROUTES } from '../../constants/routes'
 import type {
@@ -95,10 +95,12 @@ function QuotaBar({ usedCount, maxUses }: { usedCount: number; maxUses: number }
   )
 }
 
-function InvitationCard({ invitation, expanded, onToggle }: {
+function InvitationCard({ invitation, expanded, onToggle, batchInfo }: {
   invitation: InvitationView
   expanded: boolean
   onToggle: () => void
+  /** 同一批的元信息（2026-12-26）：只有卡片自己带 batchId 时才传。 */
+  batchInfo?: { batchId: string; prefix: string; total: number }
 }) {
   const [copied, setCopied] = useState(false)
 
@@ -171,6 +173,10 @@ function InvitationCard({ invitation, expanded, onToggle }: {
         </dl>
       </div>
 
+      {batchInfo && (
+        <BatchActions batchId={batchInfo.batchId} prefix={batchInfo.prefix} total={batchInfo.total} />
+      )}
+
       <button
         type="button"
         onClick={onToggle}
@@ -184,6 +190,58 @@ function InvitationCard({ invitation, expanded, onToggle }: {
         />
       </button>
     </article>
+  )
+}
+
+/**
+ * 批次操作条（2026-12-26 花蝉定）：「每次复制都从这一批的 N 个邀请码中随机挑选一个
+ * 复制，并且保证使用过的邀请码不得再次被使用」。
+ *
+ * <p>随机由**服务端**做：前端只拿批次 id 调 pick。放前端随机会有个漏洞——页面加载时
+ * 拿到的列表可能已经过期（别人刚用掉一张），前端挑出来的「未用」码其实已经作废。
+ */
+function BatchActions({ batchId, prefix, total }: { batchId: string; prefix: string; total: number }) {
+  const [copied, setCopied] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const pickAndCopy = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const picked = await pickInvitationFromBatch(batchId)
+      try {
+        await navigator.clipboard.writeText(picked.code)
+        setCopied(picked.code)
+        window.setTimeout(() => setCopied(null), 2000)
+      } catch {
+        // 剪贴板被拒：把码显示出来让用户手动复制，别假装复制成功。
+        setError(`已挑出一张：${picked.code}（浏览器拒绝写剪贴板，请手动复制）`)
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '取码失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rim pt-3">
+      <span className="text-xs text-text-muted">
+        这一批 {total} 张 · 前缀 <span className="font-mono text-text-secondary">{prefix}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void pickAndCopy()}
+        disabled={busy}
+        className="inline-flex items-center gap-1 rounded-sm border border-rim px-2 py-0.5 text-[11px] text-ochre transition-colors hover:border-ochre/50 disabled:opacity-50"
+      >
+        {copied ? <Check className="h-3 w-3" strokeWidth={1.8} /> : <Copy className="h-3 w-3" strokeWidth={1.8} />}
+        {copied ? '已复制一张未用的' : '随机复制一张'}
+      </button>
+      {error && <span className="text-[11px] text-cinnabar">{error}</span>}
+    </div>
   )
 }
 
@@ -244,6 +302,27 @@ export function InvitationsPage() {
   const items = useMemo(() => data?.items ?? [], [data])
   const total = data?.total ?? 0
 
+  /**
+   * 按 batchId 分组，算出每批有多少张（2026-12-26 花蝉）。
+   * 同批的码前缀一致，但这一批可能被分页截断——所以 total 是「本页看到的张数」，
+   * 不是整批的张数。真要看整批有几张得让后端给 batch total，本轮先不扩。
+   */
+  const batchInfoOf = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of items) {
+      if (!item.batchId) continue
+      counts.set(item.batchId, (counts.get(item.batchId) ?? 0) + 1)
+    }
+    return (invitation: InvitationView) => {
+      if (!invitation.batchId) return undefined
+      return {
+        batchId: invitation.batchId,
+        prefix: invitation.codePrefix,
+        total: counts.get(invitation.batchId) ?? 1,
+      }
+    }
+  }, [items])
+
   return (
     <PageLayout variant="account">
       <div className="mb-6">
@@ -298,6 +377,7 @@ export function InvitationsPage() {
                   invitation={invitation}
                   expanded={expandedId === invitation.id}
                   onToggle={() => setExpandedId((current) => (current === invitation.id ? null : invitation.id))}
+                  batchInfo={batchInfoOf(invitation)}
                 />
                 {expandedId === invitation.id && (
                   <div className="-mt-1 mb-4 border-t border-rim px-4 pt-3">

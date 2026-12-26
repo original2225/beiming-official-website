@@ -56,11 +56,17 @@ const getMyInvitations = vi.fn(
 const getMyInvitationUsageRecords = vi.fn(
   async (_invitationId: string, _page?: number, _pageSize?: number): Promise<InvitationUsageRecordPage> => emptyRecords,
 )
+const pickInvitationFromBatch = vi.fn(
+  async (_batchId: string): Promise<{ id: string; code: string; codePrefix: string }> => ({
+    id: 'inv-b1', code: '26DEC26-ABCD2345', codePrefix: '26DEC26',
+  }),
+)
 
 vi.mock('../../api/modules/account', () => ({
   getMyInvitations: (page?: number, pageSize?: number) => getMyInvitations(page, pageSize),
   getMyInvitationUsageRecords: (invitationId: string, page?: number, pageSize?: number) =>
     getMyInvitationUsageRecords(invitationId, page, pageSize),
+  pickInvitationFromBatch: (batchId: string) => pickInvitationFromBatch(batchId),
 }))
 
 let currentUser: { role: string } | null = { role: 'ADMIN' }
@@ -75,6 +81,7 @@ describe('InvitationsPage', () => {
     cleanup()
     getMyInvitations.mockClear()
     getMyInvitationUsageRecords.mockClear()
+    pickInvitationFromBatch.mockClear()
     currentUser = { role: 'ADMIN' }
   })
 
@@ -105,6 +112,48 @@ describe('InvitationsPage', () => {
     expect(await screen.findByText('还没有发放过邀请码')).toBeTruthy()
     expect(screen.queryByText('邀请码由管理员发放，你还没有可用的码。')).toBeNull()
     expect(screen.queryByText(/当前账号不具备发放权限/)).toBeNull()
+  })
+
+  /**
+   * 2026-12-26 花蝉：「每次生成的邀请码同一批的前缀要保持一致…每次复制都从这一批的
+   * N 个邀请码中随机挑选一个复制，并且保证使用过的邀请码不得再次被使用」。
+   */
+  it('批次卡片显示这一批张数，随机复制一张走服务端 pick', async () => {
+    // jsdom 没有 navigator.clipboard，不补的话会走「浏览器拒绝写剪贴板」降级分支
+    const writeText = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    const batchInvitation: InvitationView = {
+      ...activeInvitation,
+      id: 'inv-b1',
+      code: '26DEC26-ABCD2345',
+      codePrefix: '26DEC26',
+      batchId: 'bat_1',
+    }
+    const batchSibling: InvitationView = {
+      ...activeInvitation,
+      id: 'inv-b2',
+      code: '26DEC26-EFGH6789',
+      codePrefix: '26DEC26',
+      batchId: 'bat_1',
+    }
+    getMyInvitations.mockResolvedValueOnce({
+      ...filledPage,
+      items: [batchInvitation, batchSibling],
+      total: 2,
+    })
+    render(<MemoryRouter><InvitationsPage /></MemoryRouter>)
+
+    // 同批两张 → 都显示「这一批 2 张」
+    expect((await screen.findAllByText(/这一批 2 张/)).length).toBe(2)
+
+    const pickButtons = screen.getAllByRole('button', { name: /随机复制一张/ })
+    fireEvent.click(pickButtons[0])
+
+    await waitFor(() => expect(pickInvitationFromBatch).toHaveBeenCalledWith('bat_1'))
+    // 复制的是后端随机挑的那一张，不是前端从列表里随便拿的
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('26DEC26-ABCD2345'))
+    await waitFor(() => expect(screen.getByText('已复制一张未用的')).toBeTruthy())
   })
 
   it('点开某张码后调用 usage-records 并显示注册者', async () => {

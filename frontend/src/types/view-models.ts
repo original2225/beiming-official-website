@@ -606,6 +606,8 @@ export interface InvitationView {
   id: string
   code: string | null
   codePrefix: string
+  /** 同一批发出的码共享一个批次 id（2026-12-26 花蝉）；老码为 null。 */
+  batchId?: string | null
   type: string
   status: InvitationStatus
   maxUses: number
