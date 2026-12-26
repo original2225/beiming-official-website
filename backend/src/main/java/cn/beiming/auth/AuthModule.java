@@ -310,11 +310,14 @@ class AuthController {
         // 兼容旧调用方：仍接受 minecraftId / minecraftUuid 直传（管理员手工写入场景）
         String rawId = optionalString(body, "minecraftId");
         String rawUuid = optionalString(body, "minecraftUuid");
+        // 多绑定（2026-12-26 花蝉）：「每多一个绑定则需要向管理员申请(可以使用邀请码绑定)」。
+        // 首个绑定免费；后续每多绑一个要带授权码或消耗管理员给的额度。
+        String bindingGrantCode = optionalString(body, "bindingGrantCode");
         if (rawId != null && !rawId.isBlank() && rawUuid != null && rawUuid.matches("[a-f0-9]{32}")) {
             if (!Pattern.matches("[A-Za-z0-9_]{3,16}", rawId)) {
                 throw ApiException.badRequest("minecraftBinding");
             }
-            return ok(store.bindMinecraft(session.user.username, rawId, rawUuid, "MANUAL_VERIFICATION"));
+            return ok(store.bindMinecraft(session.user.username, rawId, rawUuid, "MANUAL_VERIFICATION", bindingGrantCode));
         }
         // 主路径：昵称 + 平台，服务端解析
         String name = requiredString(body, "minecraftName");
@@ -323,7 +326,7 @@ class AuthController {
         if (identity == null) {
             throw new ApiException(43102, HttpStatus.BAD_REQUEST, "minecraft identity not found");
         }
-        return ok(store.bindMinecraft(session.user.username, identity.name(), identity.uuid(), identity.platform().name()));
+        return ok(store.bindMinecraft(session.user.username, identity.name(), identity.uuid(), identity.platform().name(), bindingGrantCode));
     }
 
     @DeleteMapping("/me/minecraft-binding")
@@ -333,6 +336,39 @@ class AuthController {
         body = bodyOrEmpty(body);
         store.unbindMinecraft(session.user.username, requiredString(body, "reason"));
         return ok(null);
+    }
+
+    /** 当前用户的全部游戏账号绑定（2026-12-26 多绑定）。 */
+    @GetMapping("/me/minecraft-bindings")
+    ResponseEntity<Map<String, Object>> myMinecraftBindings(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        CurrentSession session = store.requireSession(authorization);
+        return ok(store.listMinecraftBindings(session.user.username));
+    }
+
+    /** 解绑其中一个游戏账号（2026-12-26）。 */
+    @DeleteMapping("/me/minecraft-bindings/{bindingId}")
+    ResponseEntity<Map<String, Object>> unbindMinecraftBinding(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                               @PathVariable String bindingId,
+                                                               @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        body = bodyOrEmpty(body);
+        store.unbindMinecraftBinding(session.user.username, bindingId, requiredString(body, "reason"));
+        return ok(null);
+    }
+
+    /** 管理员给用户加绑定额度（2026-12-26）：每多绑一个要授权，这是「直接放行」那条路。 */
+    @PatchMapping("/admin/users/{userId}/binding-allowance")
+    ResponseEntity<Map<String, Object>> grantBindingAllowance(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                              @PathVariable String userId,
+                                                              @RequestBody(required = false) Map<String, Object> body) {
+        CurrentSession session = store.requireSession(authorization);
+        store.requireAdmin(session);
+        body = bodyOrEmpty(body);
+        Object rawDelta = body.get("delta");
+        if (!(rawDelta instanceof Number number) || number.intValue() < 1 || number.intValue() > 50) {
+            throw ApiException.badRequest("delta");
+        }
+        return ok(store.grantBindingAllowance(session.user, userId, number.intValue(), requiredString(body, "reason")));
     }
 
     @GetMapping("/admin/users")
@@ -422,7 +458,17 @@ class AuthController {
             throw ApiException.badRequest("invitation");
         }
         store.validateRolesAndPermissions(roles, permissions);
-        return created(store.createInvitation(session.user, type, roles, permissions, boundUsernames, maxUses, expiresAt, reason, optionalString(body, "idempotencyKey")));
+        // 批量建码（2026-12-26 花蝉：「同一批的前缀要保持一致」）。默认 1 张，
+        // 保持老调用方行为不变；上限 50，防一次建出几百张没人管得过来的码。
+        int count = 1;
+        if (body.containsKey("count")) {
+            Object rawCount = body.get("count");
+            if (!(rawCount instanceof Number number) || number.intValue() < 1 || number.intValue() > 50) {
+                throw ApiException.badRequest("count");
+            }
+            count = number.intValue();
+        }
+        return created(store.createInvitation(session.user, type, roles, permissions, boundUsernames, maxUses, expiresAt, reason, optionalString(body, "idempotencyKey"), count));
     }
 
     @PatchMapping("/admin/invitations/{invitationId}/disable")
@@ -466,6 +512,14 @@ class AuthController {
      * <p>归属校验放在 store 里而不是这里：admin 接口允许 OWNER 看全部，
      * 用户侧必须严格只看自己，两种口径不能混用同一个方法。
      */
+    @GetMapping("/me/invitations/batches/{batchId}/pick")
+    ResponseEntity<Map<String, Object>> pickFromBatch(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @PathVariable String batchId,
+                                                      HttpServletRequest request) {
+        CurrentSession session = store.requireSession(authorization);
+        return ok(store.pickFromBatch(session.user, batchId));
+    }
+
     @GetMapping("/me/invitations/{invitationId}/usage-records")
     ResponseEntity<Map<String, Object>> myInvitationUsageRecords(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                                  @PathVariable String invitationId,
@@ -813,6 +867,12 @@ interface AuthPersistence {
     /** 解除绑定：删掉该用户的绑定行 */
     void deleteMinecraftBinding(String userId);
 
+    /** 按 binding_id 删一条绑定（多绑定解绑，2026-12-26）。 */
+    void deleteMinecraftBindingById(String userId, String bindingId);
+
+    /** 写 bindingAllowance 额度（V59 新列）。 */
+    void persistBindingAllowance(String userId, int allowance);
+
     Map<String, Object> replay(String actorUserId, String scope, String idempotencyKey, String fingerprint);
 
     void persistRegister(HttpServletRequest request, String rawInvitationCode, InvitationRecord invitation, UserAccount user, SessionRecord session, String idempotencyKey, String fingerprint, Map<String, Object> payload, int responseCode);
@@ -911,6 +971,14 @@ class NoopAuthPostgresPersistence implements AuthPersistence {
     }
 
     @Override
+    public void deleteMinecraftBindingById(String userId, String bindingId) {
+    }
+
+    @Override
+    public void persistBindingAllowance(String userId, int allowance) {
+    }
+
+    @Override
     public Map<String, Object> replay(String actorUserId, String scope, String idempotencyKey, String fingerprint) {
         return null;
     }
@@ -969,20 +1037,48 @@ class AuthPostgresPersistence implements AuthPersistence {
         this.objectMapper = objectMapper;
     }
 
-    /** 整表读取 MC 绑定，key 是 auth_minecraft_bindings.user_id（text，与 auth_users.user_id 对应） */
+    /**
+     * 整表读取 MC 绑定（2026-12-26 起一对多），key 是 auth_minecraft_bindings.user_id。
+     *
+     * <p>返回的 Map 只装**主绑定**（primary=true 或最早那条），与老调用方口径一致；
+     * 全部绑定由 {@link #loadAllBindings()} 返回，供启动时填 UserAccount.minecraftBindings。
+     */
     private Map<String, MinecraftBinding> loadBindings() {
-        Map<String, MinecraftBinding> bindings = new LinkedHashMap<>();
+        Map<String, MinecraftBinding> primary = new LinkedHashMap<>();
+        for (Map.Entry<String, java.util.List<MinecraftBinding>> entry : loadAllBindings().entrySet()) {
+            for (MinecraftBinding binding : entry.getValue()) {
+                if (binding.primary) {
+                    primary.put(entry.getKey(), binding);
+                    break;
+                }
+            }
+            primary.putIfAbsent(entry.getKey(), entry.getValue().get(0));
+        }
+        return primary;
+    }
+
+    /** 整表读取全部绑定，按绑定先后排序；每用户第一条视为主绑定。 */
+    private Map<String, java.util.List<MinecraftBinding>> loadAllBindings() {
+        Map<String, java.util.List<MinecraftBinding>> all = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT user_id, minecraft_id, minecraft_uuid, verified_at, source
+                SELECT user_id, binding_id, minecraft_id, minecraft_uuid, verified_at, source, primary_binding
                 FROM auth_minecraft_bindings
+                ORDER BY verified_at ASC
                 """, result -> {
-            bindings.put(result.getString("user_id"), new MinecraftBinding(
+            MinecraftBinding binding = new MinecraftBinding(
                     result.getString("minecraft_id"),
                     result.getString("minecraft_uuid"),
                     timestampOf(result.getTimestamp("verified_at")),
-                    result.getString("source")));
+                    result.getString("source"));
+            String storedId = result.getString("binding_id");
+            if (storedId != null && !storedId.isBlank()) {
+                // 库里已有 binding_id 就用它，别重新生成——否则重启后解绑接口按旧 id 找不到。
+                binding.bindingId = storedId;
+            }
+            binding.primary = result.getBoolean("primary_binding");
+            all.computeIfAbsent(result.getString("user_id"), key -> new java.util.ArrayList<>()).add(binding);
         });
-        return bindings;
+        return all;
     }
 
 
@@ -1036,10 +1132,11 @@ class AuthPostgresPersistence implements AuthPersistence {
     public List<UserAccount> loadUsers() {
         List<UserAccount> loaded = new ArrayList<>();
         // 先把绑定整表读进 map，避免一边查用户一边逐条查绑定
-        Map<String, MinecraftBinding> bindingsByUserId = loadBindings();
+        Map<String, java.util.List<MinecraftBinding>> bindingsByUserId = loadAllBindings();
         jdbc.query("""
                 SELECT user_id, username, display_name, password_hash, roles::text, permissions::text, status,
-                       created_at, updated_at, last_login_at, qq_number, qq_verified, email, email_verified, public_id
+                       created_at, updated_at, last_login_at, qq_number, qq_verified, email, email_verified, public_id,
+                       binding_allowance
                 FROM auth_users
                 """, result -> {
             UserAccount account = new UserAccount(
@@ -1065,10 +1162,16 @@ class AuthPostgresPersistence implements AuthPersistence {
             // MC 绑定必须一起读回来。原来这里只查 auth_users，不碰
             // auth_minecraft_bindings —— 结果绑定写进库了，但后端一重启
             // 所有人绑定集体消失（2026-11-27 实测：库里数据在、/me 返回 null）。
-            MinecraftBinding binding = bindingsByUserId.get(account.id);
-            if (binding != null) {
-                account.minecraftBinding = binding;
+            java.util.List<MinecraftBinding> bindings = bindingsByUserId.get(account.id);
+            if (bindings != null && !bindings.isEmpty()) {
+                // 多绑定（2026-12-26）：整份列表装进 account，主绑定另外挂到老字段上。
+                account.minecraftBindings = new java.util.ArrayList<>(bindings);
+                account.minecraftBinding = bindings.stream()
+                        .filter(item -> item.primary)
+                        .findFirst()
+                        .orElse(bindings.get(0));
             }
+            account.bindingAllowance = result.getInt("binding_allowance");
             loaded.add(account);
         });
         return loaded;
@@ -1120,7 +1223,7 @@ class AuthPostgresPersistence implements AuthPersistence {
         List<LoadedInvitation> loaded = new ArrayList<>();
         jdbc.query("""
                 SELECT invitation_id, code_prefix, code_hash, code_value, type, bound_roles::text, bound_permissions::text, bound_usernames::text,
-                       max_uses, used_count, expires_at, created_by, created_at, disabled_at
+                       max_uses, used_count, expires_at, created_by, created_at, disabled_at, batch_id
                 FROM auth_invitations
                 WHERE code_value IS NOT NULL
                 """, result -> {
@@ -1140,6 +1243,9 @@ class AuthPostgresPersistence implements AuthPersistence {
             if (result.getTimestamp("disabled_at") != null) {
                 invitation.disabledAt = timestampOf(result.getTimestamp("disabled_at"));
             }
+            // batch_id 必须读回：不读的话重启后所有码的 batchId 归 null，
+            // 「从这一批里随机取一张」直接找不到批次（本模块的假持久化老坑）。
+            invitation.batchId = result.getString("batch_id");
             loaded.add(new LoadedInvitation(result.getString("code_value"), invitation));
         });
         return loaded;
@@ -1247,13 +1353,13 @@ class AuthPostgresPersistence implements AuthPersistence {
     @Transactional
     public void seedInvitation(String rawCode, InvitationRecord invitation) {
         jdbc.update("""
-                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at, batch_id)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames, batch_id = EXCLUDED.batch_id
                 """,
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
                 json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)), json(new ArrayList<>(invitation.boundUsernames)),
-                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
+                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt), invitation.batchId);
     }
 
     /**
@@ -1266,13 +1372,13 @@ class AuthPostgresPersistence implements AuthPersistence {
     @Transactional
     public void persistInvitation(String rawCode, InvitationRecord invitation) {
         jdbc.update("""
-                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, code_value, type, bound_roles, bound_permissions, bound_usernames, max_uses, used_count, expires_at, created_by, created_at, disabled_at, batch_id)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET code_value = EXCLUDED.code_value, used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, bound_usernames = EXCLUDED.bound_usernames, batch_id = EXCLUDED.batch_id
                 """,
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, rawCode, invitation.type,
                 json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)), json(new ArrayList<>(invitation.boundUsernames)),
-                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
+                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt), invitation.batchId);
     }
 
     @Override
@@ -1282,21 +1388,48 @@ class AuthPostgresPersistence implements AuthPersistence {
                 timestamp(disabledAt), invitationId);
     }
 
+    /**
+     * 写一条绑定（2026-12-26 改一对多）。
+     *
+     * <p>原来 ON CONFLICT (user_id) 是「一账号一绑定」时代的口径：多绑定后它会把
+     * 第二条覆盖掉第一条。改成按 binding_id 幂等写入，并单独维护 primary_binding
+     * （同一用户只能有一个主绑定，由部分唯一索引 uq_auth_minecraft_bindings_primary 兜底）。
+     */
     @Override
     @Transactional
     public void seedMinecraftBinding(String userId, MinecraftBinding binding) {
         jdbc.update("""
-                INSERT INTO auth_minecraft_bindings(id, user_id, minecraft_id, minecraft_uuid, verified_at, source)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (user_id) DO UPDATE SET minecraft_id = EXCLUDED.minecraft_id, minecraft_uuid = EXCLUDED.minecraft_uuid, verified_at = EXCLUDED.verified_at, source = EXCLUDED.source
+                INSERT INTO auth_minecraft_bindings(id, user_id, binding_id, minecraft_id, minecraft_uuid, verified_at, source, primary_binding)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (binding_id) DO UPDATE SET minecraft_id = EXCLUDED.minecraft_id, minecraft_uuid = EXCLUDED.minecraft_uuid,
+                    verified_at = EXCLUDED.verified_at, source = EXCLUDED.source, primary_binding = EXCLUDED.primary_binding
                 """,
-                UUID.randomUUID(), userId, binding.minecraftId, binding.minecraftUuid, timestamp(binding.verifiedAt), binding.source);
+                UUID.randomUUID(), userId, binding.bindingId, binding.minecraftId, binding.minecraftUuid,
+                timestamp(binding.verifiedAt), binding.source, binding.primary);
+        // 主绑定换了人：把同用户其它行的 primary 清掉（否则唯一索引会挡）
+        if (binding.primary) {
+            jdbc.update("UPDATE auth_minecraft_bindings SET primary_binding = false WHERE user_id = ? AND binding_id <> ?",
+                    userId, binding.bindingId);
+        }
     }
 
     @Override
     @Transactional
     public void deleteMinecraftBinding(String userId) {
         jdbc.update("DELETE FROM auth_minecraft_bindings WHERE user_id = ?", userId);
+    }
+
+    /** 按 binding_id 删一条（多绑定解绑，2026-12-26）。 */
+    @Override
+    @Transactional
+    public void deleteMinecraftBindingById(String userId, String bindingId) {
+        jdbc.update("DELETE FROM auth_minecraft_bindings WHERE user_id = ? AND binding_id = ?", userId, bindingId);
+    }
+
+    @Override
+    @Transactional
+    public void persistBindingAllowance(String userId, int allowance) {
+        jdbc.update("UPDATE auth_users SET binding_allowance = ? WHERE user_id = ?", allowance, userId);
     }
 
     @Override
@@ -1392,13 +1525,13 @@ class AuthPostgresPersistence implements AuthPersistence {
 
     private void upsertInvitation(InvitationRecord invitation) {
         jdbc.update("""
-                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, type, bound_roles, bound_permissions, max_uses, used_count, expires_at, created_by, created_at, disabled_at)
-                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (invitation_id) DO UPDATE SET used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at
+                INSERT INTO auth_invitations(id, invitation_id, code_prefix, code_hash, type, bound_roles, bound_permissions, max_uses, used_count, expires_at, created_by, created_at, disabled_at, batch_id)
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (invitation_id) DO UPDATE SET used_count = EXCLUDED.used_count, disabled_at = EXCLUDED.disabled_at, batch_id = EXCLUDED.batch_id
                 """,
                 UUID.randomUUID(), invitation.id, invitation.codePrefix, invitation.codeHash, invitation.type,
                 json(new ArrayList<>(invitation.boundRoles)), json(new ArrayList<>(invitation.boundPermissions)),
-                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt));
+                invitation.maxUses, invitation.usedCount, timestamp(invitation.expiresAt), invitation.createdBy, timestamp(invitation.createdAt), timestamp(invitation.disabledAt), invitation.batchId);
     }
 
     private void insertSession(SessionRecord session) {
@@ -1731,8 +1864,16 @@ class AuthStore implements AuthSessionResolver {
 
     synchronized void seedMinecraftBinding(String username, String minecraftId, String minecraftUuid) {
         UserAccount user = findByUsername(username);
-        user.minecraftBinding = new MinecraftBinding(minecraftId, minecraftUuid, Instant.now(), "MANUAL_VERIFICATION");
-        persistence.seedMinecraftBinding(user.id, user.minecraftBinding);
+        MinecraftBinding binding = new MinecraftBinding(minecraftId, minecraftUuid, Instant.now(), "MANUAL_VERIFICATION");
+        // 2026-12-26 多绑定：seed 也要进列表，否则测试里 seed 完再调列表接口看不到。
+        binding.primary = user.minecraftBindings.isEmpty();
+        user.minecraftBindings.add(binding);
+        if (user.minecraftBinding == null) {
+            user.minecraftBinding = binding;
+        }
+        if (persistence != null) {
+            persistence.seedMinecraftBinding(user.id, binding);
+        }
     }
 
     /**
@@ -2034,7 +2175,10 @@ class AuthStore implements AuthSessionResolver {
         // UUID 由服务端按平台查好再传进来，用户不用知道 UUID 是多少。
         // 查不到就只填昵称、不绑定，不阻断注册——注册不该被第三方服务拖垮。
         if (minecraftIdentity != null) {
-            user.minecraftBinding = new MinecraftBinding(minecraftIdentity.name(), minecraftIdentity.uuid(), Instant.now(), minecraftIdentity.platform().name());
+            MinecraftBinding added = new MinecraftBinding(minecraftIdentity.name(), minecraftIdentity.uuid(), Instant.now(), minecraftIdentity.platform().name());
+            added.primary = user.minecraftBindings.isEmpty();
+            user.minecraftBindings.add(added);
+            user.minecraftBinding = added;
         }
         user.publicId = nextPublicId(user);
         try {
@@ -2561,25 +2705,131 @@ class AuthStore implements AuthSessionResolver {
         audit("AUTH_PASSWORD_RESET_CONFIRMED", null, user, "SUCCESS", null, null, null);
     }
 
-    synchronized Map<String, Object> bindMinecraft(String username, String minecraftId, String minecraftUuid, String source) {
+    /** 单账号最多绑几个游戏号（2026-12-26 花蝉定，防滥用）。 */
+    static final int MAX_MINECRAFT_BINDINGS = 8;
+
+    /**
+     * 绑定一个游戏账号（2026-12-26 改为可多绑）。
+     *
+     * <p>花蝉原话：「游戏账号可以绑定多个,比如多个正版账号或者几个外置皮肤站账号,
+     * 每多一个绑定则需要向管理员申请(可以使用邀请码绑定)」。
+     *
+     * <p>规则：第一个绑定免费；之后每多一个，要么扣 1 点管理员放行的
+     * {@code bindingAllowance}，要么消耗一张 {@code type=BINDING} 的邀请码
+     * （{@code bindingGrantCode}）。两者都没有 → 403/42105。上限 8 个 → 409/43117。
+     *
+     * <p>同一个游戏号重复提交（幂等）：直接返回已有的那条，不扣额度。
+     */
+    synchronized Map<String, Object> bindMinecraft(String username, String minecraftId, String minecraftUuid, String source, String bindingGrantCode) {
         UserAccount user = findByUsername(username);
-        if (user.minecraftBinding != null) {
-            if (user.minecraftBinding.minecraftId.equals(minecraftId) && user.minecraftBinding.minecraftUuid.equals(minecraftUuid)) {
-                return minecraftBindingMap(user.minecraftBinding);
+        // 幂等：这个号已经绑过了，原样返回，不重复扣额度、不重复写库。
+        for (MinecraftBinding existing : user.minecraftBindings) {
+            if (existing.minecraftId.equalsIgnoreCase(minecraftId) || existing.minecraftUuid.equalsIgnoreCase(minecraftUuid)) {
+                return minecraftBindingMap(existing);
             }
-            throw new ApiException(43116, HttpStatus.CONFLICT, "already bound");
+        }
+        if (user.minecraftBindings.size() >= MAX_MINECRAFT_BINDINGS) {
+            throw new ApiException(43117, HttpStatus.CONFLICT, "too many bindings");
         }
         boolean occupied = usersById.values().stream()
-                .filter(other -> other.minecraftBinding != null)
-                .anyMatch(other -> other.minecraftBinding.minecraftId.equalsIgnoreCase(minecraftId) || other.minecraftBinding.minecraftUuid.equals(minecraftUuid));
+                .flatMap(other -> other.minecraftBindings.stream())
+                .anyMatch(other -> other.minecraftId.equalsIgnoreCase(minecraftId) || other.minecraftUuid.equalsIgnoreCase(minecraftUuid));
         if (occupied) {
             throw new ApiException(43115, HttpStatus.CONFLICT, "minecraft identity bound");
         }
-        user.minecraftBinding = new MinecraftBinding(minecraftId, minecraftUuid, Instant.now(), source);
+        // 首个绑定免费；后续要授权（额度 or 邀请码）。
+        boolean needsGrant = !user.minecraftBindings.isEmpty();
+        if (needsGrant) {
+            if (bindingGrantCode != null && !bindingGrantCode.isBlank()) {
+                consumeBindingGrant(user, bindingGrantCode);
+            } else if (user.bindingAllowance > 0) {
+                user.bindingAllowance -= 1;
+                persistBindingAllowance(user);
+                audit("AUTH_BINDING_ALLOWANCE_GRANTED", user, user, "SUCCESS",
+                        "消耗 1 点绑定额度（剩余 " + user.bindingAllowance + "）", null, null);
+            } else {
+                throw new ApiException(42105, HttpStatus.FORBIDDEN, "binding requires grant");
+            }
+        }
+        MinecraftBinding binding = new MinecraftBinding(minecraftId, minecraftUuid, Instant.now(), source);
+        // 第一个绑定即主绑定
+        binding.primary = user.minecraftBindings.isEmpty();
+        user.minecraftBindings.add(binding);
+        if (user.minecraftBinding == null || binding.primary) {
+            user.minecraftBinding = binding;
+        }
         // 只改内存不写库 = 重启即丢。这里补持久化（与 register 那次同一个坑）。
-        persistMinecraftBinding(user, user.minecraftBinding);
+        persistMinecraftBinding(user, binding);
         audit("AUTH_MINECRAFT_BOUND", user, user, "SUCCESS", null, null, null);
-        return minecraftBindingMap(user.minecraftBinding);
+        return minecraftBindingMap(binding);
+    }
+
+    /**
+     * 消耗一张 type=BINDING 的邀请码，给这次新增绑定授权（2026-12-26）。
+     *
+     * <p>校验与注册侧同一套：不存在 43101、已停用 43112、已过期 43113、已用尽 43114、
+     * 用户名不在 boundUsernames 里 42104。消耗就是 usedCount+1 并落库。
+     */
+    private void consumeBindingGrant(UserAccount user, String rawCode) {
+        String invitationId = invitationIdByCode.get(rawCode);
+        InvitationRecord invitation = invitationId == null ? null : invitationsById.get(invitationId);
+        if (invitation == null || !"BINDING".equals(invitation.type)) {
+            // 非 BINDING 码拿来授权：与「码不存在」同码，别告诉对方这码是别的类型。
+            throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation not found");
+        }
+        if (invitation.disabledAt != null) {
+            throw new ApiException(43112, HttpStatus.CONFLICT, "invitation disabled");
+        }
+        if (invitation.expiresAt != null && invitation.expiresAt.isBefore(Instant.now())) {
+            throw new ApiException(43113, HttpStatus.CONFLICT, "invitation expired");
+        }
+        if (invitation.usedCount >= invitation.maxUses) {
+            throw new ApiException(43114, HttpStatus.CONFLICT, "invitation exhausted");
+        }
+        if (!invitation.boundUsernames.isEmpty() && !invitation.isBoundTo(user.username)) {
+            throw new ApiException(42104, HttpStatus.FORBIDDEN, "username not allowed");
+        }
+        invitation.usedCount += 1;
+        // 落库：消耗次数必须写库，否则重启后这张码又能用满 maxUses 次。
+        persistence.persistInvitation(rawCode, invitation);
+        audit("AUTH_BINDING_GRANT_USED", user, user, "SUCCESS",
+                "绑定授权码 " + invitation.id + "（已用 " + invitation.usedCount + "/" + invitation.maxUses + "）", null, null);
+    }
+
+    /**
+     * 解绑一个游戏账号（2026-12-26 多绑定版）。
+     *
+     * <p>解绑主绑定且还有别的绑定时，把最早那个提为主绑定；解掉最后一个后
+     * {@code minecraftBinding} 变 null（老调用方按「没绑定」处理）。
+     */
+    synchronized void unbindMinecraftBinding(String username, String bindingId, String reason) {
+        UserAccount user = findByUsername(username);
+        MinecraftBinding target = null;
+        for (MinecraftBinding binding : user.minecraftBindings) {
+            if (binding.bindingId.equals(bindingId)) {
+                target = binding;
+                break;
+            }
+        }
+        if (target == null) {
+            throw new ApiException(43102, HttpStatus.NOT_FOUND, "minecraft binding not found");
+        }
+        user.minecraftBindings.remove(target);
+        if (persistence != null) {
+            persistence.deleteMinecraftBindingById(user.id, bindingId);
+        }
+        if (target.primary && !user.minecraftBindings.isEmpty()) {
+            // 提最早的那个当主绑定（列表按绑定先后排序）
+            MinecraftBinding next = user.minecraftBindings.get(0);
+            next.primary = true;
+            user.minecraftBinding = next;
+            if (persistence != null) {
+                persistence.seedMinecraftBinding(user.id, next);
+            }
+        } else if (user.minecraftBindings.isEmpty()) {
+            user.minecraftBinding = null;
+        }
+        audit("AUTH_MINECRAFT_UNBOUND", user, user, "SUCCESS", reason, null, null);
     }
 
     synchronized void unbindMinecraft(String username, String reason) {
@@ -2588,8 +2838,45 @@ class AuthStore implements AuthSessionResolver {
             throw new ApiException(43102, HttpStatus.NOT_FOUND, "minecraft binding not found");
         }
         user.minecraftBinding = null;
+        user.minecraftBindings.clear();
         persistMinecraftBinding(user, null);
         audit("AUTH_MINECRAFT_UNBOUND", user, user, "SUCCESS", reason, null, null);
+    }
+
+    /** 管理员给用户加绑定额度（PATCH /admin/users/{userId}/binding-allowance，2026-12-26）。 */
+    synchronized Map<String, Object> grantBindingAllowance(UserAccount actor, String userId, int delta, String reason) {
+        UserAccount user = usersById.get(userId);
+        if (user == null) {
+            throw new ApiException(43100, HttpStatus.NOT_FOUND, "user not found");
+        }
+        if (delta <= 0 || delta > 50) {
+            throw ApiException.badRequest("bindingAllowance");
+        }
+        user.bindingAllowance += delta;
+        persistBindingAllowance(user);
+        audit("AUTH_BINDING_ALLOWANCE_GRANTED", actor, user, "SUCCESS", reason, null, null);
+        return userSummary(user);
+    }
+
+    /** 把 bindingAllowance 写进 auth_users（新增列，V59）。 */
+    private void persistBindingAllowance(UserAccount user) {
+        if (persistence == null) {
+            return;
+        }
+        persistence.persistBindingAllowance(user.id, user.bindingAllowance);
+    }
+
+    /** 全部绑定列表视图（GET /me/minecraft-bindings）。 */
+    synchronized java.util.List<Map<String, Object>> listMinecraftBindings(String username) {
+        UserAccount user = findByUsername(username);
+        java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (MinecraftBinding binding : user.minecraftBindings) {
+            java.util.Map<String, Object> row = minecraftBindingMap(binding);
+            row.put("bindingId", binding.bindingId);
+            row.put("primary", binding.primary);
+            rows.add(row);
+        }
+        return rows;
     }
 
     /**
@@ -2837,8 +3124,9 @@ class AuthStore implements AuthSessionResolver {
         return page(rows, page, pageSize);
     }
 
-    synchronized Map<String, Object> createInvitation(UserAccount actor, String type, Set<String> roles, Set<String> permissions, Set<String> boundUsernames, int maxUses, Instant expiresAt, String reason, String idempotencyKey) {
-        String signature = signature(actor.id, type, roles, permissions, boundUsernames, maxUses, expiresAt);
+    synchronized Map<String, Object> createInvitation(UserAccount actor, String type, Set<String> roles, Set<String> permissions, Set<String> boundUsernames, int maxUses, Instant expiresAt, String reason, String idempotencyKey, int count) {
+        // count 进签名：同一次请求改张数必须算不同请求，否则幂等会把 3 张的响应当成 5 张的重放。
+        String signature = signature(actor.id, type, roles, permissions, boundUsernames, maxUses, expiresAt) + "#" + count;
         if (idempotencyKey != null) {
             IdempotencyRecord old = invitationIdempotency.get(actor.id + ":" + idempotencyKey);
             if (old != null) {
@@ -2874,22 +3162,76 @@ class AuthStore implements AuthSessionResolver {
         if (roles.contains("OWNER") && !"OWNER".equals(type)) {
             throw new ApiException(42101, HttpStatus.FORBIDDEN, "cannot grant owner");
         }
-        String rawCode = "BM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
         Set<String> normalizedBound = new LinkedHashSet<>();
         for (String username : boundUsernames) {
             normalizedBound.add(username.toLowerCase(Locale.ROOT));
         }
-        InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), rawCode.substring(0, 8), encoder.encode(rawCode), type, roles, permissions, normalizedBound, maxUses, 0, expiresAt, actor.id, Instant.now());
-        invitationsById.put(invitation.id, invitation);
-        invitationIdByCode.put(rawCode, invitation.id);
-        // 落库：少了这一句，新建的邀请码只活在内存里，重启即消失
-        persistence.persistInvitation(rawCode, invitation);
-        Map<String, Object> payload = AuthController.mapOf("invitation", invitationSummary(invitation), "rawCode", rawCode);
-        audit("AUTH_INVITATION_CREATED", actor, null, "SUCCESS", reason, null, null);
+        // 批次前缀（2026-12-26 花蝉：「同一批的前缀要保持一致，并且有迹可循，
+        // 比如今天是 26DEC26- 前缀」）。日期取本地时区，因为这个前缀是给人读的。
+        String batchPrefix = batchPrefix(Instant.now());
+        String batchId = "bat_" + UUID.randomUUID();
+        List<String> rawCodes = new ArrayList<>();
+        List<InvitationRecord> created = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String rawCode = batchPrefix + "-" + randomCodeSuffix();
+            InvitationRecord invitation = new InvitationRecord("inv_" + UUID.randomUUID(), batchPrefix, encoder.encode(rawCode), type, roles, permissions, normalizedBound, maxUses, 0, expiresAt, actor.id, Instant.now());
+            invitation.batchId = batchId;
+            invitationsById.put(invitation.id, invitation);
+            invitationIdByCode.put(rawCode, invitation.id);
+            // 落库：少了这一句，新建的邀请码只活在内存里，重启即消失
+            persistence.persistInvitation(rawCode, invitation);
+            audit("AUTH_INVITATION_CREATED", actor, null, "SUCCESS", reason, null, null);
+            rawCodes.add(rawCode);
+            created.add(invitation);
+        }
+        Map<String, Object> payload;
+        if (count == 1) {
+            // 单码保持老形状（invitation + rawCode），老调用方不用改。
+            payload = AuthController.mapOf("invitation", invitationSummary(created.get(0)), "rawCode", rawCodes.get(0));
+        } else {
+            payload = AuthController.mapOf(
+                    "batch", AuthController.mapOf(
+                            "batchId", batchId,
+                            "codePrefix", batchPrefix,
+                            "count", count,
+                            "items", created.stream().map(this::invitationSummary).toList()),
+                    "rawCodes", rawCodes);
+            audit("AUTH_INVITATION_BATCH_CREATED", actor, null, "SUCCESS",
+                    reason + "（批次 " + batchId + "，" + count + " 张）", null, null);
+        }
         if (idempotencyKey != null) {
-            invitationIdempotency.put(actor.id + ":" + idempotencyKey, new IdempotencyRecord(signature, payload, rawCode));
+            invitationIdempotency.put(actor.id + ":" + idempotencyKey, new IdempotencyRecord(signature, payload, rawCodes.get(0)));
         }
         return payload;
+    }
+
+    /**
+     * 批次前缀：年份(2位) + 月份英文缩写(3位大写) + 日(2位)，如 2026-12-26 → {@code 26DEC26}。
+     * 花蝉点名要「有迹可循」的日期式前缀，所以不能用随机串。
+     */
+    static String batchPrefix(Instant now) {
+        java.time.ZonedDateTime local = now.atZone(java.time.ZoneId.systemDefault());
+        String[] months = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                           "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+        return String.format(Locale.ROOT, "%02d%s%02d",
+                local.getYear() % 100, months[local.getMonthValue() - 1], local.getDayOfMonth());
+    }
+
+    /**
+     * 批次内的码体：8 位大写 Base32，去掉容易看错的 0/O/1/I。
+     *
+     * <p>用 SecureRandom 而不是 UUID 截断：UUID 是十六进制，只有 16 个字符可用，
+     * 8 位只有 32 位熵；Base32 保留 32 个字符，同样 8 位有 40 位熵，撞码概率低一档。
+     */
+    private static final char[] CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
+    private static final java.security.SecureRandom CODE_RANDOM = new java.security.SecureRandom();
+
+    static String randomCodeSuffix() {
+        StringBuilder out = new StringBuilder(8);
+        for (int i = 0; i < 8; i++) {
+            out.append(CODE_ALPHABET[CODE_RANDOM.nextInt(CODE_ALPHABET.length)]);
+        }
+        return out.toString();
     }
 
     synchronized Map<String, Object> disableInvitation(UserAccount actor, String invitationId, String reason) {
@@ -2940,6 +3282,50 @@ class AuthStore implements AuthSessionResolver {
     }
 
     /**
+     * 从某一批里随机挑一张**还没用过**的码（2026-12-26 花蝉定）。
+     *
+     * <p>花蝉原话：「每次复制都从这一批的 N 个邀请码中随机挑选一个复制，并且保证
+     * 使用过的邀请码不得再次被使用」。
+     *
+     * <p>随机而非顺序取：顺序取等于把批次的发码节奏暴露成一串可预测的序号，
+     * 而且第一张被转发出去后，任何人都知道按顺序下一个是什么。
+     *
+     * <p>只挑 {@code usedCount == 0} 的：花蝉明确要求用过的不能再被发出去。
+     * 整批用完返回 43114（与「码已耗尽」同码，语义一致）。
+     */
+    synchronized Map<String, Object> pickFromBatch(UserAccount actor, String batchId) {
+        List<InvitationRecord> batch = invitationsById.values().stream()
+                .filter(invitation -> batchId.equals(invitation.batchId))
+                .filter(invitation -> ownsInvitation(actor, invitation))
+                .toList();
+        if (batch.isEmpty()) {
+            // 与「码不存在」同一个 404：不区分「没有这批」和「不是你的」，防止按 id 枚举。
+            throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation batch not found");
+        }
+        List<InvitationRecord> available = batch.stream()
+                .filter(invitation -> invitation.disabledAt == null)
+                .filter(invitation -> invitation.usedCount == 0)
+                .filter(invitation -> invitation.expiresAt == null || invitation.expiresAt.isAfter(Instant.now()))
+                .toList();
+        if (available.isEmpty()) {
+            throw new ApiException(43114, HttpStatus.CONFLICT, "invitation batch exhausted");
+        }
+        InvitationRecord picked = available.get(CODE_RANDOM.nextInt(available.size()));
+        String rawCode = null;
+        for (Map.Entry<String, String> entry : invitationIdByCode.entrySet()) {
+            if (entry.getValue().equals(picked.id)) {
+                rawCode = entry.getKey();
+                break;
+            }
+        }
+        if (rawCode == null) {
+            // 早期只存了 hash 的码没有明文，拿不到就没法复制——明确说清，别回一个空串。
+            throw new ApiException(43101, HttpStatus.NOT_FOUND, "invitation code unavailable");
+        }
+        return AuthController.mapOf("id", picked.id, "code", rawCode, "codePrefix", picked.codePrefix);
+    }
+
+    /**
      * 用户侧归属判定：创建人本人，或这张码的白名单里的账号（2026-12-24 方案一：
      * 服主码只给 boundUsernames 里的账号看和管理，发码的 seed 账号删掉后归他们接）。
      */
@@ -2978,6 +3364,7 @@ class AuthStore implements AuthSessionResolver {
                 "id", invitation.id,
                 "code", rawCodeOf(invitation.id),
                 "codePrefix", invitation.codePrefix,
+                "batchId", invitation.batchId,
                 "type", invitation.type,
                 "status", invitationStatus(invitation),
                 "maxUses", invitation.maxUses,
@@ -3271,6 +3658,9 @@ class AuthStore implements AuthSessionResolver {
         return AuthController.mapOf(
                 "id", invitation.id,
                 "codePrefix", invitation.codePrefix,
+                // batchId 外露：前端要按批展示「这一批 N 张」，并从这批里随机取一张复制。
+                // 老码为 null，前端按「无批次」处理（2026-12-26）。
+                "batchId", invitation.batchId,
                 "type", invitation.type,
                 "status", invitationStatus(invitation),
                 "boundRoles", new ArrayList<>(invitation.boundRoles),
@@ -3456,7 +3846,22 @@ class UserAccount {
     final Instant createdAt;
     Instant updatedAt;
     Instant lastLoginAt;
+    /**
+     * 主绑定（老字段）：等于 {@code minecraftBindings} 里 primary=true 的那条，
+     * 或最早绑定的那条。保留它是因为 userSummary、网关快照、白名单快照等
+     * 十几个调用方都读它；新增的多绑定走 {@code minecraftBindings}（2026-12-26）。
+     */
     MinecraftBinding minecraftBinding;
+    /**
+     * 全部游戏账号绑定（2026-12-26 花蝉：「游戏账号可以绑定多个,比如多个正版账号
+     * 或者几个外置皮肤站账号」）。列表顺序 = 绑定先后顺序，第一条是主绑定。
+     */
+    java.util.List<MinecraftBinding> minecraftBindings = new java.util.ArrayList<>();
+    /**
+     * 管理员放行的「还能再绑几个」额度（PATCH /admin/users/{userId}/binding-allowance 加）。
+     * 首个绑定免费，后续每多绑一个消耗 1 点或消耗一张 BINDING 邀请码（二选一）。
+     */
+    int bindingAllowance;
     /**
      * QQ 号与 QQ 邮箱（auth 模块 2026-11-30 新增）。
      *
@@ -3524,6 +3929,12 @@ class InvitationRecord {
     final String codePrefix;
     final String codeHash;
     final String type;
+    /**
+     * 同一批生成的码共享一个批次 id（2026-12-26 花蝉：「每次生成的邀请码同一批的前缀
+     * 要保持一致…每次复制都从这一批的N个邀请码中随机挑选一个复制」）。
+     * 老码没有批次 → null，不能假造一个，否则「随机取一张」会把历史散码混进新批。
+     */
+    String batchId;
     final Set<String> boundRoles;
     final Set<String> boundPermissions;
     /** 只允许这些用户名（小写）用它注册；空集合 = 不限制（2026-12-24 方案一）。 */
@@ -3591,12 +4002,17 @@ class MinecraftBinding {
     final String minecraftUuid;
     final Instant verifiedAt;
     final String source;
+    /** 对外引用 id（2026-12-26）：解绑走 DELETE /me/minecraft-bindings/{bindingId}。 */
+    String bindingId;
+    /** 主绑定标记：GET /me 的 minecraftBinding 单对象取它。同一用户最多一个。 */
+    boolean primary;
 
     MinecraftBinding(String minecraftId, String minecraftUuid, Instant verifiedAt, String source) {
         this.minecraftId = minecraftId;
         this.minecraftUuid = minecraftUuid;
         this.verifiedAt = verifiedAt;
         this.source = source;
+        this.bindingId = "mb_" + UUID.randomUUID().toString().replace("-", "");
     }
 }
 

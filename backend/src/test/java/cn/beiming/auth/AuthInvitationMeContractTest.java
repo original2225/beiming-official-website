@@ -242,6 +242,23 @@ class AuthInvitationMeContractTest {
         return mapper.readTree(response.getBody()).path("data");
     }
 
+    private JsonNode createInvitationBatch(String token, int count) throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(token);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", "PLAYER");
+        body.put("boundRoles", List.of("USER"));
+        body.put("boundPermissions", List.of());
+        body.put("maxUses", 1);
+        body.put("reason", "契约测试批量发码");
+        body.put("count", count);
+        ResponseEntity<String> response = http.exchange(url("/api/v1/auth/admin/invitations"), HttpMethod.POST,
+                new HttpEntity<>(body, headers), String.class);
+        assertThat(response.getStatusCode().value()).as("create batch body: %s", response.getBody()).isEqualTo(201);
+        return mapper.readTree(response.getBody()).path("data");
+    }
+
     /** 走真实注册：使用记录由 register 落库，不是测试自己插的行。 */
     private JsonNode register(String invitationCode, String username, String displayName) throws Exception {
         String email = "1578" + Math.abs(username.hashCode() % 100000) + "@qq.com";
@@ -271,6 +288,94 @@ class AuthInvitationMeContractTest {
             headers.setBearerAuth(token);
         }
         return http.exchange(url(path), HttpMethod.GET, new HttpEntity<>(headers), String.class);
+    }
+
+    // ---------- 批次前缀与随机取用（2026-12-26 花蝉） ----------
+
+    /**
+     * 花蝉原话：「每次生成的邀请码同一批的前缀要保持一致，并且有迹可循，比如几几年
+     * 多少月多少号的英文数字结合的前缀，比如今天是 26DEC26- 前缀」。
+     */
+    @Test
+    void batchSharesDatePrefixAndEveryCodeIsUnique() throws Exception {
+        String token = login("inviter");
+        JsonNode data = createInvitationBatch(token, 5);
+
+        JsonNode batch = data.path("batch");
+        String prefix = batch.path("codePrefix").asText();
+        // 26DEC26 形状：2 位年 + 3 位英文大写月 + 2 位日
+        assertThat(prefix).matches("^\\d{2}[A-Z]{3}\\d{2}$");
+        assertThat(batch.path("count").asInt()).isEqualTo(5);
+        assertThat(data.path("rawCodes")).hasSize(5);
+
+        // 同一批：前缀一致、码体各不相同、batchId 一致
+        List<String> codes = new java.util.ArrayList<>();
+        for (JsonNode item : batch.path("items")) {
+            assertThat(item.path("codePrefix").asText()).isEqualTo(prefix);
+            assertThat(item.path("batchId").asText()).isEqualTo(batch.path("batchId").asText());
+        }
+        for (JsonNode raw : data.path("rawCodes")) {
+            String code = raw.asText();
+            assertThat(code).startsWith(prefix + "-");
+            assertThat(codes).doesNotContain(code);
+            codes.add(code);
+        }
+
+        // 老调用方不传 count 时仍是单码形状（invitation + rawCode），不能被打坏
+        JsonNode single = createInvitation(token, 1);
+        assertThat(single.has("invitation")).isTrue();
+        assertThat(single.has("rawCode")).isTrue();
+    }
+
+    /**
+     * 花蝉原话：「每次复制都从这一批的 N 个邀请码中随机挑选一个复制，并且保证使用过的
+     * 邀请码不得再次被使用」。
+     */
+    @Test
+    void pickReturnsUnusedCodeFromTheBatchAndNeverReusesUsedOnes() throws Exception {
+        String token = login("inviter");
+        JsonNode data = createInvitationBatch(token, 3);
+        String batchId = data.path("batch").path("batchId").asText();
+        List<String> allCodes = new java.util.ArrayList<>();
+        for (JsonNode raw : data.path("rawCodes")) allCodes.add(raw.asText());
+
+        // 随机取：连续取三次都必须是这一批里、且每次取到的不能是已经用掉的
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 3; i++) {
+            ResponseEntity<String> picked = get("/api/v1/auth/me/invitations/batches/" + batchId + "/pick", token);
+            assertThat(picked.getStatusCode().value()).as("pick body: %s", picked.getBody()).isEqualTo(200);
+            JsonNode body = mapper.readTree(picked.getBody()).path("data");
+            assertThat(body.path("codePrefix").asText()).isEqualTo(data.path("batch").path("codePrefix").asText());
+            String code = body.path("code").asText();
+            assertThat(allCodes).contains(code);
+            seen.add(code);
+        }
+        // 每张码只能用一次：抽到的码用掉以后，pick 不能再给同一张
+        String firstUsed = seen.iterator().next();
+        register(firstUsed, "batchuser1", "Batch User One");
+        for (int i = 0; i < 10; i++) {
+            ResponseEntity<String> picked = get("/api/v1/auth/me/invitations/batches/" + batchId + "/pick", token);
+            if (picked.getStatusCode().value() == 200) {
+                String code = mapper.readTree(picked.getBody()).path("data").path("code").asText();
+                assertThat(code).isNotEqualTo(firstUsed);
+            }
+        }
+    }
+
+    @Test
+    void pickRejectsAnonymousAndOtherUsersBatch() throws Exception {
+        String inviterToken = login("inviter");
+        String batchId = createInvitationBatch(inviterToken, 2).path("batch").path("batchId").asText();
+
+        ResponseEntity<String> anon = get("/api/v1/auth/me/invitations/batches/" + batchId + "/pick", null);
+        assertThat(anon.getStatusCode().value()).isEqualTo(401);
+        assertThat(mapper.readTree(anon.getBody()).path("code").asInt()).isEqualTo(41000);
+
+        // 别人拿 batchId 来取：与「批次不存在」同回 404，不能暴露别人有这个批次
+        ResponseEntity<String> outsider = get(
+                "/api/v1/auth/me/invitations/batches/" + batchId + "/pick", login("outsider"));
+        assertThat(outsider.getStatusCode().value()).isEqualTo(404);
+        assertThat(mapper.readTree(outsider.getBody()).path("code").asInt()).isEqualTo(43101);
     }
 
     private String url(String path) {

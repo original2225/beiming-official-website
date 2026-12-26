@@ -158,7 +158,7 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 
 ## auth 模块接口
 
-`auth` 由 `business-core` 承载，路径前缀为 `/api/v1/auth`，负责登录、注册、当前用户、会话、邀请码、角色权限和 Minecraft 绑定，共 28 个路由。除 `POST /register`、`POST /login`、`POST /email/code`、`POST /password-reset/request` 和 `POST /password-reset/confirm` 外，其余接口都要求 `Authorization: Bearer <token>` 或可信网关身份头。前台自身接口（`/me`、`/me/sessions`、`/me/password`、`/me/minecraft-binding`、`/me/invitations`、`/me/invitations/{invitationId}/usage-records`）要求已登录；后台读取接口（`GET /admin/users`、`GET /admin/users/{userId}`、`GET /admin/invitations`、`GET /admin/invitations/{invitationId}/usage-records`）要求 `ADMIN` 或 `OWNER`；`PATCH /admin/users/{userId}`、`POST /admin/invitations` 和 `PATCH /admin/invitations/{invitationId}/disable` 要求 `ADMIN` 或 `OWNER`；`PUT /admin/users/{userId}/roles` 只允许 `OWNER`。其他模块不得自行实现登录逻辑，只能通过 `auth` 的正式接口或后端入口提供的认证上下文取得当前用户、角色、能力点和 Minecraft 绑定快照。
+`auth` 由 `business-core` 承载，路径前缀为 `/api/v1/auth`，负责登录、注册、当前用户、会话、邀请码、角色权限和 Minecraft 绑定，共 29 个路由。除 `POST /register`、`POST /login`、`POST /email/code`、`POST /password-reset/request` 和 `POST /password-reset/confirm` 外，其余接口都要求 `Authorization: Bearer <token>` 或可信网关身份头。前台自身接口（`/me`、`/me/sessions`、`/me/password`、`/me/minecraft-binding`、`/me/invitations`、`/me/invitations/{invitationId}/usage-records`）要求已登录；后台读取接口（`GET /admin/users`、`GET /admin/users/{userId}`、`GET /admin/invitations`、`GET /admin/invitations/{invitationId}/usage-records`）要求 `ADMIN` 或 `OWNER`；`PATCH /admin/users/{userId}`、`POST /admin/invitations` 和 `PATCH /admin/invitations/{invitationId}/disable` 要求 `ADMIN` 或 `OWNER`；`PUT /admin/users/{userId}/roles` 只允许 `OWNER`。其他模块不得自行实现登录逻辑，只能通过 `auth` 的正式接口或后端入口提供的认证上下文取得当前用户、角色、能力点和 Minecraft 绑定快照。
 
 **账号展示 ID（`publicId`，2026-12-02 定）**
 
@@ -178,13 +178,13 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 
 注册接口为 `POST /register`，请求字段为 `invitationCode`、`username`、`password`、`displayName`，可选 `idempotencyKey`，成功返回 `201` 和会话载荷。登录接口为 `POST /login`，请求字段为 `username`、`password`，可选 `idempotencyKey`，成功返回 `200` 和会话载荷。会话载荷字段包括 `accessToken`、`tokenType`（固定 `Bearer`）、`expiresAt` 和 `user`。`user` 字段包括 `id`、`username`、`displayName`、`roles`、`permissions`、`status`、`minecraftBinding`、`createdAt`、`updatedAt` 和 `lastLoginAt`；`minecraftBinding` 为对象时含 `minecraftId`、`minecraftUuid`、`verifiedAt` 和 `source`，未绑定时为 `null`。会话默认有效期 2 小时，`accessToken` 前缀为 `ses_`，会话标识前缀为 `ssn_`。
 
-当前用户接口包括 `GET /me`、`POST /me/email/code`、`POST /me/email/verify`、`PATCH /me/profile`、`GET /session/verify`、`POST /logout`、`GET /me/sessions`、`DELETE /me/sessions/{sessionId}`、`POST /me/password`、`PUT /me/minecraft-binding` 和 `DELETE /me/minecraft-binding`。`GET /session/verify` 返回 `valid`、`expiresAt` 和 `user`。`GET /me/sessions` 返回会话列表，每项含 `id`、`current`、`createdAt`、`lastSeenAt` 和 `expiresAt`。`DELETE /me/sessions/{sessionId}` 请求字段为 `reason`，成功记录 `AUTH_SESSION_REVOKED`；撤销当前会话或已失效会话返回 `401/41106`。`POST /me/password` 请求字段为 `currentPassword`、`newPassword`、`reason`，新密码与原密码相同时返回 `409/43001`，原密码错误返回 `401/41105`，成功记录 `AUTH_PASSWORD_CHANGED` 并撤销除当前会话外的全部会话。`PUT /me/minecraft-binding` 请求字段为 `minecraftId`、`minecraftUuid`、`verificationCode`，成功记录 `AUTH_MINECRAFT_BOUND`；已绑定返回 `409/43116`，身份被其他账号占用返回 `409/43115`，绑定快照写库失败返回 `500/50900`（此时内存状态回滚，不会出现「接口成功但库里没写」）。`DELETE /me/minecraft-binding` 请求字段为 `reason`，未绑定返回 `404/43102`，成功记录 `AUTH_MINECRAFT_UNBOUND`。
+当前用户接口包括 `GET /me`、`POST /me/email/code`、`POST /me/email/verify`、`PATCH /me/profile`、`GET /session/verify`、`POST /logout`、`GET /me/sessions`、`DELETE /me/sessions/{sessionId}`、`POST /me/password`、`PUT /me/minecraft-binding` 和 `DELETE /me/minecraft-binding`。`GET /session/verify` 返回 `valid`、`expiresAt` 和 `user`。`GET /me/sessions` 返回会话列表，每项含 `id`、`current`、`createdAt`、`lastSeenAt` 和 `expiresAt`。`DELETE /me/sessions/{sessionId}` 请求字段为 `reason`，成功记录 `AUTH_SESSION_REVOKED`；撤销当前会话或已失效会话返回 `401/41106`。`POST /me/password` 请求字段为 `currentPassword`、`newPassword`、`reason`，新密码与原密码相同时返回 `409/43001`，原密码错误返回 `401/41105`，成功记录 `AUTH_PASSWORD_CHANGED` 并撤销除当前会话外的全部会话。`PUT /me/minecraft-binding` 请求字段为 `minecraftId`、`minecraftUuid`、`verificationCode`，成功记录 `AUTH_MINECRAFT_BOUND`；同一游戏身份已绑在本账号下时幂等返回已有绑定，身份被其他账号占用返回 `409/43115`，绑定快照写库失败返回 `500/50900`（此时内存状态回滚，不会出现「接口成功但库里没写」）。**2026-12-26 多绑定后**：已有绑定时新增绑定必须带 `bindingGrantCode` 或消耗管理员放的额度，否则返回 `403/42105`（不再返回 `409/43116`，43116 现在只表示用户状态冲突）。`DELETE /me/minecraft-binding` 请求字段为 `reason`，未绑定返回 `404/43102`，成功记录 `AUTH_MINECRAFT_UNBOUND`。
 
 **多游戏账号绑定（2026-12-26 花蝉定）**
 
 花蝉原话：「游戏账号可以绑定多个,比如多个正版账号或者几个外置皮肤站账号,每多一个绑定则需要向管理员申请(可以使用邀请码绑定)」。
 
-- **一对多**：`auth_minecraft_bindings` 原本 `user_id` 上有 UNIQUE 约束（一账号一游戏号），改为「一账号多游戏号、一游戏号只属一个账号」：删 `auth_minecraft_bindings_user_id_key`，保留 `minecraft_id` / `minecraft_uuid` 两条唯一。迁移 `V58`。
+- **一对多**：`auth_minecraft_bindings` 原本 `user_id` 上有 UNIQUE 约束（一账号一游戏号），改为「一账号多游戏号、一游戏号只属一个账号」：删 `auth_minecraft_bindings_user_id_key`，保留 `minecraft_id` / `minecraft_uuid` 两条唯一。迁移 `V59`。
 - **首个绑定免费，后续需授权**：`PUT /me/minecraft-binding` 在用户已有绑定时不再直接 `409/43116`，而是要求带上授权凭证 `bindingGrantCode`。没有凭证返回 `403/42105 binding requires grant`。
 - **授权凭证两种来源**：①管理员发放的「绑定授权」邀请码（`type=BINDING`）：`POST /admin/invitations` 支持 `type=BINDING`，`maxUses` 即「这张码能授权几次绑定」，`boundUsernames` 语义同前（限定可用账号）。用户在 `PUT /me/minecraft-binding` 里传 `bindingGrantCode` 即消耗一次。②管理员直接放行：`PATCH /admin/users/{userId}/binding-allowance` 把该用户的 `bindingAllowance` 加 N，用户此后新增绑定不再需要码。两条路都记审计（`AUTH_BINDING_GRANT_USED` / `AUTH_BINDING_ALLOWANCE_GRANTED`）。
 - **列表接口**：新增 `GET /me/minecraft-bindings`，返回数组，元素为 `minecraftId`、`minecraftUuid`、`source`（`OFFICIAL` / `AUTHLIB` / `SKIN_SITE`）、`verifiedAt`、`primary`（首个绑定为主绑定）。原 `GET /me` 的 `minecraftBinding` 单对象保留，返回主绑定，老调用方不受影响。
@@ -233,7 +233,7 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 - **复制从批次里随机取未用的**：`GET /me/invitations` 的项新增 `batchId`。新增 `GET /me/invitations/batches/{batchId}/pick`：在当前用户拥有、且 `status=ACTIVE` 的同批码里随机返回一张**尚未被使用**（`usedCount=0`）的码，响应含 `id`、`code`、`codePrefix`。整批都用完返回 `409/43114`；批次不存在或不属于本人返回 `404/43101`。
 - **用过不得再用**：注册侧原有校验不变（`usedCount >= maxUses` 即 `429/43115`），本批次额外保证 `pick` 只挑 `usedCount=0` 的，所以「随机复制」不可能挑到已核销的码。
 - **审计**：批量创建按**每张码一条** `AUTH_INVITATION_CREATED`（沿用现有单码审计口径，便于逐张追溯），另加一条 `AUTH_INVITATION_BATCH_CREATED` 记 `batchId`、`codePrefix`、`count`。
-- **落库**：`auth_invitations` 新增 `batch_id text`（可空，老码为 null）与索引 `idx_auth_invitations_batch_id`，迁移 `V57`。
+- **落库**：`auth_invitations` 新增 `batch_id text`（可空，老码为 null）与索引 `idx_auth_invitations_batch_id`，迁移 `V58`。
 
 幂等作用域固定为 `auth.register`（操作者为 `anonymous`）和 `auth.login`（操作者为 `anonymous`），后台写接口使用调用者身份加模块内作用域。同一操作者、同一作用域、同一幂等键和同一请求指纹必须返回原响应；同键不同指纹返回 `409/43002`。注册接口的幂等重放必须只保留一条 `auth_users` 记录。
 
