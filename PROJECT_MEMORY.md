@@ -4474,6 +4474,11 @@ Graph 的 `refresh_token` 属机密客户端，换 token 必须带 `client_secre
   `Hermes_RcloneRcd.vbs`）；**部署到 Linux 服务器时要换成 systemd/supervisord，
   不能沿用本机的 VBS 方案**，并且必须让 rcd 的进程管理（重启、日志、健康检查）
   和容器分开 —— 它比后端进程更容易挂。
+- **代理参数的写法（两个坑，都实测过）**：① 参数名是 `--http-proxy`，不是 `--proxy`；
+  ② 它是**全局 flag，必须写在 `rcd` 子命令之前** —— 放后面报 `unknown flag: --proxy`，
+  进程立刻退出，连日志文件都不会生成（现象是「脚本跑了、什么也没发生」）。
+  也不要用 `set HTTPS_PROXY=http://… && rclone …` 的 cmd 串联：cmd 把 `http://` 的 `//`
+  当路径分隔吃掉，rclone 拿到主机名 `http`，报 `lookup http: no such host`。
 
 ### 资源库「两侧大片留白」的根因（不是资源库自己的问题）
 
