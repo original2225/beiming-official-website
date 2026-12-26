@@ -1673,11 +1673,11 @@ nav.bm-nav:not(.bm-nav-overlay) {
     pointer-events: none;
   }
   .bm-sheet-under-1 {
-    transform: translate(8px, 10px) rotate(0.62deg);
+    transform: translate(11px, 6px) rotate(0.85deg);
     background: #E9E9E5;
   }
   .bm-sheet-under-2 {
-    transform: translate(-9px, 15px) rotate(-0.52deg);
+    transform: translate(-10px, 15px) rotate(-1.05deg);
     background: #DADAD5;
   }
 
@@ -3566,5 +3566,50 @@ nav.bm-nav:not(.bm-nav-overlay) {
       linear-gradient(var(--color-indigo, #2E5A6B), var(--color-indigo, #2E5A6B)) 6px 0 / 4px 4px no-repeat,
       linear-gradient(var(--color-indigo, #2E5A6B), var(--color-indigo, #2E5A6B)) 0 6px / 4px 4px no-repeat,
       linear-gradient(var(--color-indigo, #2E5A6B), var(--color-indigo, #2E5A6B)) 6px 6px / 4px 4px no-repeat;
+  }
+
+  /* 浅宣纸上的次要幽灵按钮：默认 rim 只有 10% 黑，轮廓太虚；改为墨青细边 + 墨青字 */
+  .paper-light .btn-ink-ghost {
+    border-color: rgba(46, 90, 107, 0.4);
+    color: var(--color-indigo, #2E5A6B);
+  }
+  .paper-light .btn-ink-ghost:hover {
+    border-color: var(--color-indigo, #2E5A6B);
+    color: var(--color-indigo, #2E5A6B);
+    background-color: rgba(46, 90, 107, 0.08);
+  }
+
+  /* 棉宣压痕输入框：配 class 或替换 bg-surface 裸框，聚焦用墨青细环不用浏览器默认蓝框 */
+  .cotton-input {
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(31, 42, 48, 0.16);
+    background-color: #F7F7F4;
+    color: var(--color-text-primary);
+    transition:
+      border-color 160ms ease,
+      box-shadow 160ms ease,
+      background-color 160ms ease;
+  }
+  .cotton-input::placeholder {
+    color: var(--color-text-muted);
+  }
+  .cotton-input:focus {
+    outline: none;
+    border-color: var(--color-indigo, #2E5A6B);
+    background-color: #FAF9F6;
+    box-shadow: 0 0 0 3px rgba(46, 90, 107, 0.14);
+  }
+
+  /* 像素容量小方格：只有边缘细线的方格阵列，小面积点缀不抢视觉 */
+  .pixel-cell {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border: 1px solid rgba(31, 42, 48, 0.14);
+    background-color: rgba(31, 42, 48, 0.045);
+  }
+  .pixel-cell--on {
+    border-color: var(--color-indigo, #2E5A6B);
+    background-color: var(--color-indigo, #2E5A6B);
   }
 }

@@ -4602,3 +4602,42 @@ MAP_FILE/RULE_DOCUMENT/ACTIVITY_RESOURCE/GUIDE_ATTACHMENT/OTHER），但内存�
 
 另：MockHttpServletResponse 默认按 ISO-8859-1 解码，中文路径断言必须显式
 `getContentAsString(UTF_8)`。
+
+
+## 水墨为主、像素为辅前端重构：第一批（登录册棉宣）与第二批（首页 + 公开页）（2026-12-27）
+
+花蝉 12-27 01:28 选定 1 号「本白棉宣」（`#F5F5F2` 系，不泛黄）并批准按顺序连续做完第一批与第二批，
+要求「不计成本不计时间、保持优雅完美、不动后端代码」。全部改动在前端分支 `feat/ui-ink-pixel-rebuild`（基于 `0a6b76d`），
+**未改 `backend/`、`docs/api-reference.md`、`docs/system-design.md`、`frontend/package.json` 和路由 path，未新增 npm 依赖，全程未用 skill**。
+
+- **第一批（P1，commit `857e3f0`）**：
+  - 新增 `components/auth/cottonPaper.ts`（`organicPaperPath(w,h,amp,seed,freqBase)` 平滑有机纸边 Catmull-Rom 曲线 + 170 根短绒纤维生成器）及单测、
+    `AuthBook.test.tsx`（纸叠结构、墨层在卡外、层序等断言）。
+  - `AuthBook.tsx` 接入 `.bm-paper-stack` 纸叠容器：外投影移到 stack 的 `filter: drop-shadow`（因为 `clip-path` 会裁掉元素自身 box-shadow），
+    三张纸各自用 `clip-path: path(...)` 裁出自然起伏纸边，纤维 SVG 在主纸内部下层；`.bm-ink` 墨晕仍挂在 `.bm-book` 上与纸叠平级，
+    墨晕参数 `INK_IN_MS=420` / `INK_OUT_MS=320` 与背景虚化 `.auth-backdrop` 一字未动。卡片外框登录↔注册切换实测 **420×566 恒定不变**。
+  - 纸叠衬纸露边的最终方案（像素剖面铁证）：DOM 顺序 **`u2`（底层深灰 `#DADAD5`）→ `u1`（中层浅灰 `#E9E9E5`）→ `.bm-card`（主纸 `#F5F5F2`）**，
+    `u1` 用 `translate(11px, 6px) rotate(0.85deg)` 往右多露、`u2` 用 `translate(-10px, 15px) rotate(-1.05deg)` 往左下多露，方向错开防互盖。
+    真机像素实测：右侧主纸外 `dx=+2~+5` 精确采到 `[233,233,229]`（u1 色），左侧 `dx=-3~-6` 精确采到 `[218,218,213]`（u2 色）。
+- **第二批（P2）**：
+  - `AppShell.tsx` 新增 `PUBLIC_PAPER_PREFIXES`（`/search`、`/announcements`、`/guides`、`/status`、`/members`、`/map`、
+    `/activities`、`/calendar`、`/changelog`），未登录访问这些已适配公开页也挂 `paper-light`（浅棉宣底 + 浅纸顶栏 + `InkWashBg` 淡墨晕染）；
+    **未适配的社区、资源详情、库壳三页等未登录仍保持原深色**，防止「浅底白字」半染事故；`/admin`、`/ops` 深墨底照旧不动。
+    新增 `AppShell.paper.test.tsx`（4 条精确前缀边界与后台隔离测试）。库壳三页 `/resources`、`/materials`、`/drive` 布局壳与 `/exam/take` 独占壳未动。
+  - `HomePage.tsx` 整体重写为浅棉宣淡墨手卷（保留全部接口与请求参数、地址选取优先级、三态文案分支、`复制地址` 回退与全部测试断言文案）：
+    去掉全屏视差建筑图和压暗；「北冥」书法主标用 **flex `gap-[0.16em]` + 两个 `<span>`** 实现字外零余量的真几何居中
+    （1440 / 768 / 375 三断点实测 `h1Center - document.documentElement.clientWidth/2` 分别为 `0` / `0` / `-0.008px`；**注意测居中要用 `clientWidth` 不含滚动条的排版宽，不能用含 15px 滚动条的 `window.innerWidth`**），
+    右下朱砂小方印 `absolute` 脱流不参与行宽；双 CTA 同高 48px 一实一虚（`paper-light` 下补 `.btn-ink-ghost` 墨青细边与字色）；地址状态棉宣小签；
+    下方服务器状态（带 20 格像素负载小方格 `.pixel-cell`）、公告、指南+资源（保留 `#guides`/`#resources` 锚点）、成员、活动+更新全用棉宣卡 + 朱砂印章。
+    **未往首页加像素鲸鱼**（遵守 12-09 知识卡：首页无壳本就不挂 `WhaleLeap`）。
+  - 14 个公开页（搜索、公告列表/详情、指南列表/详情、服务器状态、成员列表/详情、在线地图、活动列表/详情、日程、更新日志列表/详情）
+    保骨架换棉宣底座：页标题统一 `text-h3`、`panel-ink` 卡替换为 `.cotton-panel` / `.cotton-panel-hover`（详情正文用更素的 `.cotton-sheet`）、
+    新增 `.cotton-input` 输入框（聚焦墨青细环、不含 `outline-none` 类字符串）、状态圆点改像素方点、地图网格线与日历格线对比度微调、
+    指南无摘要条目行改 `flex-col justify-center` 垂直居中消除悬空留白、`GuideListPage` 外框 `px-4 sm:px-8` 与章头负边距 `-mx-4 sm:-mx-8` 严格同步。
+- **验证记录**：三次完整运行 `scripts/deploy-frontend.sh`（无 `--no-test`）全部 exit 0，全量 Vitest **111 文件 629 用例全绿**（基线 108 文件 618 用例，只增不减），
+  四道构建门禁全过，最终容器 `beiming-frontend`（`beiming-postgres` / `beiming-backend` healthy）伺服产物 **`index-srqyPNdf.js`**（宿主 `http://localhost:18080`）。
+  CDP 独立无登录态浏览器真机实测：11 个公开路由 + 详情页在 1440 / 768 / 375（mobile=True）共 29 次加载 `overflowX` 全部正常、`hasPaperLight=true`，关键页经 vision 复检无深黑块冲突与白底白字。
+- **待花蝉回来定 / 后续批次候选**：
+  1. 是否开第三批把**登录后的社区页（帖子/帖子详情/版块等）与 `/me` 个人中心页**也逐页适配进浅宣纸（这批刻意未纳入 `paper-light` 以免白字）；
+     库壳三页 `/resources`、`/materials`、`/drive` 若要动布局壳需单独授权。
+  2. 本地 `localhost:18080` 的服务器状态接口显示「状态未知 / 数据降级」是本地 Docker 未接真实游戏服采集探针导致的，页面按契约做了局部降级展示，未灌假数据。

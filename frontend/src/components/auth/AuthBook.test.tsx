@@ -50,6 +50,10 @@ describe('AuthBook 本白棉宣登录册', () => {
     expect(stack).not.toBeNull()
     const unders = Array.from(stack!.querySelectorAll<HTMLElement>('.bm-sheet-under'))
     expect(unders).toHaveLength(2)
+    // 色阶由主纸到衬纸逐层递深：DOM 底层 u2 在前、中层 u1 居中、主纸在纸叠最后不被遮挡
+    expect(unders[0]).toHaveClass('bm-sheet-under-2')
+    expect(unders[1]).toHaveClass('bm-sheet-under-1')
+    expect(stack!.lastElementChild).toHaveClass('bm-card')
     unders.forEach((u) => {
       expect(u.style.clipPath).toMatch(/^path\('M/)
     })

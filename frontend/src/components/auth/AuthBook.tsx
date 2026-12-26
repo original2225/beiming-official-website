@@ -381,8 +381,8 @@ export function AuthBook({ open, page, onClose, onSwitchToPage }: AuthBookProps)
       >
         {/* 纸叠（1 号本白棉宣 + 两张自然边衬纸）；投影在 .bm-paper-stack 上按 alpha 轮廓生成 */}
         <div className="bm-paper-stack">
-          <div className="bm-sheet-under bm-sheet-under-1" style={{ clipPath: `path('${u1Clip}')` }} aria-hidden="true" />
           <div className="bm-sheet-under bm-sheet-under-2" style={{ clipPath: `path('${u2Clip}')` }} aria-hidden="true" />
+          <div className="bm-sheet-under bm-sheet-under-1" style={{ clipPath: `path('${u1Clip}')` }} aria-hidden="true" />
 
           <div className="bm-card" ref={cardRef} style={{ clipPath: `path('${mainClip}')` }}>
             <svg
