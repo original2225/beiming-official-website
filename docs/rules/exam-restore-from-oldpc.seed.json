@@ -1,0 +1,1928 @@
+{
+ "_说明": "从旧机（12-23 快照）补回本机缺失的题（2026-12-26）。按题干去重，未含已存在的 110 道。",
+ "questions": [
+  {
+   "_key": "restore-q-3299",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "探测：交流方向是否已可写入",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "可以"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "不可以"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3300",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在生电服里，做一张地图画之前必须先做什么？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "先做出来再报备"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先报备，并把制作内容发到北冥电诈园区群"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "只要不涉及其他人就不用管"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "先问同队伍的人"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3301",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "在群组服里，看到别人在机器旁操作，直接打断他接手处理比较快。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3302",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "建筑报备只需要说「我要建个东西」，地点和规模可以事后补。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3303",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "和群友一起做同一个工程时，最先应该确认的是什么？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "谁出力多谁说了算"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先对齐目标和分工，再动手"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "先建起来，不合适再拆"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "谁的机器谁负责，互不沟通"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3304",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "你建好的建筑里出现了不合适的内容，这件事怎么算？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "建筑是私有财产，管理无权改动"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "同样受服规第 9 条约束，不得出现不良信息"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "只有地图画受约束"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "建成后就不再追究"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3305",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "你在群里对某个决定有不同意见，最好的做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "直接开骂，骂完再说"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "在群里把事说清楚，对事不对人"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "背后跟别人抱怨"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "憋着不说"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3306",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "给大型机器做外壳（包壳）时，下面哪些是必须考虑到的？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "机器占地与维护通道"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "按比例设计外壳"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "预留进出与照明"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "把红石线路全部遮住，越严实越好"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3307",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "群里发了不合适的内容，只要不是自己发的就与自己无关，不用管。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3308",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "施工时为了赶工，可以先把伪和平关掉，等建完再开。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3309",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "作为交流向成员，下面哪些是受欢迎的行为？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "主动帮新成员熟悉服务器"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "建好公共设施后告诉大家可以随便用"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "把自己的经验整理成文档分享"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "把别人的成果说成自己的"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3310",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在生电服使用打印机时，下列哪种做法是明令禁止的？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "三改及以上"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "在世吞挖沟内使用挖掘模式"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "按手册要求打印"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "先看懂机器构造再打印"
+    }
+   ],
+   "correctOptionIds": [
+    "a1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3311",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "其他服的玩家来北冥参观时，可以随意使用服务器里的机器和物资。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3312",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在生电服看到别人原创建筑的投影，你想拿来做参考，正确做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "直接复制，反正只是参考"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先取得原作者同意，否则不得复制或传播"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "只要不商用就行"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "改几个方块就不算复制"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3313",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "新人刚进群，问你一个你已经回答过很多遍的问题，你会？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "让他自己去翻文档，别烦我"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "耐心回答，或者告诉他文档在哪一节"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "在群里嘲讽他"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "不理他"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3314",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "建筑相关的报备只针对大型工程，小工程不需要报备。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3315",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "交流向成员也需要遵守生电服服规，不能因为「不玩技术」就例外。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3316",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "新人加入内群（牛子群）后，群昵称可以有空再改。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3318",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "群昵称的标准格式是下面哪一个？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "[方向见习]+称呼+ID"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "称呼+ID+[方向见习]"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "随便写个昵称就行"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "只要能认出是谁就行"
+    }
+   ],
+   "correctOptionIds": [
+    "a1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3319",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "交流向成员可以参与下面哪些事？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "帮新成员熟悉流程"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "参与公共设施的讨论与规划"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "把群里的经验整理成图文"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "替管理做封禁决定"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3321",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在生电服建大型建筑前，关于「是否在镜像测试过」，正确做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "镜像服是什么，不用管"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "报备时要说明是否在镜像测试过"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "直接在生电服试错就行"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "只有机器才需要测试"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3322",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "把自己的账号密码告诉别人，后果由谁承担？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "管理员承担"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "账号所有者承担"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "服务器承担"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "谁都没责任"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3324",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "使用小号不需要问管理员，自己建就行。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3325",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "公共设施建好之后，正确的做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "锁起来只有自己能进"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "告诉大家怎么用，方便全服共享"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "拆掉以免别人弄坏"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "只给自己队伍用"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3327",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "立项报备时，下面哪些材料是需要准备或说明的？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "地点与规模"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "卡顿情况（mspt）"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "地图画的制作内容先发群"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "自己私下决定就好，不用写"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ]
+  },
+  {
+   "_key": "restore-q-3328",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "成员只需要玩自己的，公共设施建设与自己无关。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3330",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "个人用途的假人（bot）只能怎么召唤？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "随便召多少个都行"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "只能召唤本人 ID 对应的假人"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "必须和管理一起召唤"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "完全禁止召唤"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3331",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "大型工程施工时，为了保证进度可以先把伪和平关掉。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3333",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "服里的小号（多账号）怎么申请？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "自己注册就行"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "咨询管理员，视贡献度而定"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "找任意成员要一个"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "用小号不算违规，不用报备"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3334",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "服务器禁止在生电服无意义死亡，遗失装备应自己重新获取，不得拿新人装备。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3336",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "报备立项时，下列哪一项不属于必须说明的内容？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "地点与规模"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "卡顿情况（mspt）"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "是否在镜像测试过"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "做这个机器能赚多少钱"
+    }
+   ],
+   "correctOptionIds": [
+    "a4"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3337",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于打印机，下列哪项说法是对的？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "完全禁止使用"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "不禁止，但禁止三改及以上、禁止擅自打开破基岩模式"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "随便用，没有限制"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "只有服主能用"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3339",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "备货、实装机器时，哪些是后勤该守的规矩？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "立项前报备地点规模"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "实装前在镜像测试"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "损坏机器及时报备并尽力修"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "为了效率可以开脚本加速跑图"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3340",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "下列哪些行为会影响服务器性能、属于禁止范围？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "无意义跑图"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "大量未报备的常加载装置"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "用外挂端或脚本加速行走"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "正常速度探索新地形并报备"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3341",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "更换游戏账号或登录方式后，必须及时上报管理员修改白名单。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "后勤向"
+   ]
+  },
+  {
+   "_key": "restore-q-3343",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "作为见习成员，遇到自己完全不懂的机器，最合适的做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "硬拆开研究"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先看文档/原视频，不懂就摇人问"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "偷偷复制别人的"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "抱怨服务器太难"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3345",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "见习阶段可以随便建造常加载装置练手。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3347",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "新人通过审核进内群后，需要马上做哪些事？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "按格式修改群昵称"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "仔细阅读白名单申请流程"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "完成人口普查表单"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "直接找管理要管理权限"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3349",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "违反服规后，处罚力度是怎么定的？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "一律永封"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "视情节轻重，且随违反次数增加而加重"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "第一次违规不受处罚"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "看出事的人心情"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "见习"
+   ]
+  },
+  {
+   "_key": "restore-q-3377",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "群里有人冒充管理发通知，你会怎么做？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "照着做"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先核实身份，向真正的管理确认"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "转发给更多人"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "无视就好，不用管"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3379",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "交流向成员发现服务器里有违规行为，应该截屏记录证据后向管理反映。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3381",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "下列哪些做法会破坏服务器里的协作氛围？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "故意影响别人正在建的工程"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "把公共物资全部收进自己箱子"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "在群里嘲讽新人的问题"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "提前打招呼后借用公共设施"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3383",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "交流向成员想把自己的游玩经验分享出去，最好的方式是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "只在私下告诉一两个人"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "整理成图文发在群里或社区，让大家都能看"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "不分享，怕别人超过自己"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "发广告拉人去别的服务器"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3399",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "下列哪些行为在生电服属于「需要报备」？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "建一座大型建筑"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "做一张地图画"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "建一台全物品"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "在自家小屋里放个箱子"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3401",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "REDSTONE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "关于红石装置上线，哪些做法是对的？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "先在镜像测试再实装"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "提醒同服玩家注意 mspt"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "报备地点与规模"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "跳过测试直接上生电服"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3403",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "违反服规可能面临哪些处罚？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "口头警告"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "全服通报"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "封禁三日或七日"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "直接移除白名单且永不恢复"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3406",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "交流向成员在群里遇到新人提问，最符合北冥氛围的做法是？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "让他自己搜，别来问"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "能答就答，答不上就告诉他去哪查"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "开个玩笑嘲笑一下"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "把问题删掉"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  },
+  {
+   "_key": "restore-q-3417",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "REDSTONE",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "红石装置上线前，应该先在镜像服测试过再实装到生电服。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3419",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "REDSTONE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "下列哪些属于「必须报备」的红石相关操作？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "建一台刷铁机"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "使用更新抑制装置"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "使用打印机"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "在自己屋里改个按钮"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3421",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "REDSTONE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "发现红石机器异常时，正确的处理顺序是？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "先确认无人正在操作"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "及时报备损坏情况"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "看原视频或摇人再动手"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "凭感觉拆掉重装"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3423",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "REDSTONE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "下列哪些装置容易造成卡顿、属于被限制的对象？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "大量一起收回的粘性活塞"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "大量落沙"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "大量堆叠矿车"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "一个装饰用灯笼"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3425",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "LATE_GAME",
+   "difficulty": "NORMAL",
+   "type": "TRUE_FALSE",
+   "stem": "后勤向成员也要遵守「损坏机器必须及时报备」这一条。",
+   "options": [
+    {
+     "optionId": "t1",
+     "label": "t1",
+     "text": "正确"
+    },
+    {
+     "optionId": "t2",
+     "label": "t2",
+     "text": "错误"
+    }
+   ],
+   "correctOptionIds": [
+    "t1"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3427",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "建筑向成员在报备立项时，下面哪些需要说明？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "地点和规模"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "会不会卡（mspt）"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "是否在镜像测过"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "自己喜欢什么颜色"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q-3429",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "MULTIPLE_CHOICE",
+   "stem": "作为见习成员，下面哪些事是「可以先做」的？（多选）",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "读文档、看原视频学习"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "问管理员或老成员"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "在镜像服练习"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "直接改生电服里的机器"
+    }
+   ],
+   "correctOptionIds": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": []
+  },
+  {
+   "_key": "restore-q3317-community",
+   "serverType": "SURVIVAL",
+   "reviewDirection": "COMMUNITY",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "你在服务器里看到一处没人管的机器坏了，你会？",
+   "options": [
+    {
+     "optionId": "a1",
+     "label": "a1",
+     "text": "不管，不是我的"
+    },
+    {
+     "optionId": "a2",
+     "label": "a2",
+     "text": "先报备给管理，再看能不能帮上忙"
+    },
+    {
+     "optionId": "a3",
+     "label": "a3",
+     "text": "直接拆了重做"
+    },
+    {
+     "optionId": "a4",
+     "label": "a4",
+     "text": "截图发群里嘲笑"
+    }
+   ],
+   "correctOptionIds": [
+    "a2"
+   ],
+   "referenceAnswer": null,
+   "score": 10,
+   "tags": [
+    "交流向"
+   ]
+  }
+ ],
+ "templates": []
+}
