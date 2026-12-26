@@ -192,6 +192,61 @@ class ResourceReloadColumnCoverageIntegrationTest {
         System.out.println("SQL evidence: version id sequence continued after reload without download_entry_id collision.");
     }
 
+    /**
+     * 2026-12-26 真容器验出的 500：库里有一条 seed 下载记录 {@code ticket-1001}，
+     * 进程重启后 {@code idSeq} 还是 1000 → 第一次点下载生成 {@code ticket-1001} →
+     * 撞 resource_download_records.ticket_id 唯一键 → 接口 500。
+     *
+     * <p>修法：restoreIdSeq 除了扫 {@code ver-<n>}，也要扫下载记录里的 {@code ticket-<n>}。
+     *
+     * <p>这条用例**不走 HTTP 也不建资源**，直接用反射摆出「库里最大数字编号来自
+     * 下载记录、版本号全是带字母的」这个真实状态，再调 restoreIdSeq 验证它把 idSeq
+     * 推到票据号之后。理由：本类其他用例会造出 ver-<n>，把 idSeq 顶得比票据号还高，
+     * 掩盖掉这个洞（我第一版走 HTTP 的写法就是这么假绿的）。
+     */
+    @Test
+    void restoreIdSeqAlsoAdvancesPastDownloadTicketNumbers() throws Exception {
+        java.lang.reflect.Field seqField = ResourceStore.class.getDeclaredField("idSeq");
+        seqField.setAccessible(true);
+        java.lang.reflect.Field recordsField = ResourceStore.class.getDeclaredField("downloadRecords");
+        recordsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, Object>> records =
+                (java.util.List<Map<String, Object>>) recordsField.get(store);
+
+        java.lang.reflect.Field versionsField = ResourceStore.class.getDeclaredField("versions");
+        versionsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, List<Map<String, Object>>> versions =
+                (java.util.Map<String, List<Map<String, Object>>>) versionsField.get(store);
+
+        int savedSeq = seqField.getInt(store);
+        java.util.List<Map<String, Object>> savedRecords = new java.util.ArrayList<>(records);
+        java.util.Map<String, List<Map<String, Object>>> savedVersions = new java.util.LinkedHashMap<>(versions);
+        try {
+            // 模拟重启后刚读回库的状态：idSeq 恒 1000，版本号全是带字母的（不参与编号恢复），
+            // 下载记录里有 ticket-1024 —— 容器里就是这个形态。
+            seqField.setInt(store, 1000);
+            versions.clear();
+            records.clear();
+            records.add(Map.of("ticketId", "ticket-1024"));
+            java.lang.reflect.Method restore = ResourceStore.class.getDeclaredMethod("restoreIdSeq");
+            restore.setAccessible(true);
+            restore.invoke(store);
+
+            // 修复前这里只会看到 1000 → 下一次下载会生成 ticket-1001..1024 撞唯一键
+            assertThat(seqField.getInt(store))
+                    .as("restoreIdSeq 必须把 idSeq 推到已有 ticket-<n> 之后，否则重启后第一次下载撞唯一键 500")
+                    .isEqualTo(1024);
+        } finally {
+            seqField.setInt(store, savedSeq);
+            versions.clear();
+            versions.putAll(savedVersions);
+            records.clear();
+            records.addAll(savedRecords);
+        }
+    }
+
     private List<String> publicSlugs() throws Exception {
         JsonNode body = exchangeGet("/api/v1/resources?pageSize=100", null, requestId("public-list"), 200);
         java.util.List<String> slugs = new java.util.ArrayList<>();

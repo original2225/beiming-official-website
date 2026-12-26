@@ -904,6 +904,12 @@ class ResourceStore {
      * {@code ver-1001}，它对应的下载入口 id 是 {@code entry-ver-1001}；
      * 只要库里已存在这个编号的入口就撞 resource_download_entries 唯一约束 →
      * 整个建版本请求 500（2026-12-17 容器验收实测，重复重启多轮后必然发生）。
+     *
+     * <p>2026-12-26 又踩同型的第二处：**下载票据 {@code ticket-<n>} 也吃 idSeq**，
+     * 而这里只扫了 {@code ver-} 编号。库里已有一条 seed 下载记录 {@code ticket-1001}，
+     * 进程重启后 idSeq 还是 1000 → 第一次点下载生成 {@code ticket-1001} →
+     * 撞 resource_download_records.ticket_id 唯一键 → 接口 500（容器实测，
+     * 资源库点「下载」直接 500 就是这么来的）。所以 ticket 也要一起扫。
      */
     private void restoreIdSeq() {
         int max = idSeq;
@@ -913,6 +919,12 @@ class ResourceStore {
                 if (versionId != null && versionId.matches("ver-\\d+")) {
                     max = Math.max(max, Integer.parseInt(versionId.substring(4)));
                 }
+            }
+        }
+        for (Map<String, Object> record : downloadRecords) {
+            String ticketId = str(record.get("ticketId"));
+            if (ticketId != null && ticketId.matches("ticket-\\d+")) {
+                max = Math.max(max, Integer.parseInt(ticketId.substring(7)));
             }
         }
         idSeq = max;
