@@ -45,6 +45,7 @@ import { AnnouncementDetailPage } from '../pages/public/AnnouncementDetailPage'
 import { GuideListPage } from '../pages/public/GuideListPage'
 import { GuideDetailPage } from '../pages/public/GuideDetailPage'
 import { ResourceListPage } from '../pages/public/ResourceListPage'
+import { DriveMountPage } from '../pages/public/DriveMountPage'
 import { ResourceDetailPage } from '../pages/public/ResourceDetailPage'
 import { ServerStatusPage } from '../pages/public/ServerStatusPage'
 import { MemberListPage } from '../pages/public/MemberListPage'
@@ -272,6 +273,7 @@ export function AppRouter() {
       {shell(ROUTES.GUIDES, ctx(<GuideListPage />), direction)}
       {shell(ROUTES.GUIDE_DETAIL, <GuideDetailPage />, direction)}
       {libraryShell(ROUTES.RESOURCES, <ResourceListPage />, direction)}
+      {libraryShell(ROUTES.DRIVE, <DriveMountPage />, direction)}
       {shell(ROUTES.RESOURCE_DETAIL, <ResourceDetailPage />, direction)}
       {shell(ROUTES.SERVER_STATUS, <ServerStatusPage />, direction)}
       {shell(ROUTES.MEMBERS, ctx(<MemberListPage />), direction)}

@@ -19,7 +19,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  LayoutGrid, Box, Layers, Sun, Map, FileText, Image as ImageIcon,
+  LayoutGrid, Box, Layers, Sun, Map, FileText, Image as ImageIcon, HardDrive,
   ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import { ROUTES } from '../../constants/routes'
@@ -44,6 +44,9 @@ const RAIL: Array<{
   dropType?: string
 }> = [
   { label: '资源库', to: ROUTES.RESOURCES, icon: LayoutGrid, match: (p, s) => p === ROUTES.RESOURCES && !s.includes('type=') },
+  // OneDrive 盘位（2026-12-26）：外部网盘当只读盘挂进来。放在主目录之后、分类之前——
+  // 它和「资源库」是并列的两个浏览入口，不是某一种资源类型，所以没有 dropType。
+  { label: 'OneDrive', to: ROUTES.DRIVE, icon: HardDrive, match: (p) => p.startsWith(ROUTES.DRIVE) },
   { label: '客户端整合', to: `${ROUTES.RESOURCES}?type=CLIENT_PACK`, icon: Box, dropType: 'CLIENT_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=CLIENT_PACK') },
   { label: '资源包', to: `${ROUTES.RESOURCES}?type=RESOURCE_PACK`, icon: Layers, dropType: 'RESOURCE_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=RESOURCE_PACK') },
   { label: '光影包', to: `${ROUTES.RESOURCES}?type=SHADER_PACK`, icon: Sun, dropType: 'SHADER_PACK', match: (p, s) => p === ROUTES.RESOURCES && s.includes('type=SHADER_PACK') },

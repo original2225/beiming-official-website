@@ -1911,6 +1911,28 @@ nav.bm-nav:not(.bm-nav-overlay) {
     animation: bm-content-in 240ms cubic-bezier(.4, 0, .2, 1) both;
   }
 
+  /* ── 资源库整幅铺满（2026-12-26）────────────────────────────────
+     云盘页的 <main> 变成了 flex 容器，但中间还夹着 ShellRoute 的
+     `.content-swap`（换场动画的包裹层）和 PageErrorBoundary 的直出 div。
+     这两个都是普通块，在 flex 行里按**内容宽度**收缩 —— 实测 1440px 窗口里
+     左栏 232 + 主区 622 + 右栏 62 = 916，右边空出 524px。
+
+     这三条把链路打通：包裹层撑满并继续做 flex 容器，库壳自己再撑满。
+     只作用在 [data-library-main] 下（AppShell 只给 /resources /materials /drive
+     打这个标记），不影响其它页面的换场动画。 */
+  [data-library-main] .content-swap,
+  [data-library-main] .content-swap > div {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  [data-library-main] [data-library-shell] {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   /* 纵深位移比上浮稍长一点：横向 18px 在 240ms 内比纵向 6px 更容易被看见，
      时长给到 280ms 才不显得急。 */
   .content-swap--deeper {

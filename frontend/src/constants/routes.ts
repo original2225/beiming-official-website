@@ -17,6 +17,9 @@ export const ROUTES = {
   GUIDE_DETAIL: '/guides/:id',
   RESOURCES: '/resources',
   RESOURCE_DETAIL: '/resources/:id',
+  /** OneDrive 盘位（2026-12-26）：外部网盘当只读盘挂进云盘，独立一页。
+   *  不能复用 /resources —— 盘位条目没有 resourceId，和资源条目不是同一份数据。 */
+  DRIVE: '/drive',
   SERVER_STATUS: '/status',
   MEMBERS: '/members',
   /** 成员详情（2026-12-08）：名录卡片点进来，看某人的公开档案。 */

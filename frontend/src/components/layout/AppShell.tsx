@@ -36,8 +36,27 @@ import type { NavDirection } from '../../app/navDepth'
 /** 走后台侧栏布局的路由前缀（admin 与 ops 共用同一套壳） */
 const STAFF_PREFIXES = ['/admin', '/ops']
 
+/**
+ * 走「云盘整幅」布局的路由 — 资源库、素材库与 OneDrive 盘位。
+ *
+ * 花蝉 2026-12-22 定调：这两页就是一个完整的云盘，要从顶栏下沿整幅铺到窗口底，
+ * 左右贴边、无版心、无外框线、无 SiteFooter、无水滴侧栏。所以这里不是「换个宽度」，
+ * 而是**把公开页壳的三件事一起豁免**：版心 max-w-7xl、外边距 p-4、右侧水滴留白 pr-24，
+ * 以及不渲染页脚和水滴侧栏。
+ *
+ * 为什么不在 LibraryShell 里改：那三件事都在这一层（AppShell）写死，改库壳够不着；
+ * 早前误判过一轮「是资源库自己的留白」，根因其实在这里。
+ *
+ * /drive（2026-12-26 加）是同一套库壳的 OneDrive 盘位页，漏了它页脚和水滴栏就会回来。
+ */
+const LIBRARY_PREFIXES = ['/resources', '/materials', '/drive']
+
 function isStaffPath(pathname: string) {
   return STAFF_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+}
+
+function isLibraryPath(pathname: string) {
+  return LIBRARY_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
 /**
@@ -97,6 +116,8 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
    * 未登录时仍用深色 —— 首页那屏是整页视差视觉，浅色会塌掉。
    */
   const paper = isAuthenticated && !staff
+  // 云盘整幅页：豁免公开页的版心/外边距/水滴留白，也不渲染页脚与水滴侧栏（花蝉 2026-12-22）
+  const library = isLibraryPath(pathname)
 
   if (staff) {
     return (
@@ -137,8 +158,14 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
 
   return (
     /* relative + isolate：给 InkWashBg 的 z-0 建立层叠上下文，
-       否则它会跑到父容器背景之后（见 InkWashBg 顶部的层级说明）。 */
-    <div className={cn('min-h-screen bg-surface-dark flex flex-col relative isolate', paper && 'paper-light')}>
+       否则它会跑到父容器背景之后（见 InkWashBg 顶部的层级说明）。
+       library 时加 h-screen overflow-hidden：整页锁定视口高度，滚动交给库壳自己的主区内滚 —
+       否则列表一长就把整页顶高，左栏和顶栏跟着滚走，云盘那种「栏固定、内容滚」就没了。 */
+    <div className={cn(
+      'min-h-screen bg-surface-dark flex flex-col relative isolate',
+      paper && 'paper-light',
+      library && 'h-screen overflow-hidden',
+    )}>
       {/* 键盘用户第一个 Tab 就能跳过顶栏与侧栏。href 指向 main 的 id，
           main 必须同时有 tabIndex={-1} —— 否则浏览器只滚过去、焦点还留在原地。 */}
       <a href="#main-content" className="skip-link">跳到主内容</a>
@@ -151,14 +178,25 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
       {/* sticky：登录后滚动时顶栏留在顶上，与未登录首页一致（2026-12-02 花蝉要求） */}
       <PublicNav sticky />
       {/* key=pathname：切页时组件重挂，抽屉状态自然重置（比在 effect 里 setState 干净，也避开 react-hooks/set-state-in-effect） */}
-      {showWaterDrop && <WaterDropSidebar key={pathname} />}
+      {showWaterDrop && !library && <WaterDropSidebar key={pathname} />}
       {/* 侧栏在右侧且是覆盖式；正文右侧留出收起态宽度（64 + 16 偏移 + 8 余量），
-          避免最右侧内容被压住。左侧不留 —— 侧栏已经不在左边了。 */}
-      <main id="main-content" tabIndex={-1} className={cn('flex-1 max-w-7xl mx-auto w-full p-4 relative z-10', showWaterDrop && 'pr-24')}>
+          避免最右侧内容被压住。左侧不留 —— 侧栏已经不在左边了。
+          library 时全部去掉：整幅铺满，不加版心、不加外边距、不留水滴位（花蝉 2026-12-22）。 */}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        data-library-main={library ? '' : undefined}
+        className={cn(
+          'flex-1 relative z-10',
+          library ? 'flex min-h-0 w-full' : 'max-w-7xl mx-auto w-full p-4',
+          showWaterDrop && !library && 'pr-24',
+        )}
+      >
         {children}
       </main>
-      {/* 页脚承接顶栏不再承载的二级入口（公告/更新日志/活动/日历/素材库），2026-12-02 */}
-      <SiteFooter />
+      {/* 页脚承接顶栏不再承载的二级入口（公告/更新日志/活动/日历/素材库），2026-12-02。
+          library 时不出：云盘页整幅到底，页脚会把它切成「嵌在官网里的一个盒子」。 */}
+      {!library && <SiteFooter />}
     </div>
   )
 }
