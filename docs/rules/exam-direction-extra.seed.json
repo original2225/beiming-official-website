@@ -1,0 +1,302 @@
+{
+ "_说明": "建筑向 / 见习方向卷补单选（2026-12-26）。这两条原本各只有 1 道单选题，同一批人考到的单选永远一样；每方向补 4 道凑出随机性。",
+ "questions": [
+  {
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "设计一处大型建筑之前，最先应该确认的是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "先动手搭再说"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "位置、规模与是否占用公共区域，必要时按立项报备"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要好看就行"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "问朋友要不要一起"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ],
+   "_key": "seed-dirextra-000"
+  },
+  {
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "给机器做外壳（包壳）时，正确的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "把机器完全封死，反正看不见"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先了解机器构造，保证包壳不影响运转和维护"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "随便围一圈墙"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "外壳越大越好"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ],
+   "_key": "seed-dirextra-001"
+  },
+  {
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "想用 WorldEdit 之类的地形工具做大规模改造，应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "直接开始改，改坏了再说"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先报备改造范围，避免影响他人建筑和公共设施"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只在夜里没人的时候改"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "拉朋友一起随便改"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ],
+   "_key": "seed-dirextra-002"
+  },
+  {
+   "serverType": "SURVIVAL",
+   "reviewDirection": "BUILDING",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "别人已经建好的建筑，你想在旁边继续扩建，应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "直接接着盖，反正空着"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先征求原作者或管理同意，再规划衔接"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "拆了重建成自己的风格"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "在边上再盖一栋一样的"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "建筑向"
+   ],
+   "_key": "seed-dirextra-003"
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "作为见习，进服后第一件该做的事是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "先四处跑图探险"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "熟悉服规和公共设施，跟在带教后面学"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "立刻建一台自己的机器"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "先去带动别人"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "见习"
+   ],
+   "_key": "seed-dirextra-004"
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "见习期遇到不懂的问题，恰当的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "自己硬试，试坏再说"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "主动问带教或群里的老成员"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "假装懂，随便应付"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "直接放弃不做了"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "见习"
+   ],
+   "_key": "seed-dirextra-005"
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "带教交办一件事，你只做了一半就该收工了，怎么办？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "直接下线，明天再说"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先说明完成到哪、剩下什么，交给带教安排"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "悄悄做完再走，不管时间"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "让别人帮你收尾"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "见习"
+   ],
+   "_key": "seed-dirextra-006"
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "TRAINEE",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "同时看到别的玩家在服规上犯错，作为见习你应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "跟着一起犯，反正大家都这样"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "自己不违规，并把情况告诉带教或管理"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "在群里公开点名骂人"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "当作没看见"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "见习"
+   ],
+   "_key": "seed-dirextra-007"
+  }
+ ],
+ "templates": []
+}
