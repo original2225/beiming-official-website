@@ -10,17 +10,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ApiError } from '../../types/api'
+import type { MinecraftBindingView } from '../../api/modules/account'
 
 const changePassword = vi.fn(async (_body: { oldPassword: string; newPassword: string }) => ({}))
 const bindMinecraft = vi.fn(
   async (_body: { minecraftName: string; minecraftPlatform: string }) => ({ ok: true }),
 )
-const unbindMinecraft = vi.fn(async () => ({ ok: true }))
+const unbindMinecraftBinding = vi.fn(async (_bindingId: string, _reason?: string) => ({ ok: true }))
+/** 多绑定列表（2026-12-26）；默认空，用例里自行 mockImplementation 覆盖。 */
+const getMinecraftBindings = vi.fn(async (): Promise<MinecraftBindingView[]> => [])
 
 vi.mock('../../api/modules/account', () => ({
   changePassword: (body: { oldPassword: string; newPassword: string }) => changePassword(body),
   bindMinecraft: (body: { minecraftName: string; minecraftPlatform: string }) => bindMinecraft(body),
-  unbindMinecraft: () => unbindMinecraft(),
+  unbindMinecraftBinding: (bindingId: string, reason?: string) => unbindMinecraftBinding(bindingId, reason),
+  getMinecraftBindings: () => getMinecraftBindings(),
   getMfaStatus: async () => ({ enabled: false, pendingSetup: false, recoveryCodesRemaining: 0 }),
   setupMfa: async () => ({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/x' }),
   enableMfa: async () => ({ enabled: true, recoveryCodes: [] }),
@@ -50,8 +54,10 @@ describe('SecurityPage 账号安全', () => {
     changePassword.mockImplementation(async () => ({}))
     bindMinecraft.mockClear()
     bindMinecraft.mockImplementation(async () => ({ ok: true }))
-    unbindMinecraft.mockClear()
-    unbindMinecraft.mockImplementation(async () => ({ ok: true }))
+    unbindMinecraftBinding.mockClear()
+    unbindMinecraftBinding.mockImplementation(async () => ({ ok: true }))
+    getMinecraftBindings.mockClear()
+    getMinecraftBindings.mockImplementation(async () => [])
     mockUser = { userId: 'usr_1', role: 'USER', username: 'fan', minecraftName: null }
   })
 
@@ -101,18 +107,42 @@ describe('SecurityPage 账号安全', () => {
     expect(nameInput.value).toBe('')
   })
 
-  it('已绑定状态出现「解绑」按钮，点击走 unbindMinecraft', async () => {
-    mockUser = {
-      userId: 'usr_1',
-      role: 'USER',
-      username: 'fan',
-      minecraftName: 'Steve_01',
-      minecraftPlatform: 'MOJANG',
-    }
+  /**
+   * 2026-12-26 多绑定：绑定列表来自 /me/minecraft-bindings，解绑按 bindingId 逐条走。
+   * 旧口径「user.minecraftName 有值才显示解绑」已不成立——列表接口才是唯一数据源。
+   */
+  it('已绑定状态列出绑定卡片，解绑按钮按 bindingId 调 unbindMinecraftBinding', async () => {
+    getMinecraftBindings.mockImplementation(async () => [
+      {
+        bindingId: 'mb_aaa',
+        minecraftId: 'Steve_01',
+        minecraftUuid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        source: 'MOJANG',
+        primary: true,
+      },
+      {
+        bindingId: 'mb_bbb',
+        minecraftId: 'Alt_02',
+        minecraftUuid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        source: 'OFFLINE',
+        primary: false,
+      },
+    ])
     renderPage()
-    expect(screen.queryByPlaceholderText('3-16 位字母、数字或下划线')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '解绑' }))
-    await waitFor(() => expect(unbindMinecraft).toHaveBeenCalledTimes(1))
+
+    // 两条都列出来，主绑定带「主」标
+    expect(await screen.findByText('Steve_01')).toBeInTheDocument()
+    expect(screen.getByText('Alt_02')).toBeInTheDocument()
+    expect(screen.getByText('主')).toBeInTheDocument()
+    expect(screen.getByLabelText('已绑定的游戏账号').children.length).toBe(2)
+
+    // 解绑第一个：走按 bindingId 的接口，不是整账号解绑
+    const buttons = screen.getAllByRole('button', { name: '解绑' })
+    fireEvent.click(buttons[0])
+    await waitFor(() => expect(unbindMinecraftBinding).toHaveBeenCalledTimes(1))
+    expect(unbindMinecraftBinding.mock.calls[0][0]).toBe('mb_aaa')
     await waitFor(() => expect(screen.getByText('已解绑')).toBeInTheDocument())
+    // 解绑后列表重拉（初始一次 + 解绑后一次）
+    await waitFor(() => expect(getMinecraftBindings.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 })

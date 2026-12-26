@@ -2,13 +2,19 @@
  * 账号安全页 — 修改密码、Minecraft 绑定/解绑
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PageLayout } from '../../components/layout/PageLayout'
 import { FormField } from '../../components/forms/FormField'
 import { Seal } from '../../components/common/Seal'
 import { InkStroke } from '../../components/common/InkStroke'
-import { useCurrentUser } from '../../hooks/useCurrentUser'
-import { changePassword, bindMinecraft, unbindMinecraft, exportMyData } from '../../api/modules/account'
+import {
+  changePassword,
+  bindMinecraft,
+  unbindMinecraftBinding,
+  getMinecraftBindings,
+  exportMyData,
+  type MinecraftBindingView,
+} from '../../api/modules/account'
 import { ApiError } from '../../types/api'
 import { MfaSection } from '../../components/account/MfaSection'
 
@@ -21,8 +27,6 @@ const PLATFORMS = [
 ] as const
 
 export function SecurityPage() {
-  const user = useCurrentUser()
-
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [pwdMsg, setPwdMsg] = useState('')
@@ -67,6 +71,26 @@ export function SecurityPage() {
     }
   }
 
+  /**
+   * 多游戏账号绑定（2026-12-26 花蝉：「游戏账号可以绑定多个…每多一个绑定则需要向管理员
+   * 申请(可以使用邀请码绑定)」）。列表从 /me/minecraft-bindings 读，不再只看 user 里的
+   * 单个 minecraftBinding —— 那个字段只代表主绑定，拿来渲染列表会永远只显示一个。
+   */
+  const [bindings, setBindings] = useState<MinecraftBindingView[]>([])
+  const [grantCode, setGrantCode] = useState('')
+
+  const reloadBindings = async () => {
+    try {
+      setBindings(await getMinecraftBindings())
+    } catch {
+      // 列表读不到不影响绑/解绑主流程，静默退回空列表
+    }
+  }
+
+  useEffect(() => {
+    void reloadBindings()
+  }, [])
+
   const handleBind = async () => {
     setMcOk(false)
     if (!/^[A-Za-z0-9_]{3,16}$/.test(mcName.trim())) {
@@ -76,24 +100,33 @@ export function SecurityPage() {
     if (busy) return
     setBusy(true)
     try {
-      await bindMinecraft({ minecraftName: mcName.trim(), minecraftPlatform: mcPlatform })
+      await bindMinecraft({
+        minecraftName: mcName.trim(),
+        minecraftPlatform: mcPlatform,
+        ...(grantCode.trim() ? { bindingGrantCode: grantCode.trim() } : {}),
+      })
       setMcMsg('绑定成功')
       setMcOk(true)
       setMcName('')
+      setGrantCode('')
+      await reloadBindings()
     } catch (e) {
-      // 带上后端具体原因（43102 = 该平台查不到这个名字）
+      // 带上后端具体原因（43102 = 该平台查不到这个名字；42105 = 第二个起需要授权）
       setMcMsg(e instanceof ApiError ? e.message : '绑定失败')
     } finally {
       setBusy(false)
     }
   }
 
-  const handleUnbind = async () => {
+  /** 解绑其中一个（2026-12-26）；解掉主绑定后端会自动把最早的提为主绑定。 */
+  const handleUnbindOne = async (bindingId: string) => {
     if (busy) return
     setBusy(true)
     try {
-      await unbindMinecraft()
+      await unbindMinecraftBinding(bindingId)
       setMcMsg('已解绑')
+      setMcOk(true)
+      await reloadBindings()
     } catch (e) {
       setMcMsg(e instanceof ApiError ? e.message : '解绑失败')
     } finally {
@@ -140,52 +173,80 @@ export function SecurityPage() {
       <div className="panel-ink p-4">
         <h2 className="font-display text-sm text-ochre mb-3">游戏账号绑定</h2>
 
-        {user?.minecraftName ? (
-          <div>
-            <p className="text-sm mb-1">
-              已绑定：<span className="text-indigo">{user.minecraftName}</span>
-            </p>
-            <p className="text-xs text-text-muted mb-3">
-              平台：{PLATFORMS.find((p) => p.value === (user as { minecraftPlatform?: string }).minecraftPlatform)?.label ?? '未记录'}
-            </p>
-            <button onClick={handleUnbind} className="btn-ink-danger text-xs px-3 py-1">解绑</button>
-          </div>
-        ) : (
-          <>
-            <p className="text-xs text-text-muted mb-3">
-              选择你在哪个平台玩，再填那个平台上的游戏昵称。服务端会去对应平台查这个昵称是否存在，
-              查不到会明确告诉你——不会静默绑上一个查无此人的名字。
-            </p>
-            <div className="flex flex-col gap-3 max-w-md">
-              <FormField label="游戏平台">
-                <select
-                  value={mcPlatform}
-                  onChange={(e) => setMcPlatform(e.target.value as typeof mcPlatform)}
-                  className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+        {/* 绑定列表（2026-12-26 多绑定）：主绑定带「主」标。老用户第一条就是原来的那个绑定。 */}
+        {bindings.length > 0 && (
+          <ul className="mb-4 space-y-2" aria-label="已绑定的游戏账号">
+            {bindings.map((binding) => (
+              <li key={binding.bindingId} className="flex flex-wrap items-center justify-between gap-2 border border-rim px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm">
+                    <span className="font-mono text-indigo">{binding.minecraftId}</span>
+                    {binding.primary && (
+                      <span className="ml-2 rounded-sm border border-jade/40 bg-jade/10 px-1.5 py-0.5 text-[10px] text-jade">主</span>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-text-muted">
+                    平台：{PLATFORMS.find((p) => p.value === binding.source)?.label ?? binding.source}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleUnbindOne(binding.bindingId)}
+                  className="btn-ink-danger text-xs px-3 py-1"
                 >
-                  {PLATFORMS.map((p) => (
-                    <option key={p.value} value={p.value}>{p.label}</option>
-                  ))}
-                </select>
-                <span className="text-xs text-text-muted mt-1">
-                  {PLATFORMS.find((p) => p.value === mcPlatform)?.hint}
-                </span>
-              </FormField>
-              <div className="flex items-end gap-3">
-                <FormField label="游戏昵称">
-                  <input
-                    type="text"
-                    value={mcName}
-                    onChange={(e) => setMcName(e.target.value)}
-                    placeholder="3-16 位字母、数字或下划线"
-                    className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
-                  />
-                </FormField>
-                <button onClick={handleBind} className="btn-ink text-xs">绑定</button>
-              </div>
-            </div>
-          </>
+                  解绑
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
+
+        <p className="text-xs text-text-muted mb-3">
+          选择你在哪个平台玩，再填那个平台上的游戏昵称。服务端会去对应平台查这个昵称是否存在，
+          查不到会明确告诉你——不会静默绑上一个查无此人的名字。
+          {bindings.length > 0 && ' 首个绑定免费；再绑一个需要管理员授权（绑定授权邀请码，或管理员直接放行额度）。'}
+        </p>
+        <div className="flex flex-col gap-3 max-w-md">
+          <FormField label="游戏平台">
+            <select
+              value={mcPlatform}
+              onChange={(e) => setMcPlatform(e.target.value as typeof mcPlatform)}
+              className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+            >
+              {PLATFORMS.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+            <span className="text-xs text-text-muted mt-1">
+              {PLATFORMS.find((p) => p.value === mcPlatform)?.hint}
+            </span>
+          </FormField>
+          <div className="flex items-end gap-3">
+            <FormField label="游戏昵称">
+              <input
+                type="text"
+                value={mcName}
+                onChange={(e) => setMcName(e.target.value)}
+                placeholder="3-16 位字母、数字或下划线"
+                className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+              />
+            </FormField>
+            <button onClick={handleBind} className="btn-ink text-xs">绑定</button>
+          </div>
+          {/* 已有绑定时才显示授权码输入：第一个绑定免费，别让人白填一个码。 */}
+          {bindings.length > 0 && (
+            <FormField label="绑定授权码（再绑一个需要）">
+              <input
+                type="text"
+                value={grantCode}
+                onChange={(e) => setGrantCode(e.target.value)}
+                placeholder="管理员发的绑定授权邀请码"
+                className="bg-surface-dark border border-ink-600 text-text-primary px-3 py-1 text-sm rounded-md outline-none focus:border-indigo"
+              />
+              <span className="text-xs text-text-muted mt-1">没有授权码时，请找管理员直接放行绑定额度。</span>
+            </FormField>
+          )}
+        </div>
 
         {mcMsg && (
           <p className={`text-xs mt-3 ${mcOk ? 'text-jade' : 'text-cinnabar'}`}>{mcMsg}</p>

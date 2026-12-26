@@ -593,11 +593,14 @@ abstract class BusinessCoreAuthContractCases {
                 "verificationCode", "valid"
         ), 200);
 
+        // 2026-12-26 多绑定后：admin 已有绑定、这次换绑一个**被别人占用**的号
+        // （UsedName 已在 seed 里绑给 user），按契约是 43115「身份被其他账号占用」；
+        // 旧口径「已绑定就 43116」在多绑定下不再成立（43116 现在只表示用户状态冲突）。
         performJson(put("/api/v1/auth/me/minecraft-binding").header("Authorization", bearer(token)), Map.of(
                 "minecraftId", "UsedName",
                 "minecraftUuid", "cccccccccccccccccccccccccccccccc",
                 "verificationCode", "valid"
-        ), 409, 43116);
+        ), 409, 43115);
 
         performJson(delete("/api/v1/auth/me/minecraft-binding").header("Authorization", bearer(token)), Map.of("reason", "rebind"), 200);
         performJson(delete("/api/v1/auth/me/minecraft-binding").header("Authorization", bearer(token)), Map.of("reason", "again"), 404, 43102);

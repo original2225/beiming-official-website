@@ -156,12 +156,30 @@ export const bindMinecraft = (body: unknown) => {
   if (!name || !platform) {
     return Promise.reject(new ApiError(40001, '请选择游戏平台并填写游戏昵称'))
   }
+  // 多绑定（2026-12-26 花蝉）：第二个起要带授权码，没有就由后端回 403/42105。
+  const grantCode = payload.bindingGrantCode
   return put<unknown>(ep.auth.minecraftBinding(), {
     minecraftName: name,
     minecraftPlatform: platform,
+    ...(typeof grantCode === 'string' && grantCode.trim() ? { bindingGrantCode: grantCode.trim() } : {}),
   })
 }
 export const unbindMinecraft = () => del<unknown>(ep.auth.minecraftBinding(), { reason: 'USER_MINECRAFT_UNBIND' })
+
+/** 当前用户的全部游戏账号绑定（2026-12-26 多绑定）。 */
+export interface MinecraftBindingView {
+  bindingId: string
+  minecraftId: string
+  minecraftUuid: string
+  verifiedAt?: string | null
+  source: string
+  primary: boolean
+}
+export const getMinecraftBindings = () => get<MinecraftBindingView[]>(`/api/v1/auth/me/minecraft-bindings`)
+
+/** 解绑其中一个游戏账号（2026-12-26）。 */
+export const unbindMinecraftBinding = (bindingId: string, reason = 'USER_MINECRAFT_UNBIND') =>
+  del<unknown>(`/api/v1/auth/me/minecraft-bindings/${bindingId}`, { reason })
 
 // ── profile ──
 /**
@@ -489,6 +507,16 @@ export const getMyInvitations = (page = 1, pageSize = 20) =>
  */
 export const getMyInvitationUsageRecords = (invitationId: string, page = 1, pageSize = 10) =>
   get<InvitationUsageRecordPage>(ep.auth.meInvitationUsageRecords(invitationId), { params: { page, pageSize } })
+
+/**
+ * 从某一批邀请码里随机取一张**还没用过**的（2026-12-26 花蝉：「每次复制都从这一批的
+ * N 个邀请码中随机挑选一个复制，并且保证使用过的邀请码不得再次被使用」）。
+ * 后端只在 usedCount === 0 的码里挑；整批用完回 43114。
+ */
+export const pickInvitationFromBatch = (batchId: string) =>
+  get<{ id: string; code: string; codePrefix: string }>(
+    `/api/v1/auth/me/invitations/batches/${batchId}/pick`,
+  )
 
 // ── attendance ──
 export const getLeaderboard = () => get<unknown>(ep.attendance.leaderboard())

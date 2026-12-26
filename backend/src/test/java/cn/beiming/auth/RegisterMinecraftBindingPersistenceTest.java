@@ -106,6 +106,33 @@ class RegisterMinecraftBindingPersistenceTest {
                 new HttpEntity<>(body, headers), String.class);
     }
 
+    /**
+     * PATCH 辅助：TestRestTemplate 默认的 JDK 客户端不发 PATCH
+     * （java.net.ProtocolException: Invalid HTTP method: PATCH），
+     * 所以 PATCH 走 java.net.http.HttpClient，和 activity 模块的测试同一套做法。
+     */
+    private ResponseEntity<String> patchWithToken(String path, Map<String, Object> body, String token) throws Exception {
+        java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(
+                        java.net.URI.create("http://127.0.0.1:" + port + path))
+                .method("PATCH", java.net.http.HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .build();
+        java.net.http.HttpResponse<String> response = java.net.http.HttpClient.newHttpClient()
+                .send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+        return ResponseEntity.status(response.statusCode()).body(response.body());
+    }
+
+    /** 登录拿 token（额度接口要管理员身份，走真实登录）。 */
+    private String loginToken(String username, String password) throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> response = http.postForEntity("/api/v1/auth/login",
+                new HttpEntity<>(Map.of("username", username, "password", password), headers), String.class);
+        assertThat(response.getStatusCode().value()).as("登录: %s", response.getBody()).isEqualTo(200);
+        return mapper.readTree(response.getBody()).path("data").path("accessToken").asText();
+    }
+
     private ResponseEntity<String> getWithToken(String path, String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
@@ -264,5 +291,143 @@ class RegisterMinecraftBindingPersistenceTest {
                 .as("同一个游戏身份重复绑定应被拒，实际: %s", second.getBody())
                 .isEqualTo(409);
         assertThat(second.getBody()).contains("43115");
+    }
+
+    // ---------- 多游戏账号绑定（2026-12-26 花蝉） ----------
+
+    /** 花蝉：「游戏账号可以绑定多个,比如多个正版账号或者几个外置皮肤站账号」。 */
+    @Test
+    @DisplayName("MCBIND-006 首个绑定免费，第二个起要授权码，授权后可绑第二个并列出两个")
+    void multipleBindingsRequireGrantAndListAll() throws Exception {
+        store.reset();
+        store.seedOwner("owner", "Password12345");
+        store.seedInvitation("PLAYER-CODE-2", "PLAYER",
+                java.util.Set.of("USER"), java.util.Set.of(), 10, null, "owner");
+        // 一张绑定授权码：maxUses=2 → 能授权两次新增绑定
+        store.seedInvitation("BIND-GRANT-1", "BINDING",
+                java.util.Set.of(), java.util.Set.of(), 2, null, "owner");
+
+        ResponseEntity<String> reg = postRegister(Map.of(
+                "username", "multibind1", "displayName", "多绑一号",
+                "password", "ab12CD", "invitationCode", "PLAYER-CODE-2"));
+        assertThat(reg.getStatusCode().value()).as("响应体: %s", reg.getBody()).isEqualTo(201);
+        String token = mapper.readTree(reg.getBody()).path("data").path("accessToken").asText();
+
+        // 第一个绑定：免费
+        ResponseEntity<String> first = putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "firstmc1", "minecraftPlatform", "OFFLINE"), token);
+        assertThat(first.getStatusCode().value()).as("首个绑定应免费，实际: %s", first.getBody()).isEqualTo(200);
+
+        // 第二个绑定：不带授权 → 403/42105
+        ResponseEntity<String> noGrant = putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "secondmc1", "minecraftPlatform", "OFFLINE"), token);
+        assertThat(noGrant.getStatusCode().value()).as("没授权应被拒，实际: %s", noGrant.getBody()).isEqualTo(403);
+        assertThat(noGrant.getBody()).contains("42105");
+
+        // 带 BINDING 码 → 成功
+        ResponseEntity<String> withGrant = putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "secondmc1", "minecraftPlatform", "OFFLINE",
+                        "bindingGrantCode", "BIND-GRANT-1"), token);
+        assertThat(withGrant.getStatusCode().value()).as("带授权码应成功，实际: %s", withGrant.getBody()).isEqualTo(200);
+
+        // 列表返回两个，且第一个是主绑定
+        ResponseEntity<String> list = getWithToken("/api/v1/auth/me/minecraft-bindings", token);
+        assertThat(list.getStatusCode().value()).as("列表: %s", list.getBody()).isEqualTo(200);
+        JsonNode items = mapper.readTree(list.getBody()).path("data");
+        assertThat(items.isArray()).isTrue();
+        assertThat(items).hasSize(2);
+        assertThat(items.get(0).path("primary").asBoolean()).isTrue();
+        assertThat(items.get(1).path("primary").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("MCBIND-007 管理员放行的额度可直接用于新增绑定")
+    void allowanceAllowsExtraBindingWithoutCode() throws Exception {
+        store.reset();
+        store.seedOwner("owner", "Password12345");
+        store.seedInvitation("PLAYER-CODE-3", "PLAYER",
+                java.util.Set.of("USER"), java.util.Set.of(), 10, null, "owner");
+        ResponseEntity<String> reg = postRegister(Map.of(
+                "username", "allowbind1", "displayName", "额度一号",
+                "password", "ab12CD", "invitationCode", "PLAYER-CODE-3"));
+        String token = mapper.readTree(reg.getBody()).path("data").path("accessToken").asText();
+        String userId = mapper.readTree(reg.getBody()).path("data").path("user").path("id").asText();
+
+        putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "allowmc1", "minecraftPlatform", "OFFLINE"), token);
+
+        // 管理员给 1 点额度
+        String ownerToken = loginToken("owner", "Password12345");
+        ResponseEntity<String> grant = patchWithToken("/api/v1/auth/admin/users/" + userId + "/binding-allowance",
+                Map.of("delta", 1, "reason", "测试放行"), ownerToken);
+        assertThat(grant.getStatusCode().value()).as("额度接口: %s", grant.getBody()).isEqualTo(200);
+
+        ResponseEntity<String> second = putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "allowmc2", "minecraftPlatform", "OFFLINE"), token);
+        assertThat(second.getStatusCode().value()).as("有额度应直接放行，实际: %s", second.getBody()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("MCBIND-008 解绑主绑定后自动把最早的那个提为主绑定")
+    void unbindPrimaryPromotesNextAndDeleteRemovesRow() throws Exception {
+        store.reset();
+        store.seedOwner("owner", "Password12345");
+        store.seedInvitation("PLAYER-CODE-4", "PLAYER",
+                java.util.Set.of("USER"), java.util.Set.of(), 10, null, "owner");
+        ResponseEntity<String> reg = postRegister(Map.of(
+                "username", "unbindmulti1", "displayName", "解绑一号",
+                "password", "ab12CD", "invitationCode", "PLAYER-CODE-4"));
+        String token = mapper.readTree(reg.getBody()).path("data").path("accessToken").asText();
+
+        String userId = mapper.readTree(reg.getBody()).path("data").path("user").path("id").asText();
+        // 用管理员额度把第二个也绑上（额度路，不依赖 BINDING 码）
+        patchWithToken("/api/v1/auth/admin/users/" + userId + "/binding-allowance",
+                Map.of("delta", 2, "reason", "测试放行"), loginToken("owner", "Password12345"));
+        putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "ubmc1", "minecraftPlatform", "OFFLINE"), token);
+        putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "ubmc2", "minecraftPlatform", "OFFLINE"), token);
+
+        JsonNode items = mapper.readTree(getWithToken("/api/v1/auth/me/minecraft-bindings", token).getBody()).path("data");
+        assertThat(items).hasSize(2);
+        String primaryId = items.get(0).path("bindingId").asText();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(token);
+        ResponseEntity<String> del = http.exchange("/api/v1/auth/me/minecraft-bindings/" + primaryId,
+                org.springframework.http.HttpMethod.DELETE,
+                new HttpEntity<>(Map.of("reason", "换号"), headers), String.class);
+        assertThat(del.getStatusCode().value()).as("解绑: %s", del.getBody()).isEqualTo(200);
+
+        JsonNode after = mapper.readTree(getWithToken("/api/v1/auth/me/minecraft-bindings", token).getBody()).path("data");
+        assertThat(after).hasSize(1);
+        assertThat(after.get(0).path("primary").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("MCBIND-009 绑到第 9 个被拒（上限 8）")
+    void tooManyBindingsRejected() throws Exception {
+        store.reset();
+        store.seedOwner("owner", "Password12345");
+        store.seedInvitation("PLAYER-CODE-5", "PLAYER",
+                java.util.Set.of("USER"), java.util.Set.of(), 10, null, "owner");
+        ResponseEntity<String> reg = postRegister(Map.of(
+                "username", "toomanybind1", "displayName", "多绑上限",
+                "password", "ab12CD", "invitationCode", "PLAYER-CODE-5"));
+        String token = mapper.readTree(reg.getBody()).path("data").path("accessToken").asText();
+        String userId = mapper.readTree(reg.getBody()).path("data").path("user").path("id").asText();
+        patchWithToken("/api/v1/auth/admin/users/" + userId + "/binding-allowance",
+                Map.of("delta", 50, "reason", "测试放行"), loginToken("owner", "Password12345"));
+
+        for (int i = 0; i < 8; i++) {
+            ResponseEntity<String> r = putWithToken("/api/v1/auth/me/minecraft-binding",
+                    Map.of("minecraftName", "capmc" + i, "minecraftPlatform", "OFFLINE"), token);
+            assertThat(r.getStatusCode().value()).as("第 %d 个应成功: %s", i + 1, r.getBody()).isEqualTo(200);
+        }
+        ResponseEntity<String> ninth = putWithToken("/api/v1/auth/me/minecraft-binding",
+                Map.of("minecraftName", "capmc9", "minecraftPlatform", "OFFLINE"), token);
+        assertThat(ninth.getStatusCode().value()).as("第 9 个应被拒，实际: %s", ninth.getBody()).isEqualTo(409);
+        assertThat(ninth.getBody()).contains("43117");
     }
 }
