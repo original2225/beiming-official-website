@@ -35,7 +35,15 @@ export interface AdminResourceVersion {
   status?: string
   enabled?: boolean
   releasedAt?: string | null
-  downloadEntry?: { provider?: string; status?: string; shareUrl?: string | null; url?: string | null } | null
+  downloadEntry?: {
+    provider?: string
+    status?: string
+    shareUrl?: string | null
+    url?: string | null
+    /** DRIVE_MOUNT（2026-12-26）：入口指向哪个盘位的哪个文件 */
+    driveMountId?: string | null
+    driveMountPath?: string | null
+  } | null
 }
 
 export async function getAdminResource(resourceId: string) {
@@ -118,18 +126,34 @@ export async function createResourceVersion(
     versionName: string
     provider: string
     status: string
-    url: string
+    /** EXTERNAL_URL / CLOUDREVE_SHARE 用；DRIVE_MOUNT 时不传 */
+    url?: string
+    /** DRIVE_MOUNT（2026-12-26 加）：盘位 id，如 onedrive */
+    driveMountId?: string
+    /** DRIVE_MOUNT：相对盘位根的路径，如 资源包/整合包 1.2.zip */
+    driveMountPath?: string
     changelog?: string
     reason: string
   },
 ) {
+  // DRIVE_MOUNT 入口没有 url，改传 driveMountId + driveMountPath；
+  // 后端按 provider 分支校验（docs/api-reference.md「DRIVE_MOUNT provider」段）。
+  const entry =
+    payload.provider === 'DRIVE_MOUNT'
+      ? {
+          provider: payload.provider,
+          status: payload.status,
+          driveMountId: payload.driveMountId,
+          driveMountPath: payload.driveMountPath,
+        }
+      : {
+          provider: payload.provider,
+          status: payload.status,
+          url: payload.url,
+        }
   return post<AdminResourceVersion>(`/api/v1/resources/admin/items/${resourceId}/versions`, {
     versionName: payload.versionName,
-    downloadEntry: {
-      provider: payload.provider,
-      status: payload.status,
-      url: payload.url,
-    },
+    downloadEntry: entry,
     ...(payload.changelog ? { changelog: payload.changelog } : {}),
     reason: payload.reason,
     idempotencyKey: `ver-${resourceId}-${payload.versionName}-${Date.now()}`,

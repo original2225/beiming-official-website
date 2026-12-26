@@ -103,6 +103,8 @@ export function AdminResourcesPage() {
     provider: 'EXTERNAL_URL',
     status: 'ACTIVE',
     url: '',
+    driveMountId: 'onedrive',
+    driveMountPath: '',
     changelog: '',
     reason: '',
   })
@@ -198,16 +200,19 @@ export function AdminResourcesPage() {
     setBusy(true)
     setFormError(null)
     try {
+      const isDriveMount = form.provider === 'DRIVE_MOUNT'
       await createResourceVersion(selected.resourceId, {
         versionName: form.versionName.trim(),
         provider: form.provider,
         status: form.status,
-        url: form.url.trim(),
+        ...(isDriveMount
+          ? { driveMountId: form.driveMountId.trim(), driveMountPath: form.driveMountPath.trim() }
+          : { url: form.url.trim() }),
         changelog: form.changelog.trim() || undefined,
         reason: form.reason.trim(),
       })
       setNotice(`已添加版本 ${form.versionName}。公开详情页现在可以下载了。`)
-      setVersionForm({ versionName: '', provider: 'EXTERNAL_URL', status: 'ACTIVE', url: '', changelog: '', reason: '' })
+      setVersionForm({ versionName: '', provider: 'EXTERNAL_URL', status: 'ACTIVE', url: '', driveMountId: 'onedrive', driveMountPath: '', changelog: '', reason: '' })
       await loadVersions(selected.resourceId)
     } catch (err) {
       setFormError(describeError(err))
@@ -414,7 +419,7 @@ export function AdminResourcesPage() {
                           setVersionForm({ ...versionForm, versionName: event.target.value })
                         }
                       />
-                      {/* provider 受数据库 check 约束，只有这两个合法值，不能自由输入 */}
+                      {/* provider 受数据库 check 约束，只有这三个合法值，不能自由输入 */}
                       <select
                         className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                         value={versionForm.provider}
@@ -424,6 +429,7 @@ export function AdminResourcesPage() {
                       >
                         <option value="EXTERNAL_URL">外部直链</option>
                         <option value="CLOUDREVE_SHARE">Cloudreve 分享</option>
+                        <option value="DRIVE_MOUNT">OneDrive 盘位文件</option>
                       </select>
                       <input
                         className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
@@ -434,12 +440,35 @@ export function AdminResourcesPage() {
                         }
                       />
                     </div>
-                    <input
-                      className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
-                      placeholder="下载地址（https://…）"
-                      value={versionForm.url}
-                      onChange={(event) => setVersionForm({ ...versionForm, url: event.target.value })}
-                    />
+                    {versionForm.provider === 'DRIVE_MOUNT' ? (
+                      <div className="grid grid-cols-[110px_1fr] gap-2">
+                        <input
+                          className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
+                          placeholder="盘位 id"
+                          aria-label="盘位 id"
+                          value={versionForm.driveMountId}
+                          onChange={(event) =>
+                            setVersionForm({ ...versionForm, driveMountId: event.target.value })
+                          }
+                        />
+                        <input
+                          className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
+                          placeholder="盘位内路径，如 资源包/整合包 1.2.zip"
+                          aria-label="盘位内路径"
+                          value={versionForm.driveMountPath}
+                          onChange={(event) =>
+                            setVersionForm({ ...versionForm, driveMountPath: event.target.value })
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
+                        placeholder="下载地址（https://…）"
+                        value={versionForm.url}
+                        onChange={(event) => setVersionForm({ ...versionForm, url: event.target.value })}
+                      />
+                    )}
                     <input
                       className="border border-rim bg-transparent px-2 py-1.5 text-xs text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-light/70"
                       placeholder="更新说明（可选）"

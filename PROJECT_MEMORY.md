@@ -4566,3 +4566,39 @@ Graph 的 `refresh_token` 属机密客户端，换 token 必须带 `client_secre
 （java.net.ProtocolException），要 java.net.http.HttpClient 手写，绑定额度接口的测试因此换 HTTP 客户端。
 
 待验收：后端全量 clean test 在跑（alltest5.log）；跑绿后本轮 push。
+
+## 资源库下载入口接 OneDrive 盘位（2026-12-26）
+
+花蝉原话：「不能提供下载?在官网里面达到我的要求?」——盘位里早就能浏览/预览/下载 OneDrive
+文件，但资源库的下载入口只有 CLOUDREVE_SHARE / EXTERNAL_URL 两种，OneDrive 里的东西
+没法登记成资源条目。这次补上第三种 `DRIVE_MOUNT`。
+
+- **V61 迁移**：`resource_download_entries.provider` 的 CHECK 加 `DRIVE_MOUNT`；
+  新增 `drive_mount_id`、`drive_mount_path` 两列。不复用 `share_url`——它的语义是
+  「外部 HTTP 地址」，盘位要的是「盘位 id + 相对路径」，换票据时才拼成同域直链。
+- **四个写入/读出点必须同步改**（漏一个就是死入口）：`validateVersionBody` 按 provider
+  分支校验；`copyVersionFields` 复制两字段；`safeEntry` 给后台回显两字段；
+  `loadAll` + `insertDownloadEntry` 各补两列。loadAll 漏读是 12-14 那次
+  「未来可见资源泄漏到公开列表」的同型坑（写路径是 replaceRows = DELETE 全表 + 重插，
+  漏读的列会被下次业务写静默洗成 null）。
+- **下载直链必须走官网同域**：`/api/v1/drive-mounts/{mountId}/content?path=…`，
+  路径按段 percent-encode（中文、空格、括号都得过去）。绝不能把 rclone 上游地址
+  （host.docker.internal:5572）写进 downloadUrl——容器名在用户浏览器里解析不到。
+- **可见性与其它 provider 完全一致**：PUBLIC 可匿名换票据，AUTHENTICATED/MEMBER_ONLY
+  要登录。注意 drive-mount 的 content 端点只认 Authorization 头，`<a download>` 带不上，
+  所以非公开盘位上的 DRIVE_MOUNT 入口目前下载不了——这跟 drive-mount 章节
+  「非公开盘位需另做短时下载票」是同一个待解问题，没有在本模块里顺手放开鉴权。
+
+容器实测（18135，jar sha256 `0bbb4b9d…` 双向一致，迁移 V61 已入库）：
+建资源 201 → 建 DRIVE_MOUNT 版本 201（回显 driveMountId/driveMountPath）→ 发布 200 →
+匿名片换票据 200 `provider=DRIVE_MOUNT` `downloadUrl=/api/v1/drive-mounts/onedrive/content?path=…`
+→ 按该地址下载 **8,413,153 字节 PNG，魔数 89504e47 正确**。票据体无 sharePassword/token。
+
+踩到的坑：**内存里脏了不会随数据库回滚**。第一次用 `type=MOD` 建资源，PG 的
+`resource_items_type_check` 拒绝（合法值只有 CLIENT_PACK/RESOURCE_PACK/SHADER_PACK/
+MAP_FILE/RULE_DOCUMENT/ACTIVITY_RESOURCE/GUIDE_ATTACHMENT/OTHER），但内存里的条目
+留了下来，之后每次全表重写都撞它，换正确 type 也一直 500。重启 backend 才清掉。
+——以后验这类写库接口，先确认 type 在 CHECK 白名单里，别让一次错误请求污染整个内存。
+
+另：MockHttpServletResponse 默认按 ISO-8859-1 解码，中文路径断言必须显式
+`getContentAsString(UTF_8)`。

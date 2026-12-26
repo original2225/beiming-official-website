@@ -247,6 +247,59 @@ class ResourceReloadColumnCoverageIntegrationTest {
         }
     }
 
+    /**
+     * 2026-12-26 加：DRIVE_MOUNT 入口的两个字段必须能读回。
+     *
+     * <p>resource 的写路径是 replaceRows（DELETE 全表 + 重插），而 loadAll 若漏读
+     * drive_mount_id / drive_mount_path，下一次任何业务写都会把它们静默洗成 null，
+     * 入口变成「provider 是 DRIVE_MOUNT 但没有地址」的死入口 —— 下载票据拿不到路径，
+     * 直接 400。这条就是那个坑的回归防线。
+     */
+    @Test
+    void driveMountEntryFieldsSurviveFullTableRewrite() throws Exception {
+        String slug = uniqueSlug("pg-reload-drive");
+        String resourceId = exchange(HttpMethod.POST, "/api/v1/resources/admin/items", "admin-token",
+                requestId("drive-create"), resourceBody(slug, "idem-" + slug, "2026-01-01T00:00:00Z"), 201)
+                .at("/data/resourceId").asText();
+
+        Map<String, Object> version = versionBody("drive-reload-v1" + suffix(), "idem-drive-v-" + suffix());
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("provider", "DRIVE_MOUNT");
+        entry.put("displayName", "OneDrive");
+        entry.put("driveMountId", "onedrive");
+        entry.put("driveMountPath", "资源包/整合包 1.2.zip");
+        entry.put("status", "ACTIVE");
+        version.put("downloadEntry", entry);
+        exchange(HttpMethod.POST, "/api/v1/resources/admin/items/" + resourceId + "/versions", "admin-token",
+                requestId("drive-version"), version, 201);
+        exchange(HttpMethod.PATCH, "/api/v1/resources/admin/items/" + resourceId + "/publish", "admin-token",
+                requestId("drive-publish"), Map.of("reason", "publish"), 200);
+
+        // 触发全表重写（任何一次业务写都会 replaceRows）
+        String decoySlug = uniqueSlug("pg-reload-decoy3");
+        exchange(HttpMethod.POST, "/api/v1/resources/admin/items", "admin-token", requestId("drive-decoy"),
+                resourceBody(decoySlug, "idem-" + decoySlug, "2026-01-01T00:00:00Z"), 201);
+
+        // 重启：内存整份从库里读回
+        store.bootstrap();
+
+        ResourcePersistence.ResourceSnapshot snapshot = persistence.loadAll();
+        List<Map<String, Object>> versions = snapshot.versionsByResourceId().get(resourceId);
+        assertThat(versions).as("重启后资源版本必须还在").isNotEmpty();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reloadedEntry = (Map<String, Object>) versions.get(0).get("downloadEntry");
+        assertThat(reloadedEntry).as("重启后下载入口必须还在").isNotNull();
+        assertThat(reloadedEntry.get("driveMountId")).as("drive_mount_id 必须读回，否则入口变死链").isEqualTo("onedrive");
+        assertThat(reloadedEntry.get("driveMountPath")).as("drive_mount_path 必须读回，否则下载票据拿不到路径").isEqualTo("资源包/整合包 1.2.zip");
+
+        // 行为断言：重启后匿名换票据仍然能拿到盘位直链
+        String versionId = String.valueOf(versions.get(0).get("versionId"));
+        JsonNode ticket = exchange(HttpMethod.POST, "/api/v1/resources/" + resourceId + "/versions/" + versionId + "/download",
+                null, requestId("drive-dl-after-reload"), Map.of("clientLabel", "reload-check"), 200);
+        assertThat(ticket.at("/data/downloadUrl").asText()).startsWith("/api/v1/drive-mounts/onedrive/content?path=");
+        System.out.println("SQL evidence: DRIVE_MOUNT entry drive_mount_id / drive_mount_path survived full-table rewrite and reload.");
+    }
+
     private List<String> publicSlugs() throws Exception {
         JsonNode body = exchangeGet("/api/v1/resources?pageSize=100", null, requestId("public-list"), 200);
         java.util.List<String> slugs = new java.util.ArrayList<>();

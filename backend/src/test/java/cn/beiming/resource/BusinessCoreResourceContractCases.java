@@ -471,11 +471,99 @@ abstract class BusinessCoreResourceContractCases {
         assertThat(afterDownload.toString()).doesNotContain("token", "sharePassword", "internalPath", "adminNote", "contract test");
     }
 
+    /**
+     * 2026-12-26 加：`DRIVE_MOUNT` provider —— 资源下载入口指向盘位上的文件，
+     * 让资源条目在官网内直接下载（此前只有 Cloudreve 分享 / 外链两种，盘位文件进不了资源库）。
+     *
+     * <p>覆盖：写入校验（缺字段/路径穿越/目录当文件）、换票据返回盘位同域直链、
+     * 匿名 PUBLIC 可下、AUTHENTICATED 要登录、后台响应带 driveMountId/driveMountPath。
+     */
+    @Test
+    @DisplayName("RES-DRIVE: DRIVE_MOUNT provider 入口校验、票据直链与可见性")
+    void driveMountProviderContract() throws Exception {
+        // 1. 建一个 PUBLIC 资源 + DRIVE_MOUNT 版本
+        String slug = "drive-mount-res-" + System.nanoTime();
+        Map<String, Object> resourceBody = validResourceBody(slug);
+        resourceBody.put("visibleFrom", "2026-01-01T00:00:00Z");
+        JsonNode created = performJson(post("/api/v1/resources/admin/items")
+                .header("Authorization", bearer("admin-token")), resourceBody, 201);
+        String resourceId = created.at("/data/resourceId").asText();
+
+        Map<String, Object> version = validVersionBody("drive-v1");
+        version.put("downloadEntry", driveMountEntry("onedrive", "资源包/整合包 1.2.zip"));
+        JsonNode createdVersion = performJson(post("/api/v1/resources/admin/items/" + resourceId + "/versions")
+                .header("Authorization", bearer("admin-token")), version, 201);
+        assertThat(createdVersion.at("/data/downloadEntry/provider").asText()).isEqualTo("DRIVE_MOUNT");
+        assertThat(createdVersion.at("/data/downloadEntry/driveMountId").asText()).isEqualTo("onedrive");
+        assertThat(createdVersion.at("/data/downloadEntry/driveMountPath").asText()).isEqualTo("资源包/整合包 1.2.zip");
+
+        // 2. 发布后匿名换票据 → downloadUrl 必须是同域盘位直链，不是 rclone 地址
+        performJson(patch("/api/v1/resources/admin/items/" + resourceId + "/publish")
+                .header("Authorization", bearer("admin-token")), reason("publish drive mount"), 200);
+        JsonNode ticket = performJson(post("/api/v1/resources/" + resourceId + "/versions/" + createdVersion.at("/data/versionId").asText() + "/download"),
+                Map.of("clientLabel", "drive-test"), 200);
+        assertThat(ticket.at("/data/provider").asText()).isEqualTo("DRIVE_MOUNT");
+        String downloadUrl = ticket.at("/data/downloadUrl").asText();
+        assertThat(downloadUrl).startsWith("/api/v1/drive-mounts/onedrive/content?path=");
+        assertThat(downloadUrl).doesNotContain("5572", "127.0.0.1", "rclone");
+        assertThat(ticket.toString()).doesNotContain("sharePassword", "access_token", "refresh_token");
+
+        // 3. 写入校验：缺 driveMountPath / 路径穿越 / 指向目录 / 不存在的盘位 → 400/40001
+        Map<String, Object> missingPath = validVersionBody("drive-bad-1");
+        Map<String, Object> entryNoPath = new LinkedHashMap<>();
+        entryNoPath.put("provider", "DRIVE_MOUNT");
+        entryNoPath.put("status", "ACTIVE");
+        entryNoPath.put("driveMountId", "onedrive");
+        missingPath.put("downloadEntry", entryNoPath);
+        performJson(post("/api/v1/resources/admin/items/" + resourceId + "/versions")
+                .header("Authorization", bearer("admin-token")), missingPath, 400, 40001);
+
+        Map<String, Object> traversal = validVersionBody("drive-bad-2");
+        traversal.put("downloadEntry", driveMountEntry("onedrive", "../etc/passwd"));
+        performJson(post("/api/v1/resources/admin/items/" + resourceId + "/versions")
+                .header("Authorization", bearer("admin-token")), traversal, 400, 40001);
+
+        Map<String, Object> noMount = validVersionBody("drive-bad-3");
+        noMount.put("downloadEntry", driveMountEntry("no-such-mount", "a.zip"));
+        performJson(post("/api/v1/resources/admin/items/" + resourceId + "/versions")
+                .header("Authorization", bearer("admin-token")), noMount, 400, 40001);
+
+        // 4. 非公开资源：AUTHENTICATED 必须登录
+        Map<String, Object> authResource = validResourceBody("drive-auth-" + System.nanoTime());
+        authResource.put("visibility", "AUTHENTICATED");
+        authResource.put("visibleFrom", "2026-01-01T00:00:00Z");
+        String authId = performJson(post("/api/v1/resources/admin/items")
+                .header("Authorization", bearer("admin-token")), authResource, 201).at("/data/resourceId").asText();
+        Map<String, Object> authVersion = validVersionBody("drive-auth-v1");
+        authVersion.put("downloadEntry", driveMountEntry("onedrive", "资源包/auth.zip"));
+        String authVersionId = performJson(post("/api/v1/resources/admin/items/" + authId + "/versions")
+                .header("Authorization", bearer("admin-token")), authVersion, 201).at("/data/versionId").asText();
+        performJson(patch("/api/v1/resources/admin/items/" + authId + "/publish")
+                .header("Authorization", bearer("admin-token")), reason("publish auth"), 200);
+        performJson(post("/api/v1/resources/" + authId + "/versions/" + authVersionId + "/download"),
+                Map.of("clientLabel", "anon"), 401, 41000);
+        JsonNode authTicket = performJson(post("/api/v1/resources/" + authId + "/versions/" + authVersionId + "/download")
+                .header("Authorization", bearer("member-token")), Map.of("clientLabel", "member"), 200);
+        assertThat(authTicket.at("/data/provider").asText()).isEqualTo("DRIVE_MOUNT");
+    }
+
+    private Map<String, Object> driveMountEntry(String mountId, String path) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("provider", "DRIVE_MOUNT");
+        entry.put("displayName", "OneDrive");
+        entry.put("driveMountId", mountId);
+        entry.put("driveMountPath", path);
+        entry.put("status", "ACTIVE");
+        entry.put("adminNote", "drive mount entry");
+        return entry;
+    }
+
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status) throws Exception {
         MvcResult result = mvc.perform(builder.accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().is(status))
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString());
+        // 必须显式 UTF-8：MockHttpServletResponse 默认按 ISO-8859-1 解码，中文路径会变乱码
+        return objectMapper.readTree(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private JsonNode performJson(MockHttpServletRequestBuilder builder, int status, int code) throws Exception {
@@ -492,7 +580,8 @@ abstract class BusinessCoreResourceContractCases {
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().is(status))
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString());
+        // 必须显式 UTF-8：MockHttpServletResponse 默认按 ISO-8859-1 解码，中文路径会变乱码
+        return objectMapper.readTree(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private JsonNode performJson(MockHttpServletRequestBuilder builder, Map<String, Object> body, int status, int code) throws Exception {

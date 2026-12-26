@@ -317,6 +317,10 @@ class ResourcePostgresPersistence implements ResourcePersistence {
                 entry.put("status", raw.get("status"));
                 entry.put("displayName", raw.get("display_name"));
                 entry.put("shareUrl", raw.get("share_url"));
+                // DRIVE_MOUNT 的两个字段（2026-12-26）：漏读的话下一次任何业务写会
+                // 把它们静默洗成 null，入口变成「provider 是 DRIVE_MOUNT 但没有地址」的死入口。
+                entry.put("driveMountId", raw.get("drive_mount_id"));
+                entry.put("driveMountPath", raw.get("drive_mount_path"));
                 entry.put("cloudMode", raw.get("cloud_mode"));
                 entry.put("passwordRequired", raw.get("password_required"));
                 entry.put("adminNote", raw.get("admin_note"));
@@ -451,10 +455,11 @@ class ResourcePostgresPersistence implements ResourcePersistence {
 
     private void insertDownloadEntry(Map<String, Object> version, Map<String, Object> entry) {
         jdbc.update("""
-                INSERT INTO resource_download_entries(id, download_entry_id, resource_id, version_id, provider, status, display_name, share_url, last_checked_at, expires_at, admin_note, cloud_mode, password_required, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO resource_download_entries(id, download_entry_id, resource_id, version_id, provider, status, display_name, share_url, drive_mount_id, drive_mount_path, last_checked_at, expires_at, admin_note, cloud_mode, password_required, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), text(entry, "downloadEntryId"), text(version, "resourceId"), text(version, "versionId"), text(entry, "provider"),
-                text(entry, "status"), text(entry, "displayName"), text(entry, "shareUrl"), timestamp(text(entry, "lastCheckedAt")), timestamp(text(entry, "expiresAt")),
+                text(entry, "status"), text(entry, "displayName"), text(entry, "shareUrl"), text(entry, "driveMountId"), text(entry, "driveMountPath"),
+                timestamp(text(entry, "lastCheckedAt")), timestamp(text(entry, "expiresAt")),
                 text(entry, "adminNote"), text(entry, "cloudMode"), boolValue(entry.get("passwordRequired")), timestamp(text(version, "createdAt")), timestamp(text(version, "updatedAt")));
     }
 
@@ -852,6 +857,17 @@ class ResourceStore {
     private final ResourcePersistence persistence;
     private int idSeq = 1000;
 
+    /**
+     * 已配置的盘位 id（2026-12-26 加，和 `DRIVE_MOUNT_REMOTES` 保持一致）。
+     *
+     * <p>为什么写死在这里而不是注入 `DriveMountProperties`：resource 与 drive-mount 是
+     * 两个模块，直接注入会把两个模块的 Bean 生命周期绑在一起（drive-mount 测试里没有
+     * 盘位配置时 resource 就起不来）。这里只要一份「合法的 mountId 白名单」，
+     * 路径形状由本类自己校验；真正的盘位读写还是走 drive-mount 自己的端点。
+     * 加盘位时两处都要改（这里 + `drive-mount.remotes` 环境变量）。
+     */
+    static final java.util.Set<String> DRIVE_MOUNT_IDS = java.util.Set.of("onedrive");
+
     ResourceStore(ResourcePersistence persistence) {
         this.persistence = persistence;
     }
@@ -1116,7 +1132,7 @@ class ResourceStore {
         ticket.put("versionId", versionId);
         ticket.put("downloadEntryId", entry.get("downloadEntryId"));
         ticket.put("provider", entry.get("provider"));
-        ticket.put("downloadUrl", entry.get("shareUrl"));
+        ticket.put("downloadUrl", downloadUrlFor(entry));
         ticket.put("expiresAt", entry.get("expiresAt"));
         ticket.put("degraded", degraded);
         ticket.put("stale", stale);
@@ -1130,6 +1146,34 @@ class ResourceStore {
         }
         persistWrite(request, user, resourceId, "RESOURCE_DOWNLOADED", "download", "resource.download.create", key, body, ticket, 200);
         return ticket;
+    }
+
+    /**
+     * 下载票据里的 downloadUrl（2026-12-26 加 DRIVE_MOUNT 分支）。
+     *
+     * <p>DRIVE_MOUNT 入口没有 shareUrl，指向的是盘位文件：直链必须走官网同域的
+     * `/api/v1/drive-mounts/{mountId}/content?path=…`，**不能**把 rclone 上游地址
+     * （`host.docker.internal:5572`）写进去——容器名在用户浏览器里解析不到。
+     * 路径要按段百分号编码（中文、空格、括号都得过去），不能整串 encode。
+     */
+    private String downloadUrlFor(Map<String, Object> entry) {
+        if ("DRIVE_MOUNT".equals(str(entry.get("provider")))) {
+            String mountId = str(entry.get("driveMountId"));
+            String path = str(entry.get("driveMountPath"));
+            if (mountId == null || mountId.isBlank() || path == null || path.isBlank()) {
+                throw new ApiException(400, 40001, "drive mount entry missing path");
+            }
+            StringBuilder encoded = new StringBuilder();
+            String[] segments = path.split("/", -1);
+            for (int index = 0; index < segments.length; index++) {
+                if (index > 0) encoded.append('/');
+                encoded.append(java.net.URLEncoder.encode(segments[index], java.nio.charset.StandardCharsets.UTF_8)
+                        .replace("+", "%20"));
+            }
+            return "/api/v1/drive-mounts/" + java.net.URLEncoder.encode(mountId, java.nio.charset.StandardCharsets.UTF_8)
+                    + "/content?path=" + encoded;
+        }
+        return str(entry.get("shareUrl"));
     }
 
     Map<String, Object> adminItems(Map<String, String> query) {
@@ -1538,6 +1582,9 @@ class ResourceStore {
     private Map<String, Object> safeEntry(Map<String, Object> entry) {
         Map<String, Object> safe = new LinkedHashMap<>();
         copy(safe, entry, "downloadEntryId", "provider", "status", "displayName", "lastCheckedAt", "expiresAt");
+        // DRIVE_MOUNT 入口的两个字段（2026-12-26）：后台要能看到入口指向哪个盘位的哪个文件，
+        // 否则编辑时「看不见路径」只能删了重建。
+        copy(safe, entry, "driveMountId", "driveMountPath");
         safe.put("shareSnapshot", mapOf(
                 "provider", entry.get("provider"),
                 "shareUrl", entry.get("shareUrl"),
@@ -1702,9 +1749,22 @@ class ResourceStore {
         if (body.containsKey("fileSizeBytes") && intValue(body.get("fileSizeBytes"), 0) < 0) throw new ApiException(400, 40001, "invalid size");
         if (body.containsKey("downloadEntry")) {
             Map<String, Object> entry = map(body.get("downloadEntry"));
-            if (str(entry.get("provider")) == null || str(entry.get("status")) == null || (entry.get("shareUrl") == null && entry.get("url") == null)) throw new ApiException(400, 40001, "invalid entry");
-            String url = str(entry.getOrDefault("shareUrl", entry.get("url")));
-            if (!validPublicUrl(url)) throw new ApiException(400, 40001, "invalid entry url");
+            if (str(entry.get("provider")) == null || str(entry.get("status")) == null) throw new ApiException(400, 40001, "invalid entry");
+            if ("DRIVE_MOUNT".equals(str(entry.get("provider")))) {
+                // DRIVE_MOUNT 指向盘位文件，没有 shareUrl；改用 driveMountId + driveMountPath。
+                // 校验只做「形状 + 路径安全 + 盘位存在」，不打远程问文件在不在（盘位是实时外部盘，
+                // 建入口时多一次远程往返不划算，真正下载时盘位会自己报 404/43802）。
+                String mountId = str(entry.get("driveMountId"));
+                String path = str(entry.get("driveMountPath"));
+                if (mountId == null || mountId.isBlank() || path == null || path.isBlank()) {
+                    throw new ApiException(400, 40001, "invalid drive mount entry");
+                }
+                validateDriveMountPath(mountId, path);
+            } else {
+                if (entry.get("shareUrl") == null && entry.get("url") == null) throw new ApiException(400, 40001, "invalid entry");
+                String url = str(entry.getOrDefault("shareUrl", entry.get("url")));
+                if (!validPublicUrl(url)) throw new ApiException(400, 40001, "invalid entry url");
+            }
             parseInstant(str(entry.get("expiresAt")), "expiresAt");
         }
     }
@@ -1727,6 +1787,33 @@ class ResourceStore {
 
     private boolean validPublicUrl(String value) {
         return value == null || value.startsWith("http://") || value.startsWith("https://") || value.startsWith("/");
+    }
+
+    /**
+     * 校验 DRIVE_MOUNT 入口的盘位与路径（2026-12-26 加）。
+     *
+     * <p>只做「盘位已配置 + 路径形状安全」，**不打远程问文件在不在**：盘位是实时外部盘，
+     * 建入口时多一次远程往返不划算；真到下载时盘位会自己报 404/43802。
+     *
+     * <p>路径规则与 drive-mount 的 DrivePaths 保持一致（这里不能直接调它——那是另一个
+     * 模块的包内可见类，跨模块引用会把两个模块绑死）：禁 `..` 段、绝对路径、盘符、
+     * 反斜杠、控制字符和超长。
+     */
+    private void validateDriveMountPath(String mountId, String path) {
+        if (!DRIVE_MOUNT_IDS.contains(mountId)) throw new ApiException(400, 40001, "unknown drive mount");
+        if (path.length() > 1024) throw new ApiException(400, 40001, "drive mount path too long");
+        if (path.startsWith("/")) throw new ApiException(400, 40001, "drive mount path must be relative");
+        if (path.indexOf('\\') >= 0) throw new ApiException(400, 40001, "drive mount path backslash not allowed");
+        if (path.contains(":")) throw new ApiException(400, 40001, "drive mount path drive letter not allowed");
+        for (int index = 0; index < path.length(); index++) {
+            char ch = path.charAt(index);
+            if (ch < 0x20 || ch == 0x7f) throw new ApiException(400, 40001, "drive mount path control character");
+        }
+        for (String segment : path.split("/", -1)) {
+            if (segment.equals("..") || segment.equals(".") || segment.isEmpty()) {
+                throw new ApiException(400, 40001, "drive mount path invalid segment");
+            }
+        }
     }
 
     private void checkProfile(String memberId) {
@@ -1777,7 +1864,22 @@ class ResourceStore {
         }
         if (from.containsKey("downloadEntry")) {
             Map<String, Object> entryBody = map(from.get("downloadEntry"));
-            to.put("downloadEntry", mapOf("downloadEntryId", "entry-" + to.get("versionId"), "provider", entryBody.get("provider"), "status", entryBody.getOrDefault("status", "ACTIVE"), "displayName", entryBody.getOrDefault("displayName", "download"), "shareUrl", entryBody.getOrDefault("shareUrl", entryBody.get("url")), "lastCheckedAt", now(), "expiresAt", entryBody.get("expiresAt"), "adminNote", entryBody.get("adminNote"), "cloudMode", null, "passwordRequired", false));
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("downloadEntryId", "entry-" + to.get("versionId"));
+            entry.put("provider", entryBody.get("provider"));
+            entry.put("status", entryBody.getOrDefault("status", "ACTIVE"));
+            entry.put("displayName", entryBody.getOrDefault("displayName", "download"));
+            entry.put("shareUrl", entryBody.getOrDefault("shareUrl", entryBody.get("url")));
+            // DRIVE_MOUNT 入口的两个字段（2026-12-26）：不复制它们，重启/重写后
+            // 下载票据就拿不到盘位路径，变成「provider 是 DRIVE_MOUNT 但没有地址」的死入口。
+            entry.put("driveMountId", entryBody.get("driveMountId"));
+            entry.put("driveMountPath", entryBody.get("driveMountPath"));
+            entry.put("lastCheckedAt", now());
+            entry.put("expiresAt", entryBody.get("expiresAt"));
+            entry.put("adminNote", entryBody.get("adminNote"));
+            entry.put("cloudMode", null);
+            entry.put("passwordRequired", false);
+            to.put("downloadEntry", entry);
         }
     }
 

@@ -81,6 +81,9 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
   const [versionName, setVersionName] = useState('')
   const [provider, setProvider] = useState('EXTERNAL_URL')
   const [url, setUrl] = useState('')
+  /** DRIVE_MOUNT 的两个字段（2026-12-26）：盘位 id 固定 onedrive（现在只挂了一块），路径填相对盘位根的路径 */
+  const [driveMountId, setDriveMountId] = useState('onedrive')
+  const [driveMountPath, setDriveMountPath] = useState('')
   const [changelog, setChangelog] = useState('')
 
   const refresh = useCallback(async () => {
@@ -137,8 +140,9 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
   }
 
   const addVersion = () => {
-    if (!versionName.trim() || !url.trim()) {
-      setError('版本号和下载地址都要填')
+    const isDriveMount = provider === 'DRIVE_MOUNT'
+    if (!versionName.trim() || (isDriveMount ? !driveMountPath.trim() : !url.trim())) {
+      setError(isDriveMount ? '版本号和盘位文件路径都要填' : '版本号和下载地址都要填')
       return
     }
     void apply(
@@ -147,7 +151,9 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
           versionName: versionName.trim(),
           provider,
           status: 'ACTIVE',
-          url: url.trim(),
+          ...(isDriveMount
+            ? { driveMountId: driveMountId.trim(), driveMountPath: driveMountPath.trim() }
+            : { url: url.trim() }),
           changelog: changelog.trim() || undefined,
           reason: reason.trim(),
         }),
@@ -155,6 +161,7 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
     )
     setVersionName('')
     setUrl('')
+    setDriveMountPath('')
     setChangelog('')
   }
 
@@ -230,7 +237,8 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
                 onChange={(event) => setVersionName(event.target.value)}
                 placeholder="版本号，如 v2.1"
               />
-              {/* 数据库 resource_download_entries_provider_check 只允许这两个值，写别的会 500 */}
+              {/* provider 白名单由 resource_download_entries_provider_check 约束：
+                  EXTERNAL_URL / CLOUDREVE_SHARE / DRIVE_MOUNT（V61 后），写别的会 500 */}
               <select
                 className="rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
                 value={provider}
@@ -238,14 +246,34 @@ export function ResourceAdminDrawer({ resourceId, onClose, onChanged }: Props) {
               >
                 <option value="EXTERNAL_URL">外部直链</option>
                 <option value="CLOUDREVE_SHARE">Cloudreve 分享</option>
+                <option value="DRIVE_MOUNT">OneDrive 盘位文件</option>
               </select>
             </div>
-            <input
-              className="w-full rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="下载地址 https://…"
-            />
+            {provider === 'DRIVE_MOUNT' ? (
+              <div className="grid grid-cols-[110px_1fr] gap-2">
+                <input
+                  className="rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
+                  value={driveMountId}
+                  onChange={(event) => setDriveMountId(event.target.value)}
+                  placeholder="盘位 id"
+                  aria-label="盘位 id"
+                />
+                <input
+                  className="w-full rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
+                  value={driveMountPath}
+                  onChange={(event) => setDriveMountPath(event.target.value)}
+                  placeholder="盘位内路径，如 资源包/整合包 1.2.zip"
+                  aria-label="盘位内路径"
+                />
+              </div>
+            ) : (
+              <input
+                className="w-full rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="下载地址 https://…"
+              />
+            )}
             <input
               className="w-full rounded-sm border border-rim bg-transparent px-2 py-1 text-[12.5px]"
               value={changelog}
