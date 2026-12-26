@@ -105,4 +105,27 @@ describe('资源中心', () => {
     renderPage()
     expect(await screen.findByText('1 / 4')).toBeTruthy()
   })
+
+  /**
+   * 2026-12-26 补：排序此前「后端支持、前端没接」（花蝉要求资源库全量回归时发现的）。
+   * 切排序要把 sort 带进请求并回第一页，别只改本地数组——那会让翻页、筛选与排序互相打架。
+   */
+  it('切换排序方式把 sort 带进请求并回到第一页', async () => {
+    renderPage()
+    await screen.findByText('生存客户端整合')
+
+    fireEvent.change(screen.getByLabelText('排序方式'), { target: { value: 'title_asc' } })
+    await waitFor(() => {
+      expect(getResources).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'title_asc', page: 1 }),
+      )
+    })
+
+    fireEvent.change(screen.getByLabelText('排序方式'), { target: { value: 'downloadUpdatedAt_desc' } })
+    await waitFor(() => {
+      expect(getResources).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'downloadUpdatedAt_desc', page: 1 }),
+      )
+    })
+  })
 })
