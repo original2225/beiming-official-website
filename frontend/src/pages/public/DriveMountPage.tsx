@@ -10,7 +10,7 @@
  * 下载直接给 `<a href={contentUrl}>`：那条链接支持 Range，视频能拖进度、大文件不占内存。
  * 不走 fetch 拿 blob —— 那会把整个文件读进浏览器内存。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowDownWideNarrow, ChevronRight, Download, Eye, File as FileIcon, FileText, Film, Folder,
@@ -106,7 +106,11 @@ export function DriveMountPage() {
   const [quota, setQuota] = useState<DriveQuota | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** 点了「刷新目录」/「重试」就 +1，并且**这一次**请求带 refresh=true 强制回源。
+   *  为什么不能靠 tick>0 一直强制：那样点过一次刷新之后，后面每次进目录、换排序都会
+   *  绕过服务端 30 秒短期缓存，等于把缓存废掉。所以用 ref 只标记「这一次」是强制回源。 */
   const [reloadTick, setReloadTick] = useState(0)
+  const forceRef = useRef(false)
   /** 当前目录内的即时筛选（2026-12-26）。做的是**本页过滤**不是全盘搜索：
    *  盘位列目录是一次远程往返，全盘搜索要递归遍历整棵树，几万文件会把 rclone
    *  拖到超时；而「在这个文件夹里找东西」是绝大多数实际用法。 */
@@ -136,10 +140,13 @@ export function DriveMountPage() {
     let alive = true
     setLoading(true)
     setError(null)
+    // 只有「用户显式点了刷新」这一次才带 refresh=true；进目录、换排序、首次加载允许命中缓存。
+    const forceRefresh = forceRef.current
+    forceRef.current = false
     Promise.all([
-      listEntries(mountId, path, sort),
-      // 配额拿不到不该拦住目录浏览 —— 单独 catch，单独降级
-      getQuota(mountId).catch(() => null),
+      listEntries(mountId, path, sort, forceRefresh),
+      // 配额拿不到不该拦住目录浏览 —— 单独 catch，单独降级。刷新时配额也强制回源。
+      getQuota(mountId, forceRefresh).catch(() => null),
     ])
       .then(([entryPage, quotaData]) => {
         if (!alive) return
@@ -332,7 +339,10 @@ export function DriveMountPage() {
         </button>
         <button
           type="button"
-          onClick={() => setReloadTick((n) => n + 1)}
+          onClick={() => {
+            forceRef.current = true
+            setReloadTick((n) => n + 1)
+          }}
           aria-label="刷新目录"
           className="grid h-7 w-7 place-items-center rounded-[6px] border border-rim text-text-secondary transition-colors hover:border-rim-active hover:text-text-primary"
         >
@@ -377,7 +387,10 @@ export function DriveMountPage() {
             <span className="text-text-primary">{error}</span>
             <button
               type="button"
-              onClick={() => setReloadTick((n) => n + 1)}
+              onClick={() => {
+            forceRef.current = true
+            setReloadTick((n) => n + 1)
+          }}
               className="rounded-[6px] border border-rim px-2.5 py-1 text-xs text-text-secondary hover:border-rim-active hover:text-text-primary"
             >
               重试

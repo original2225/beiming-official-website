@@ -282,6 +282,98 @@ class DriveMountApiContractTest {
                         .isIn(404, 405));
     }
 
+    // ---------------------------------------------------------------- 短期缓存（2026-12-26 加）
+
+    /**
+     * 2026-12-26 用户实测「读取有点慢」：列一次目录要往 rclone → Graph 走一趟，
+     * 实测 1.0–1.6 秒，且每次进目录同时打 entries + quota 两个往返。
+     * 这里断言短期缓存：连列同一个目录两次，上游只被打一次（靠桩的计数器，
+     * 不信后端自己返回的 cached 字段——那只能说明它想缓存，不能说明真省了往返）。
+     */
+    @Test
+    @DisplayName("DM-CACHE-001: 同一目录连列两次只回源一次，第二次响应标 cached=true")
+    void repeatedEntriesHitShortCacheInsteadOfUpstream() throws Exception {
+        RcloneStubServer.resetCounters();
+        JsonNode first = data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片"));
+        int afterFirst = RcloneStubServer.LIST_CALLS.get();
+        JsonNode second = data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片"));
+        int afterSecond = RcloneStubServer.LIST_CALLS.get();
+
+        assertThat(afterFirst).as("第一次列举必须真的回源").isGreaterThan(0);
+        assertThat(afterSecond)
+                .as("第二次列举同一目录必须命中缓存，不再打上游")
+                .isEqualTo(afterFirst);
+        assertThat(first.get("cached").asBoolean()).as("首次响应不算缓存命中").isFalse();
+        assertThat(second.get("cached").asBoolean()).as("第二次应标 cached=true").isTrue();
+        assertThat(second.get("entries").toString())
+                .as("命中缓存后条目内容必须和第一次一致")
+                .isEqualTo(first.get("entries").toString());
+    }
+
+    @Test
+    @DisplayName("DM-CACHE-002: 不同排序共享同一条目录缓存（排序在缓存之后做）")
+    void sortDoesNotBreakCache() throws Exception {
+        RcloneStubServer.resetCounters();
+        data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片").param("sort", "name_asc"));
+        int afterFirst = RcloneStubServer.LIST_CALLS.get();
+        JsonNode bySize = data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片").param("sort", "size_desc"));
+        assertThat(RcloneStubServer.LIST_CALLS.get())
+                .as("换排序不该重新回源——排序是本地做的")
+                .isEqualTo(afterFirst);
+        assertThat(bySize.get("cached").asBoolean()).isTrue();
+        // 排序确实生效了：size_desc 下最大的文件在最前
+        assertThat(firstFileSize(bySize)).isEqualTo(2000L);
+    }
+
+    @Test
+    @DisplayName("DM-CACHE-003: 不同目录不能串缓存；quota 也有缓存")
+    void cacheIsKeyedByPathAndCoversQuota() throws Exception {
+        RcloneStubServer.resetCounters();
+        data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片"));
+        int afterFirstDir = RcloneStubServer.LIST_CALLS.get();
+        data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片/屏幕快照"));
+        assertThat(RcloneStubServer.LIST_CALLS.get())
+                .as("换目录必须重新回源，不能拿上一个目录的结果")
+                .isGreaterThan(afterFirstDir);
+
+        data(get("/api/v1/drive-mounts/onedrive/quota"));
+        int afterFirstQuota = RcloneStubServer.ABOUT_CALLS.get();
+        JsonNode quotaSecond = data(get("/api/v1/drive-mounts/onedrive/quota"));
+        assertThat(RcloneStubServer.ABOUT_CALLS.get())
+                .as("第二次查配额必须命中缓存")
+                .isEqualTo(afterFirstQuota);
+        assertThat(quotaSecond.get("cached").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("DM-CACHE-004: refresh=true 跳过缓存强制回源（前端刷新按钮靠它）")
+    void refreshBypassesCache() throws Exception {
+        RcloneStubServer.resetCounters();
+        data(get("/api/v1/drive-mounts/onedrive/entries").param("path", "图片"));
+        int afterFirst = RcloneStubServer.LIST_CALLS.get();
+        JsonNode refreshed = data(get("/api/v1/drive-mounts/onedrive/entries")
+                .param("path", "图片").param("refresh", "true"));
+        assertThat(RcloneStubServer.LIST_CALLS.get())
+                .as("refresh=true 必须重新回源")
+                .isGreaterThan(afterFirst);
+        assertThat(refreshed.get("cached").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("DM-CACHE-005: 上游报错不进缓存，恢复后能立刻拿到正确结果")
+    void errorsAreNotCached() throws Exception {
+        RcloneStubServer.resetCounters();
+        mvc.perform(get("/api/v1/drive-mounts/onedrive/entries").param("path", "upstream-down"))
+                .andExpect(status().isBadGateway());
+        int afterError = RcloneStubServer.LIST_CALLS.get();
+        // 同一个路径再请求，必须重新回源（而不是把 502 固化在缓存里）
+        mvc.perform(get("/api/v1/drive-mounts/onedrive/entries").param("path", "upstream-down"))
+                .andExpect(status().isBadGateway());
+        assertThat(RcloneStubServer.LIST_CALLS.get())
+                .as("失败的列举不得进缓存")
+                .isGreaterThan(afterError);
+    }
+
     // ---------------------------------------------------------------- 辅助
 
     private JsonNode data(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder) throws Exception {

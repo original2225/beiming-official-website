@@ -57,19 +57,35 @@ export interface DriveEntryPage {
   parentPath: string | null
   entries: DriveEntry[]
   truncated: boolean
+  /** 本次结果是否来自服务端短期缓存（2026-12-26 加） */
+  cached?: boolean
+  cachedAt?: string | null
 }
 
 export function listMounts() {
   return get<{ items: DriveMount[] }>('/api/v1/drive-mounts')
 }
 
-export function getQuota(mountId: string) {
-  return get<DriveQuota>(`/api/v1/drive-mounts/${encodeURIComponent(mountId)}/quota`)
+/** 配额。`refresh` 为 true 时跳过服务端短期缓存强制回源（用户点了刷新）。 */
+export function getQuota(mountId: string, refresh = false) {
+  return get<DriveQuota>(`/api/v1/drive-mounts/${encodeURIComponent(mountId)}/quota`, {
+    params: refresh ? { refresh: 'true' } : undefined,
+  })
 }
 
-export function listEntries(mountId: string, path = '', sort: DriveSortKey = 'name_asc') {
+/**
+ * 目录列举。服务端对同一 mountId+path 有 30 秒短期缓存（一次列举要往 rclone →
+ * Microsoft Graph 走一趟，实测 1.0–1.6 秒），所以进出目录、换排序都很快。
+ * 想立刻看到远端变化就传 `refresh=true` —— 前端的「刷新目录」按钮走这条路。
+ */
+export function listEntries(
+  mountId: string,
+  path = '',
+  sort: DriveSortKey = 'name_asc',
+  refresh = false,
+) {
   return get<DriveEntryPage>(`/api/v1/drive-mounts/${encodeURIComponent(mountId)}/entries`, {
-    params: { path, sort },
+    params: { path, sort, ...(refresh ? { refresh: 'true' } : {}) },
   })
 }
 

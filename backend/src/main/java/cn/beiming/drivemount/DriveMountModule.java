@@ -93,20 +93,23 @@ class DriveMountController {
 
     @GetMapping("/{mountId}/quota")
     Map<String, Object> quota(@RequestHeader(value = "Authorization", required = false) String authorization,
-                              @PathVariable String mountId) {
+                              @PathVariable String mountId,
+                              @RequestParam(required = false) String refresh) {
         DriveMountProperties.MountConfig config = requireVisibleMount(mountId, authorization);
-        return ok(gateway.quota(config));
+        return ok(gateway.quota(config, "true".equalsIgnoreCase(refresh)));
     }
 
     @GetMapping("/{mountId}/entries")
     Map<String, Object> entries(@RequestHeader(value = "Authorization", required = false) String authorization,
                                 @PathVariable String mountId,
                                 @RequestParam(required = false) String path,
-                                @RequestParam(required = false) String sort) {
+                                @RequestParam(required = false) String sort,
+                                @RequestParam(required = false) String refresh) {
         DriveMountProperties.MountConfig config = requireVisibleMount(mountId, authorization);
         String normalized = DrivePaths.normalizeBrowsePath(path);
         String sortKey = DrivePaths.normalizeSort(sort);
-        return ok(gateway.entries(config, normalized, sortKey));
+        boolean forceRefresh = "true".equalsIgnoreCase(refresh);
+        return ok(gateway.entries(config, normalized, sortKey, forceRefresh));
     }
 
     /**
@@ -269,6 +272,33 @@ class RcloneGateway {
     private final ObjectMapper objectMapper;
     private final HttpClient client;
     private final Map<String, Instant> lastChecked = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * 目录/配额的短期缓存（2026-12-26 加，用户实测「读取有点慢」）。
+     *
+     * <p>为什么要缓存：一次 `entries` 要打 rclone → Microsoft Graph 一个往返，
+     * 本机实测 1.0–1.6 秒（operations/list 三次 1622/1026/1012ms），`quota` 约 1.0 秒
+     * （operations/about 964/1002/971ms），而前端每进一个目录都会**同时**打这两个。
+     * 反复在同一个目录里点来点去（换排序、看预览、后退前进）每次都白白等两秒。
+     *
+     * <p>几条边界，改这里前先看：
+     * <ul>
+     *   <li>**只缓存成功结果** —— 上游 502/504/404 不缓存，否则一次抖动会被固化半分钟，
+     *       用户越刷越不对。</li>
+     *   <li>**缓存的是未排序的原始条目**（按 mountId+路径 归键），排序在缓存之后做，
+     *       所以换 sort 不会重新回源。</li>
+     *   <li>**只活在进程内**，重启即清；`GET /`（盘位列表）与 `probeStatus` 不走缓存，
+     *       保持每次实时 —— 换账户这类运维动作要立刻看到结果。</li>
+     *   <li>TTL 30 秒是「人点来点去不会等第二次」和「远端改了文件不会太久看不见」的折中；
+     *       要立刻看到远端变化就用 `refresh=true`（前端刷新按钮）。</li>
+     * </ul>
+     */
+    private static final Duration ENTRY_TTL = Duration.ofSeconds(30);
+    private final Map<String, CacheSlot> entryCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, CacheSlot> quotaCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 一条缓存槽：值 + 写入时刻。值是不可变的条目列表，取出后由调用方按 sort 排。 */
+    private record CacheSlot(List<Map<String, Object>> entries, Map<String, Object> quota, Instant cachedAt) { }
+
     /** rclone rcd 的 Basic 认证头；未配凭据时为 null。 */
     private final String rcloneAuthHeader;
 
@@ -316,6 +346,26 @@ class RcloneGateway {
     }
 
     Map<String, Object> quota(DriveMountProperties.MountConfig config) {
+        return quota(config, false);
+    }
+
+    Map<String, Object> quota(DriveMountProperties.MountConfig config, boolean forceRefresh) {
+        CacheSlot slot = forceRefresh ? null : liveSlot(quotaCache, config.mountId());
+        if (slot != null && slot.quota() != null) {
+            Map<String, Object> cachedBody = new LinkedHashMap<>(slot.quota());
+            cachedBody.put("cached", true);
+            cachedBody.put("cachedAt", slot.cachedAt().toString());
+            return cachedBody;
+        }
+        Map<String, Object> fresh = fetchQuota(config);
+        quotaCache.put(config.mountId(), new CacheSlot(null, Map.copyOf(fresh), Instant.now()));
+        Map<String, Object> body = new LinkedHashMap<>(fresh);
+        body.put("cached", false);
+        body.put("cachedAt", null);
+        return body;
+    }
+
+    private Map<String, Object> fetchQuota(DriveMountProperties.MountConfig config) {
         // rclone 的 /operations/* 一律是 POST + JSON 体，GET 会落到 rc 路由的 404
         // （实测：GET /operations/about?fs=… 回 404，被映射成 43802「路径不存在」）。
         String endpoint = properties.rcloneBaseUrl() + "/operations/about";
@@ -339,7 +389,24 @@ class RcloneGateway {
     Map<String, Object> entries(DriveMountProperties.MountConfig config,
                                 String relativePath,
                                 String sortKey) {
-        List<Map<String, Object>> entries = listRemote(config, config.remotePath(relativePath));
+        return entries(config, relativePath, sortKey, false);
+    }
+
+    Map<String, Object> entries(DriveMountProperties.MountConfig config,
+                                String relativePath,
+                                String sortKey,
+                                boolean forceRefresh) {
+        String key = cacheKey(config.mountId(), relativePath);
+        CacheSlot slot = forceRefresh ? null : liveSlot(entryCache, key);
+        boolean cached = slot != null;
+        if (slot == null) {
+            // 只有成功的结果才放进缓存（listRemote 失败会抛异常，走不到 put）。
+            // 拷贝一层：后续 sort 会就地重排，别把缓存里的列表搅乱。
+            List<Map<String, Object>> fresh = listRemote(config, config.remotePath(relativePath));
+            slot = new CacheSlot(List.copyOf(fresh), null, Instant.now());
+            entryCache.put(key, slot);
+        }
+        List<Map<String, Object>> entries = new ArrayList<>(slot.entries());
         entries.sort(comparatorFor(sortKey));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("mountId", config.mountId());
@@ -348,8 +415,24 @@ class RcloneGateway {
         body.put("entries", entries);
         // 目前不分页（单目录条目数受上游限制），字段先留着，前端据此决定要不要提示「还有更多」。
         body.put("truncated", false);
+        body.put("cached", cached);
+        body.put("cachedAt", cached ? slot.cachedAt().toString() : null);
         lastChecked.put(config.mountId(), Instant.now());
         return body;
+    }
+
+    private static String cacheKey(String mountId, String relativePath) {
+        return mountId + "\u0000" + (relativePath == null ? "" : relativePath);
+    }
+
+    private CacheSlot liveSlot(Map<String, CacheSlot> cache, String key) {
+        CacheSlot slot = cache.get(key);
+        if (slot == null) return null;
+        if (Duration.between(slot.cachedAt(), Instant.now()).compareTo(ENTRY_TTL) > 0) {
+            cache.remove(key, slot);
+            return null;
+        }
+        return slot;
     }
 
     /**

@@ -1157,7 +1157,14 @@ rclone 一侧的部署要求：必须开 `--rc-serve`（否则文件流端点 40
 
 `GET /{mountId}/quota` 返回 `mountId`、`totalBytes`、`usedBytes`、`freeBytes` 和 `checkedAt`。上游不支持配额时 `totalBytes` / `freeBytes` 返回 `null`，不得报错。
 
-`GET /{mountId}/entries` 支持 `path`（相对盘位根的 POSIX 路径，缺省为空表示根目录）和 `sort`（`name_asc`、`name_desc`、`size_asc`、`size_desc`、`modified_asc`、`modified_desc`，缺省 `name_asc`）。返回字段包括 `mountId`、`path`、`parentPath`、`entries` 和 `truncated`。每个条目字段包括 `name`、`path`、`isDir`、`sizeBytes`、`mimeType`、`modifiedAt`、`childCount`（仅目录，未知时为 `null`）和 `unsupported`（布尔，`true` 表示该条目存在但无法浏览，见下）。**`path` 必须做穿越防护**：拒绝含 `..` 段、绝对路径、盘符或反斜杠的输入，规范化后仍须落在盘位根之内，否则返回 `400/43801`。
+**目录与配额的短期缓存（2026-12-26 加，起因：用户实测「读取有点慢」）**：盘位列举一次目录要往 rclone → Microsoft Graph 走一趟，实测 1.0–1.6 秒（`operations/list` 三次 1622/1026/1012ms），配额约 1.0 秒（`operations/about` 964/1002/971ms），且**每次进目录都要同时打这两个往返**。因此对 `entries` 与 `quota` 各加一层进程内短期缓存（默认 TTL 30 秒，按 `mountId + 规范化路径` 归键；配额按 `mountId`）。要点：
+- 缓存只缓存**成功结果**；上游报错（502/504/404）不缓存，避免把一次抖动固化 30 秒。
+- 缓存按盘位独立，不跨盘位混用；排序在缓存之后做，所以不同 `sort` 命中同一条缓存。
+- 响应新增 `cached`（布尔）标明本次是否来自缓存、`cachedAt`（ISO 时间，命中时非空）。字段只增不删，旧客户端可忽略。
+- 通过请求参数 `refresh=true` 可跳过缓存强制回源（前端「刷新目录」按钮点它）。
+- 换账户等**需要立即生效**的运维动作不必等缓存：缓存只活在进程内，重启即清；`GET /` 盘位列表与 `probeStatus` 不走这层缓存，保持每次实时。
+
+`GET /{mountId}/entries` 支持 `path`（相对盘位根的 POSIX 路径，缺省为空表示根目录）、`sort`（`name_asc`、`name_desc`、`size_asc`、`size_desc`、`modified_asc`、`modified_desc`，缺省 `name_asc`）和 `refresh`（布尔，`true` 时跳过短期缓存回源）。返回字段包括 `mountId`、`path`、`parentPath`、`entries`、`truncated`、`cached` 和 `cachedAt`。每个条目字段包括 `name`、`path`、`isDir`、`sizeBytes`、`mimeType`、`modifiedAt`、`childCount`（仅目录，未知时为 `null`）和 `unsupported`（布尔，`true` 表示该条目存在但无法浏览，见下）。**`path` 必须做穿越防护**：拒绝含 `..` 段、绝对路径、盘符或反斜杠的输入，规范化后仍须落在盘位根之内，否则返回 `400/43801`。
 
 `GET /{mountId}/content` 以字节流返回文件内容，支持 `Range` 请求（返回 `206` 与 `Content-Range`，供视频拖动进度和断点续传），响应头 `Content-Type` 取上游 MIME、`Content-Length` 取实际长度，并带 RFC 5987 的 `Content-Disposition`（中文文件名用 `filename*=UTF-8''…`）。**这是唯一下载入口，不签发第三方直链**：实测 `rclone link` 只给 `1drv.ms` 分享短链并明确提示 `Don't know how to convert share link to direct link`，直接甩给浏览器会变成分享页而不是文件。因此下载带宽走本服务。
 

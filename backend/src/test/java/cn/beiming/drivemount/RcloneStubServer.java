@@ -25,6 +25,19 @@ class RcloneStubServer implements BeforeAllCallback {
     static final int PORT = 15572;
     private static HttpServer server;
 
+    /**
+     * 被调次数计数（2026-12-26 加）：用来证明「短期缓存确实命中、没有每次都回源」。
+     * 不加计数就只能看响应体 cached 字段——那个字段是后端自己说的，证明不了真的省
+     * 了远程往返。计数才能断言「列两次同目录，上游只被打了一次」。
+     */
+    static final java.util.concurrent.atomic.AtomicInteger LIST_CALLS = new java.util.concurrent.atomic.AtomicInteger();
+    static final java.util.concurrent.atomic.AtomicInteger ABOUT_CALLS = new java.util.concurrent.atomic.AtomicInteger();
+
+    static void resetCounters() {
+        LIST_CALLS.set(0);
+        ABOUT_CALLS.set(0);
+    }
+
     /** 2048 字节的假 PNG 内容，末尾 8 字节固定，便于断言 Range 的头尾对得上。 */
     private static final byte[] PNG_BODY = buildBody();
 
@@ -51,6 +64,7 @@ class RcloneStubServer implements BeforeAllCallback {
     }
 
     private void handleList(HttpExchange exchange) throws IOException {
+        LIST_CALLS.incrementAndGet();
         if (!authorized(exchange)) {
             writeJson(exchange, 401, "{\"error\":\"unauthorized\"}");
             return;
@@ -69,6 +83,7 @@ class RcloneStubServer implements BeforeAllCallback {
     }
 
     private void handleAbout(HttpExchange exchange) throws IOException {
+        ABOUT_CALLS.incrementAndGet();
         if (!authorized(exchange)) {
             writeJson(exchange, 401, "{\"error\":\"unauthorized\"}");
             return;
