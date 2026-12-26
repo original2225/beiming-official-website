@@ -337,7 +337,11 @@ export function ExamTakePage() {
   const doneRatio = Math.round((answeredCount / questions.length) * 100)
 
   return (
-    <div className="min-h-screen bg-paper-bg">
+    /* 2026-12-26 花蝉报「题干看不见、选项黑白看不清」：这个页走 bare() 路由，
+       不包 AppShell，`.paper-light` 根本没挂上 —— 于是 text-text-primary 取的是
+       深色主题的纸白 #F7F5F0，压在本页的浅纸底 #FCFBF7 上等于白字白纸。
+       这里显式挂上纸面主题，全站其它裸路由页若也用纸面变量，同样要挂。 */
+    <div className="paper-light min-h-screen bg-paper-bg">
       {/* 顶栏：只有卷面信息，没有任何导航 —— 考试的时候不该能点走 */}
       <header className="sticky top-0 z-10 border-b border-ink/10 bg-paper-bg/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center gap-4 px-6 py-3">

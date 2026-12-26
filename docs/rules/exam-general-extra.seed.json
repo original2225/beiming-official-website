@@ -1,0 +1,1095 @@
+{
+ "_说明": "通用守则卷题库补充（2026-12-26 花蝉要求：10 道单选，随机取自服务器规则与网络游玩道德）。全部 GENERAL/NORMAL/serverType=null，统一 tag=通用考核，模板按该 tag 抽题。",
+ "questions": [
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在服务器内传播黄色或不良信息，会有什么后果？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "只是个人行为，不影响他人即可"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "被警告一次，下不为例"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "按服规从重处罚，可能被永久封禁"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "只要不发在群里就没事"
+    }
+   ],
+   "correctOptionIds": [
+    "C"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员公约"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "下列哪种行为属于服规明令禁止的？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "在公共设施旁帮忙补红石线路"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "蓄意破坏他人建筑、掠夺他人物品"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "向管理报备后建造大型机器"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "在群里帮新人解答问题"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员公约"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "建了一台新机器，但还没报备就用上了，正确做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "先用了再说，出问题再补报备"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先停下来，按要求填立项表格并@管理，等批准后再用"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要机器不卡就不用报备"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "让别人帮你报备"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员公约"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "发现其他成员正在破坏公共设施，最恰当的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "当作没看见，免得惹麻烦"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "在群里公开指责对方"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "截屏记录证据，及时向管理反映"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "私下报复回去"
+    }
+   ],
+   "correctOptionIds": [
+    "C"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "群里有人被处罚后情绪激动、开始争吵，你应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "跟着一起骂，帮他出气"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "把聊天记录截图发给管理，由管理出面处理"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "私下联系对方劝他继续闹"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "退群不管"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "新人问了一个你觉得很简单的问题，恰当的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "嘲笑他连这个都不会"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "不理他，让他自己查"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "耐心告诉他答案，或指给他看相关文档"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "让他去问别人"
+    }
+   ],
+   "correctOptionIds": [
+    "C"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于账号密码，正确的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "为了省事，把账号密码告诉信得过的朋友代玩"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "把密码写在群公告里方便找回"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "账号密码只有自己保管，不外泄给任何人"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "用小号当密码，好记"
+    }
+   ],
+   "correctOptionIds": [
+    "C"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "账号安全"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "更换了游戏账号或登录方式，应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "不用管，能进服就行"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "及时告知管理员修改白名单"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "重新申请一次白名单"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "换个昵称就行"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "账号安全"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于召唤假人，服规的要求是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "想召几个召几个"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "个人用途的假人只能召唤本人 ID 的假人，大量召唤需报备"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要不影响自己就可以随便召"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "假人越多越热闹"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "假人"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "使用更新抑制（如粉板、CCE、声音抑制等）之前必须？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "直接用，反正别人看不见"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "先向管理报备，批准后使用，用完及时拆除"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要不崩服就随便用"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "问一下朋友就行"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "更新抑制"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "服内立项报备时，必须说明的内容包括？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "只需要说机器名字"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "地点、规模、卡顿情况(mspt)、是否在镜像测试过、是否有实装必要"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要说大概位置就行"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "口头打个招呼即可"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "立项报备"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "制作地图画之前，正确流程是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "做好直接挂上墙"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "把制作内容先发到北冥电诈园区群，并按规定报备，且不得含不良信息"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要不和服规冲突就不用报"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "私下给朋友看就行"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "立项报备"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于打印机，服规的态度是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "完全禁止使用"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "不禁止，但必须严格遵守条例，如禁止三改及以上、禁止擅自开破基岩模式"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "想怎么用就怎么用"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "只有管理能用"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "打印机"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "制造常加载卡服机属于什么行为？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "个人自由，不影响"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "未经允许制造，一经发现勒令整改并给予处分"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要有报备就随便造"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "只有大型机器才算卡服机"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "卡服机"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "想复制别人的原创机器或建筑投影，应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "标上出处就可以随便复制"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "必须先获得原作者同意"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要不卖钱就没问题"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "改一点细节就算自己的"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "原创"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "看到别人辛苦挖出来的矿洞和建筑，你应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "顺手拆点材料，反正没人看见"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "尊重他人劳动成果，不拆、不占、不掠夺"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "在附近再挖一个大坑"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "把人家的箱子清空"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "装备遗失之后，正确的做法是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "从新人盒子里拿一套"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "自己重新获取，不得拿新人装备"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "找管理要"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "让朋友送"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "大型工程施工期间，伪和平设施应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "可以自己关掉省事"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "不得私自关闭，造成的后果个人承担"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "看心情"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "关掉后不管"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "伪和平"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "不小心把机器弄坏了，第一步应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "趁没人发现赶紧跑"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "及时报备，尽力自己修理，不会修就看原视频或找人"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "试着乱修一通"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "拆掉当没发生过"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "损坏报备"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于跑图，服规的要求是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "想跑多远跑多远"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "严禁无意义跑图，以及使用外挂端或脚本加速行走、跑图"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要不在主城跑就行"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "跑图是正常玩法不受限"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "跑图"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "使用外挂或脚本自动操作，属于？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "方便省时的正常技巧"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "明确禁止的违规行为"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只有用在跑图上才禁止"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "管理默许的行为"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "成员守则",
+    "外挂"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "每位管理拥有的免审名额是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "3 个"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "5 个"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "7 个"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "不限个数"
+    }
+   ],
+   "correctOptionIds": [
+    "C"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "管理须知"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "某位管理员推荐免审的新成员严重违反服规，会怎样？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "与该管理员无关"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "该管理员的免审名额减少 2 个，归零后失去推荐资格"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只处理新成员"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "重新参加考核即可"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "管理须知"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "受到处罚后有一次申诉机会，需要满足什么条件才能取消处罚？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "只要申冤喊得响就行"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "管理层超过三分之二同意；触发永久封禁时还需 9 位服内成员同意"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "找服主一个人点头即可"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "等三个月自动解除"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "处罚条例"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "被永久封禁后想解除，除了管理层超三分之二同意，还需要？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "写 300 字检讨"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "得到 9 位服内成员同意"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "交罚金"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "等一段时间自动解封"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "处罚条例"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "在服务器群里，下列哪种发言是不合适的？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "帮新人解答问题"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "刷屏、引战、人身攻击"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "分享自己的建筑截图"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "报告发现的 bug"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "关于他人的真实信息（姓名、住址、联系方式等），你应该？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "在群里公开，大家一起认识"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "尊重隐私，未经允许不打听、不传播"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "开玩笑说说没关系"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "截图发给别人"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "有人冒充其他成员的身份在群里说话，正确态度是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "很好玩，跟着玩"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "明确制止并告知管理，冒充他人是不被允许的"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "只要没骗到东西就无所谓"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "自己也冒充一个"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "网络道德"
+   ]
+  },
+  {
+   "serverType": null,
+   "reviewDirection": "GENERAL",
+   "difficulty": "NORMAL",
+   "type": "SINGLE_CHOICE",
+   "stem": "和其他成员发生了矛盾，最恰当的解决方式是？",
+   "options": [
+    {
+     "optionId": "A",
+     "label": "A",
+     "text": "私下动手报复"
+    },
+    {
+     "optionId": "B",
+     "label": "B",
+     "text": "找管理调解，按服规处理"
+    },
+    {
+     "optionId": "C",
+     "label": "C",
+     "text": "在群里拉人站队"
+    },
+    {
+     "optionId": "D",
+     "label": "D",
+     "text": "到处说对方坏话"
+    }
+   ],
+   "correctOptionIds": [
+    "B"
+   ],
+   "score": 10,
+   "tags": [
+    "通用考核",
+    "网络道德"
+   ]
+  }
+ ],
+ "templates": []
+}
