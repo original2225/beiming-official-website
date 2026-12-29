@@ -362,12 +362,24 @@ function renderBlock(block: Block, index: number): ReactNode {
         ? <ol key={index} className={className}>{items}</ol>
         : <ul key={index} className={className}>{items}</ul>
     }
-    case 'quote':
+    case 'quote': {
+      // 引用块内也可能包含 `- 列表项`（例如 ::: tip 里套的问卷入口清单）
+      const qList = /^\s*[-*+]\s+(.*)$/.exec(block.text)
+      if (qList) {
+        return (
+          <blockquote key={index} className={cn('border-l-2 border-indigo pl-4 text-text-secondary', top ?? 'my-[0.5em]')}>
+            <span className="mr-2 text-indigo" aria-hidden>•</span>
+            {renderInline(qList[1].trim(), `quote-${index}`)}
+          </blockquote>
+        )
+      }
+      if (!block.text.trim()) return null
       return (
         <blockquote key={index} className={cn('border-l-2 border-indigo pl-4 text-text-muted', top ?? 'my-[1.5em]')}>
           {renderInline(block.text, `quote-${index}`)}
         </blockquote>
       )
+    }
     case 'code':
       return (
         <pre key={index} className="my-[1.5em] overflow-x-auto rounded-lg border border-rim bg-surface p-4 text-[0.85em] leading-[1.7]">

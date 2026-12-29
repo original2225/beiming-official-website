@@ -228,6 +228,8 @@ export function GuideDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { user } = useAuth()
   const [editing, setEditing] = useState(false)
+  const [leftCollapsed, setLeftCollapsed] = useState(false)
+  const [rightHidden, setRightHidden] = useState(true)
   const location = useLocation()
   /**
    * 从列表点进来时，标题已经随 state 传过来了 —— 新页面一挂载就能拿到。
@@ -255,8 +257,16 @@ export function GuideDetailPage() {
   const canEdit = (user?.role === 'ADMIN' || user?.role === 'OWNER') && Boolean(data?.guideId)
 
   const gridCols = hasToc
-    ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[176px_minmax(0,1fr)_172px] xl:gap-12'
-    : 'lg:grid lg:grid-cols-1 lg:gap-10 xl:grid-cols-[minmax(0,1fr)_172px] xl:gap-12'
+    ? leftCollapsed
+      ? rightHidden
+        ? 'lg:grid lg:grid-cols-[124px_minmax(0,1fr)] lg:gap-8'
+        : 'lg:grid lg:grid-cols-[124px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[124px_minmax(0,1fr)_176px] xl:gap-8'
+      : rightHidden
+        ? 'lg:grid lg:grid-cols-[204px_minmax(0,1fr)] lg:gap-8'
+        : 'lg:grid lg:grid-cols-[204px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[204px_minmax(0,1fr)_176px] xl:gap-8'
+    : rightHidden
+      ? 'lg:grid lg:grid-cols-1'
+      : 'lg:grid lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_176px] xl:gap-8'
 
   return (
     <PageLayout variant="public">
@@ -324,50 +334,74 @@ export function GuideDetailPage() {
 
         {!loading && !error && data && !editing && (
           <div className={`relative ${gridCols}`}>
-            {/* 左：章节目录 */}
+            {/* 左：章节目录（默认展开，可收起为简版一级标题栏，点击空白或门缝线抽拉） */}
             {hasToc && (
-              <nav className="hidden lg:block">
+              <nav
+                className="hidden lg:block cursor-pointer"
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest('a,button')) return
+                  setLeftCollapsed((v) => !v)
+                }}
+              >
                 <div className="sticky top-[136px] border-r border-rim pr-4">
                   <p className="mb-3 text-[10.5px] tracking-[0.18em] text-text-muted">本篇章节</p>
                   <ul className="space-y-3">
-                    {data.toc.map((item, index) => {
-                      // anchor 是后端算出来的标题原文，Prose 给 <h2>/<h3> 加的 id 也是同一份文本
-                      const anchor = item.anchor || item.title
-                      // 目录只要认得出的短标题：标题里带的「（xxx）」是解释，留在正文那边
-                      // 目录也剥掉彩色 emoji：一篇文章的标题里常见五六种糖果色小图，
-                      // 摆在窄目录里就是一列花花绿绿的贴纸，跟水墨风不搭（花蝉 17:17 反馈）
-                      const plain = stripGuideMarks(item.title)
-                      const label = plain.replace(/（[^）]*）/g, '').trim() || plain
-                      return (
-                        <li
-                          key={`${item.title}-${index}`}
-                          title={item.title}
-                          className={`text-[14px] leading-relaxed ${item.level && item.level > 2 ? 'pl-4' : ''} ${
-                            activeAnchor === anchor ? 'text-ochre' : 'text-text-secondary'
-                          }`}
-                        >
-                          <a
-                            href={`#${anchor}`}
-                            aria-current={activeAnchor === anchor ? 'location' : undefined}
-                            className={`transition-colors hover:text-ochre ${
-                              activeAnchor === anchor ? '-ml-2 border-l-2 border-ochre pl-2' : ''
+                    {data.toc
+                      .filter((item) => !leftCollapsed || !item.level || item.level <= 2)
+                      .map((item, index) => {
+                        const anchor = item.anchor || item.title
+                        const plain = stripGuideMarks(item.title)
+                        const label = plain.replace(/（[^）]*）/g, '').trim() || plain
+                        return (
+                          <li
+                            key={`${item.title}-${index}`}
+                            title={item.title}
+                            className={`${leftCollapsed ? 'truncate text-[12px]' : 'text-[14px]'} leading-relaxed ${!leftCollapsed && item.level && item.level > 2 ? 'pl-4' : ''} ${
+                              activeAnchor === anchor ? 'text-ochre' : 'text-text-secondary'
                             }`}
                           >
-                            {label}
-                          </a>
-                        </li>
-                      )
-                    })}
+                            <a
+                              href={`#${anchor}`}
+                              aria-current={activeAnchor === anchor ? 'location' : undefined}
+                              className={`transition-colors hover:text-ochre ${
+                                activeAnchor === anchor ? '-ml-2 border-l-2 border-ochre pl-2' : ''
+                              }`}
+                            >
+                              {label}
+                            </a>
+                          </li>
+                        )
+                      })}
                   </ul>
                   <p className="mt-5 text-[10.5px] text-text-muted">
-                    本篇共 {data.toc.length} 节
+                    {leftCollapsed ? '点空白展开' : `本篇共 ${data.toc.length} 节`}
                   </p>
                 </div>
               </nav>
             )}
 
-          {/* 中：正文 */}
-          <article className="min-w-0">
+          {/* 中：正文（左右接缝带门缝式 hover 抽屉把手） */}
+          <article className="relative min-w-0">
+            {hasToc && (
+              <button
+                type="button"
+                className="drawer-seam drawer-seam-left hidden lg:flex"
+                aria-label={leftCollapsed ? '展开左侧目录' : '收起左侧目录'}
+                aria-expanded={!leftCollapsed}
+                onClick={() => setLeftCollapsed((v) => !v)}
+              >
+                <span className="drawer-seam-knob">{leftCollapsed ? '›' : '‹'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="drawer-seam drawer-seam-right hidden xl:flex"
+              aria-label={rightHidden ? '展开右侧旁注' : '隐藏右侧旁注'}
+              aria-expanded={!rightHidden}
+              onClick={() => setRightHidden((v) => !v)}
+            >
+              <span className="drawer-seam-knob">{rightHidden ? '‹' : '›'}</span>
+            </button>
             {/* 标题下原来是一条 32px 高的实心墨痕（InkStroke），横在标题和正文之间，
                 比正文还重；阅读页的装饰不能盖过内容，改成一条 1px 结构线。 */}
             <div className="mb-6 h-px w-full bg-[color:var(--guide-rule)]" />
@@ -446,8 +480,14 @@ export function GuideDetailPage() {
             <GuideFeedbackSection guideId={id ?? ''} currentBody={body} />
           </article>
 
-          {/* 右：页边注 —— 只放读这篇时可能用到的信息，不撑成卡片 */}
-          <aside className="hidden xl:block">
+          {/* 右：页边注 —— 默认收起，悬停右侧门缝或点空白处展开 */}
+          <aside
+            className={rightHidden ? 'hidden' : 'hidden xl:block cursor-pointer'}
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest('a,button')) return
+              setRightHidden(true)
+            }}
+          >
             <div className="sticky top-24 space-y-8 border-l border-rim pl-4">
               <div>
                 <p className="mb-2 text-[11px] font-medium tracking-[0.18em] text-text-secondary">信 息</p>

@@ -1153,6 +1153,8 @@
   position: sticky;
   top: 0;
   z-index: 40;
+  background-color: rgba(242, 240, 234, 0.9);
+  border-bottom-color: rgba(30, 39, 44, 0.09);
 }
 
 /* 顶栏横向排版：11 项在 768–900px 会被挤成一字一行，这里默认允许滑动而不是折行。
@@ -3470,4 +3472,181 @@ nav.bm-nav:not(.bm-nav-overlay) {
   .bm-wm-drift,
   .bm-wm-float { animation: none; }
   .bm-whale { display: none; }
+}
+
+/* ── 门缝式悬浮抽屉把手（VS Code Sash + Notion Hover Seam）：平时隐匿，悬停接缝才显现 ── */
+@layer components {
+.drawer-seam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  z-index: 22;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: col-resize;
+  display: flex;
+  justify-content: center;
+}
+.drawer-seam-left { left: -24px; }
+.drawer-seam-right { right: -24px; }
+.drawer-seam::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-indigo) 32%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.drawer-seam-knob {
+  position: sticky;
+  top: 46vh;
+  align-self: flex-start;
+  width: 20px;
+  height: 46px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 18%, transparent);
+  background: var(--color-rice-50);
+  color: var(--color-indigo);
+  box-shadow: 0 3px 10px rgba(30, 39, 44, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease, border-color 140ms ease;
+}
+.drawer-seam:hover::before,
+.drawer-seam:focus-visible::before { opacity: 1; }
+.drawer-seam:hover .drawer-seam-knob,
+.drawer-seam:focus-visible .drawer-seam-knob { opacity: 1; transform: scale(1); }
+.drawer-seam:focus-visible { outline: none; }
+.drawer-seam:focus-visible .drawer-seam-knob {
+  border-color: var(--color-indigo);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-indigo) 25%, transparent);
+}
+@media (hover: none) {
+  .drawer-seam .drawer-seam-knob { opacity: 0.6; transform: scale(1); }
+}
+
+/* ── 北冥报 · 报纸非对称公告版式（纯印刷细线分栏，无圆角卡片盒） ── */
+.np-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 80%, transparent);
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  letter-spacing: 0.06em;
+}
+.np-masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 0 14px;
+  border-bottom: 3px double color-mix(in srgb, var(--color-ink) 78%, transparent);
+}
+.np-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding-bottom: 2px;
+  margin-bottom: 8px;
+  border-bottom: 2px solid var(--color-cinnabar);
+  color: var(--color-cinnabar);
+}
+.np-kicker--ochre {
+  border-bottom-color: var(--color-ochre);
+  color: var(--color-ochre);
+}
+.np-kicker--indigo {
+  border-bottom-color: var(--color-indigo);
+  color: var(--color-indigo);
+}
+.np-tip-note {
+  background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+  border-left: 3px solid var(--color-cinnabar);
+  padding: 14px 16px;
+}
+
+/* ── 北冥考籍簿 · 实体准考证联单与账册 ── */
+.ex-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  border: 1.5px solid color-mix(in srgb, var(--color-ink) 72%, transparent);
+  border-radius: 2px;
+  background: var(--color-surface);
+}
+.ex-ticket-stub {
+  padding: 20px 22px;
+  border-left: 2px dashed color-mix(in srgb, var(--color-ink) 26%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 3.5%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ex-stamp {
+  padding: 4px 10px;
+  border: 2px solid var(--color-cinnabar);
+  border-radius: 3px;
+  color: var(--color-cinnabar);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  transform: rotate(-6deg);
+  display: inline-block;
+  font-size: 13px;
+}
+.ex-stamp--indigo { border-color: var(--color-indigo); color: var(--color-indigo); }
+.ex-stamp--jade { border-color: var(--color-jade-ink); color: var(--color-jade-ink); }
+.ex-prob-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.ex-prob-day {
+  height: 19px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 22%, transparent);
+  border-radius: 1px;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+.ex-prob-day--filled {
+  background: var(--color-indigo);
+  border-color: var(--color-indigo);
+  color: var(--color-rice-50);
+}
+.ex-prob-day--today {
+  border-color: var(--color-cinnabar);
+  color: var(--color-cinnabar);
+  font-weight: 700;
+}
+.paper-light .ex-ticket {
+  background: var(--color-rice-50);
+  color: var(--color-ink);
+}
+@media (max-width: 900px) {
+  .ex-ticket { grid-template-columns: 1fr; }
+  .ex-ticket-stub {
+    border-left: 0;
+    border-top: 2px dashed color-mix(in srgb, var(--color-ink) 26%, transparent);
+  }
+}
 }

@@ -94,7 +94,7 @@ export function ActivityListPage() {
 
   return (
     <PageLayout variant="public">
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-5xl">
         <header className="mb-8">
           <p className="font-display text-[11px] tracking-[0.4em] text-text-muted">EVENTS</p>
           <h1 className="mt-2 flex items-center gap-2 font-display text-2xl text-indigo">
@@ -204,33 +204,64 @@ export function ActivityListPage() {
             ) : undefined}
           />
         )}
-        {!loading && !error && !!data?.items.length && (
-          <ol className="space-y-3">
-            {data.items.map((activity, i) => {
-              const open = isActivityRegistrationOpen(activity.status, activity.registrationOpenAt, activity.registrationCloseAt)
-              const range = formatRange(activity.startAt, activity.endAt)
-              return (
-                <RevealOnScroll as="li" key={activity.activityId} delay={(i % 6) * 60}>
-                  <Link to={`${ROUTES.ACTIVITIES}/${activity.activityId}`} className="group block panel-ink p-5 transition-colors hover:border-indigo">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{activity.title}</h2>
-                      <span className="text-xs text-text-muted">{activityStatusLabel(activity.status)}</span>
-                      {/* 状态本身已经写着「报名中」时不再重复一个绿字 */}
-                      {open && activityStatusLabel(activity.status) !== '报名中' && <span className="text-xs text-jade">报名中</span>}
-                    </div>
-                    {activity.summary && (
-                      <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(activity.summary)}</p>
-                    )}
-                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
-                      {range && <span>{range}</span>}
-                      {textOf(activity.locationText) && <span>{textOf(activity.locationText)}</span>}
-                    </div>
-                  </Link>
-                </RevealOnScroll>
-              )
-            })}
-          </ol>
-        )}
+        {!loading && !error && !!data?.items.length && (() => {
+          const [lead, ...rest] = data.items
+          const leadOpen = isActivityRegistrationOpen(lead.status, lead.registrationOpenAt, lead.registrationCloseAt)
+          const leadRange = formatRange(lead.startAt, lead.endAt)
+          return (
+            <>
+              <RevealOnScroll as="section" delay={0}>
+                <Link
+                  to={`${ROUTES.ACTIVITIES}/${lead.activityId}`}
+                  className="group block border border-ink/20 bg-surface-light/70 p-6 transition-colors hover:border-indigo"
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="border border-ochre/50 px-2 py-0.5 text-ochre">焦点活动</span>
+                    <span className="text-text-muted">{activityStatusLabel(lead.status)}</span>
+                    {leadOpen && activityStatusLabel(lead.status) !== '报名中' && <span className="text-jade">报名中</span>}
+                  </div>
+                  <h2 className="mt-3 font-display text-2xl text-text-primary transition-colors group-hover:text-indigo">
+                    {lead.title}
+                  </h2>
+                  {lead.summary && (
+                    <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-text-secondary">{leadSentence(lead.summary)}</p>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-text-muted">
+                    {leadRange && <span>{leadRange}</span>}
+                    {textOf(lead.locationText) && <span>{textOf(lead.locationText)}</span>}
+                  </div>
+                </Link>
+              </RevealOnScroll>
+
+              {rest.length > 0 && (
+                <ol className="mt-5 grid gap-3 md:grid-cols-2">
+                  {rest.map((activity, i) => {
+                    const open = isActivityRegistrationOpen(activity.status, activity.registrationOpenAt, activity.registrationCloseAt)
+                    const range = formatRange(activity.startAt, activity.endAt)
+                    return (
+                      <RevealOnScroll as="li" key={activity.activityId} delay={(i % 6) * 50}>
+                        <Link to={`${ROUTES.ACTIVITIES}/${activity.activityId}`} className="group block h-full panel-ink p-5 transition-colors hover:border-indigo">
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{activity.title}</h2>
+                            <span className="text-xs text-text-muted">{activityStatusLabel(activity.status)}</span>
+                            {open && activityStatusLabel(activity.status) !== '报名中' && <span className="text-xs text-jade">报名中</span>}
+                          </div>
+                          {activity.summary && (
+                            <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(activity.summary)}</p>
+                          )}
+                          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
+                            {range && <span>{range}</span>}
+                            {textOf(activity.locationText) && <span>{textOf(activity.locationText)}</span>}
+                          </div>
+                        </Link>
+                      </RevealOnScroll>
+                    )
+                  })}
+                </ol>
+              )}
+            </>
+          )
+        })()}
 
         {!!data && data.total > pageSize && (
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />

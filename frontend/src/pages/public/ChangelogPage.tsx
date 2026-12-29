@@ -98,7 +98,7 @@ export function ChangelogPage() {
 
   return (
     <PageLayout variant="public">
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-5xl">
         <header className="mb-8">
           <p className="font-display text-[11px] tracking-[0.4em] text-text-muted">CHANGELOG</p>
           <h1 className="mt-2 flex items-center gap-2 font-display text-2xl text-indigo">
@@ -175,35 +175,72 @@ export function ChangelogPage() {
             />
           )
         )}
-        {!loading && !error && !!data?.items.length && (
-          <ol className="space-y-3">
-            {data.items.map((release, i) => {
-              const date = release.releasedAt ?? release.publishedAt
-              return (
-                <RevealOnScroll as="li" key={release.releaseId} delay={(i % 6) * 60}>
-                  <Link to={`${ROUTES.CHANGELOG}/${release.releaseId}`} className="group block panel-ink p-5 transition-colors hover:border-indigo">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="font-display text-sm text-ochre">{release.versionName}</span>
-                      <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{release.title}</h2>
-                    </div>
-                    {release.summary && (
-                      <p className="mt-2 text-sm leading-relaxed text-text-secondary">{leadSentence(release.summary)}</p>
-                    )}
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-muted">
-                      {release.type && <span className="chip-ink">{changelogTypeLabel(release.type)}</span>}
-                      {date && <span><TimeDisplay iso={date} /></span>}
-                      {!!release.groups?.length && (
-                        <span className="ml-auto">
-                          {release.groups.map((group, index) => group.title ?? group.type ?? `变更 ${index + 1}`).join(' · ')}
-                        </span>
-                      )}
-                    </div>
-                  </Link>
-                </RevealOnScroll>
-              )
-            })}
-          </ol>
-        )}
+        {!loading && !error && !!data?.items.length && (() => {
+          const [latest, ...older] = data.items
+          const latestDate = latest.releasedAt ?? latest.publishedAt
+          return (
+            <>
+              <RevealOnScroll as="section" delay={0}>
+                <Link
+                  to={`${ROUTES.CHANGELOG}/${latest.releaseId}`}
+                  className="group block border border-ink/20 bg-surface-light/70 p-6 transition-colors hover:border-indigo"
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="border border-jade/40 px-2 py-0.5 text-jade">最新</span>
+                    <span className="font-mono font-semibold text-ochre">{latest.versionName}</span>
+                    {latest.type && <span className="chip-ink">{changelogTypeLabel(latest.type)}</span>}
+                    {latestDate && <span className="ml-auto text-text-muted"><TimeDisplay iso={latestDate} /></span>}
+                  </div>
+                  <h2 className="mt-3 font-display text-2xl text-text-primary transition-colors group-hover:text-indigo">
+                    {latest.title}
+                  </h2>
+                  {latest.summary && (
+                    <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-text-secondary">{leadSentence(latest.summary)}</p>
+                  )}
+                  {!!latest.groups?.length && (
+                    <p className="mt-4 text-xs text-text-muted">
+                      {latest.groups.map((group, index) => group.title ?? group.type ?? `变更 ${index + 1}`).join(' · ')}
+                    </p>
+                  )}
+                </Link>
+              </RevealOnScroll>
+
+              {older.length > 0 && (
+                <ol className="mt-7 space-y-4 border-l-2 border-ink/15 pl-6">
+                  {older.map((release, i) => {
+                    const date = release.releasedAt ?? release.publishedAt
+                    return (
+                      <RevealOnScroll as="li" key={release.releaseId} delay={(i % 6) * 50} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-[29px] top-6 h-2.5 w-2.5 rounded-full border-2 border-indigo bg-surface-light"
+                        />
+                        <Link to={`${ROUTES.CHANGELOG}/${release.releaseId}`} className="group block border-b border-ink/10 pb-4 pt-2 transition-colors hover:border-indigo/50">
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="font-mono text-sm font-medium text-ochre">{release.versionName}</span>
+                            <h2 className="font-display text-lg text-text-primary transition-colors group-hover:text-indigo">{release.title}</h2>
+                          </div>
+                          {release.summary && (
+                            <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">{leadSentence(release.summary)}</p>
+                          )}
+                          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+                            {release.type && <span className="chip-ink">{changelogTypeLabel(release.type)}</span>}
+                            {date && <span><TimeDisplay iso={date} /></span>}
+                            {!!release.groups?.length && (
+                              <span className="ml-auto">
+                                {release.groups.map((group, index) => group.title ?? group.type ?? `变更 ${index + 1}`).join(' · ')}
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      </RevealOnScroll>
+                    )
+                  })}
+                </ol>
+              )}
+            </>
+          )
+        })()}
 
         {!!data && data.total > pageSize && (
           <Pagination page={page} pageSize={pageSize} total={data.total} onChange={goTo} />

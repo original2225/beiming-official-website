@@ -127,7 +127,14 @@ export function MemberListPage() {
           社区成员
         </h1>
         {data && (
-          <span className="text-xs text-text-muted mt-2">共 {data.total} 位公开成员</span>
+          <div className="flex items-baseline gap-4 mt-2 text-xs text-text-muted">
+            <span>共 {data.total} 位公开成员</span>
+            {data.items.some((m) => m.onlineNow) && (
+              <span className="text-jade">
+                当前本页在线 {data.items.filter((m) => m.onlineNow).length} 人
+              </span>
+            )}
+          </div>
         )}
       </div>
       <InkStroke className="mb-6" />
@@ -253,7 +260,7 @@ export function MemberListPage() {
       )}
 
       {!loading && !error && data && data.items.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
           {data.items.map((member, i) => (
             <RevealOnScroll key={member.memberId} delay={(i % 3) * 60}>
             <div
