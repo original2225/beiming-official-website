@@ -483,3 +483,35 @@ PR #8（`9dafd76`）修前端三处（通用卷重考被 `retakeBlocked` 误禁�
 - 测试：`ExamSessionRuleFieldsPersistenceTest` 加 EXAM-PERSIST-016/017/018，`ExamSessionTimeLimitTest` 加 EXAM-LIMIT-007；exam 包 53 tests 全绿。
 - 真容器验收（`scratch/verify-exam-pause-persist.py`）：pause→重启→paper 带 `pausedAt`、resume 顺延 `expires_at` 落库且重启读回、模板 `allowPause=false` 重启仍为 false；均实测通过。
 - 遗留：考试须知第四条「重考要等管理员放行」与通用卷可立即重考仍矛盾（前端文案，未改）。
+### 12-31 全量优雅修复（时钟哨兵 + 桩鉴权 + 网关验签）
+
+一轮把全量测试里那 4 个失败和排查出的提权面一次修完，四次提交：
+
+1. `00becef` **时钟哨兵**：`MaterialModule.baseResource` / `resource baseResource` 的
+   `visibleUntil` 不再默认写死 `2026-12-31T00:00:00Z`（改 NULL = 不过期）；`ResourceModule.now()`
+   由固定 `2026-05-22` 改 `Instant.now()`；`WhitelistModule` 运行时 `NOW` 引用换 `nowIso()`（含
+   `validateFutureDueAt`，常量 `NOW` 只留给 seed）。测试里硬编码日期改相对当前时间，且**类加载时
+   算一次** `T0` 常量——每次调用取 `now()` 会让幂等键指纹漂移，重放从 200 变 409。
+2. 迁移 `V62__clear_hardcoded_visible_until_2026_12_31.sql`：只清等于哨兵值的行
+   （guide 数组内 `visibleUntil/expiresAt`、material `visibleUntil`、`resource_items.visible_until`、
+   `resource_download_entries.expires_at`），用户的显式日期不动。真容器已执行（flyway 62 success，
+   四类计数均为 0），`/api/v1/guides/articles` 44 条、`/api/v1/resources` 13 条恢复可见。
+3. `02036a5` **桩 token 开关**：guide / material / activity / calendar / community / content /
+   notification / server-status / resource / profile / online-map + admission 四个模块，
+   一律 `*.auth.stub-tokens-enabled` **默认 false**，真实会话（`AuthSessionResolver`）优先，
+   未知 token 不再回落 USER 而是 401/41001；online-map 顺带补上真实会话解析。
+4. `805bc06` **网关上下文头验签**：`GatewayContextGuardFilter`（`HIGHEST_PRECEDENCE`，挂
+   `/api/v1/*`）用 `TrustedGatewayContext.verify` 校验 `X-Gateway-Internal-Signature/Timestamp`
+   （HMAC-SHA256、±5min）；验不过就把 `X-Beiming-Actor-*` / `X-Gateway-Internal-*` 全剥掉，
+   下游回落 Bearer 或 401。新增 `UnifiedBackendGatewayContextGuardTest` 4 例并做了红灯验证
+   （关掉过滤器后 2 例转红）；`docs/api-reference.md` 补共享约定两节（验签口径 + 桩开关表）。
+
+验收（真容器，jar 字节数对齐 36957294）：伪造 `X-Beiming-Actor-Roles: OWNER` → `401/41000`；
+`Bearer owner-token` → `401/41000`；gateway admin routes 带 owner-token → `401/41001`。
+后端全量 `Tests run: 1066, Failures: 0, Errors: 0, Skipped: 0`。
+
+**遗留（未做）**：`AdmissionCoreModule` / `EngagementCoreModule` / `BusinessCoreModule` 三个聚合
+自检端点和 `OpsCore` / `PortalCore` / `UnifiedBackend` / `Changelog` / `Alerting` /
+`CrossPlatformNotification` / `OpsImageMarket` / `PluginIntegration` 的硬编码 token 仍没有单独
+开关（这些只在 `/admin/**` 自检路径，生产走网关时被网关鉴权挡着；要收口可照 `<module>.auth.stub-tokens-enabled`
+同样处理）。只对全部走网关的入口有验签，绕过网关直打 8135 的伪造头已被过滤器挡住。
