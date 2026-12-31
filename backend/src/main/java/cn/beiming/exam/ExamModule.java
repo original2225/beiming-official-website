@@ -795,6 +795,8 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         template.objectivePassScore = row.get("objectivePassScore") instanceof Number number ? number.intValue() : 0;
         template.contentRuleVersion = row.get("contentRuleVersion") == null ? null : String.valueOf(row.get("contentRuleVersion"));
         template.retakeCooldownHours = row.get("retakeCooldownHours") instanceof Number number ? number.intValue() : 0;
+        // allow_pause 默认 true：老模板没有这一列时按「允许暂停」处理（与 loadTemplates 口径一致）。
+        template.allowPause = !Boolean.FALSE.equals(row.get("allowPause"));
         template.version = row.get("version") instanceof Number number ? number.intValue() : 1;
         template.createdAt = row.get("createdAt") == null ? nowIso() : String.valueOf(row.get("createdAt"));
         template.updatedAt = row.get("updatedAt") == null ? nowIso() : String.valueOf(row.get("updatedAt"));
@@ -1156,10 +1158,15 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
         try {
             pausedAt = java.time.Instant.parse(session.pausedAt);
         } catch (java.time.format.DateTimeParseException e) {
-            // 脏数据别把人卡死在暂停态：清掉标记放行。
+            // 脏数据别把人卡死在暂停态：清掉标记放行，但必须把这次清理写回库，
+            // 否则重启后脏 pausedAt 又回来，同一场次每次 resume 都走这条分支。
             session.pausedAt = null;
             session.updatedAt = nowIso();
-            return sessionView(session, false);
+            audit(user, "EXAM_SESSION", session.sessionId, "EXAM_RESUMED", "LOW", "IN_PROGRESS", session.status, null);
+            Map<String, Object> view = sessionView(session, false);
+            remember(user.userId(), "RESUME:" + sessionId, body, view);
+            persistence.persistSessionWrite(request, user.userId(), actorRole(user), "exam.resume", "EXAM_RESUMED", "LOW", "IN_PROGRESS", session.status, null, idempotencyKey(body), canonical(body), sessionPersistenceView(session), view, 200);
+            return view;
         }
         long pausedSeconds = Math.max(0, java.time.Duration.between(pausedAt, java.time.Instant.now()).getSeconds());
         session.pausedTotalSeconds += (int) pausedSeconds;
@@ -2101,6 +2108,9 @@ class ExamStore implements cn.beiming.core.ExamHandoffResolver {
      */
     private void requireNotExpired(ExamSessionRecord session, String message) {
         if (session.expiresAt == null || session.expiresAt.isBlank()) return;
+        // 暂停态时间已冻结：暂停时长超过剩余时间时，存草稿/交卷不该被 43927 拒掉。
+        // 恢复（resume）时才把 pausedAt 这段时间顺延到 expiresAt，届时再按新截止点判。
+        if (session.pausedAt != null && !session.pausedAt.isBlank()) return;
         java.time.Instant deadline;
         try {
             deadline = java.time.Instant.parse(session.expiresAt);

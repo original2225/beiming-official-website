@@ -178,6 +178,25 @@ class ExamSessionTimeLimitTest {
         }
     }
 
+    @Test
+    @DisplayName("EXAM-LIMIT-007 暂停中不判过期：pausedAt 有值时到点也放行，恢复后照常判")
+    void pausedSessionIsNotExpired() throws Exception {
+        ExamSessionRecord paused = sessionWithExpiry("2020-01-01T00:00:00Z");
+        Field pausedAtField = ExamSessionRecord.class.getDeclaredField("pausedAt");
+        pausedAtField.setAccessible(true);
+        pausedAtField.set(paused, "2026-12-31T00:00:00Z");
+
+        // 暂停态时间已冻结：到点也不该抛 43927，否则暂停超过剩余时长后存草稿/交卷全被拒
+        invokeRequireNotExpired(paused);
+
+        // 对照：同一份过期 expiresAt，pausedAt 清空后必须照常抛
+        pausedAtField.set(paused, null);
+        assertThatThrownBy(() -> invokeRequireNotExpired(paused))
+                .as("恢复后（pausedAt=null）过期判定必须照常生效，不能因为加了暂停豁免就全放开")
+                .isInstanceOf(ExamException.class)
+                .satisfies(ex -> assertThat(((ExamException) ex).code).isEqualTo(43927));
+    }
+
     // ── 辅助 ──
 
     /**

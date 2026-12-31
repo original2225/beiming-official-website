@@ -297,7 +297,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT template_id, version, name, review_direction, difficulty, status, server_type,
                        time_limit_minutes, pass_score, objective_pass_score, question_rules::text AS question_rules,
-                       content_rule_version, retake_cooldown_hours, created_at, updated_at, published_at
+                       content_rule_version, retake_cooldown_hours, allow_pause, created_at, updated_at, published_at
                   FROM exam_paper_templates
                  ORDER BY template_id
                 """);
@@ -317,6 +317,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
             template.put("questionRules", readJson(row.get("question_rules")));
             template.put("contentRuleVersion", row.get("content_rule_version"));
             template.put("retakeCooldownHours", row.get("retake_cooldown_hours"));
+            template.put("allowPause", !Boolean.FALSE.equals(row.get("allow_pause")));
             template.put("createdAt", isoTime(row.get("created_at")));
             template.put("updatedAt", isoTime(row.get("updated_at")));
             template.put("publishedAt", isoTime(row.get("published_at")));
@@ -341,7 +342,7 @@ public class ExamPostgresPersistence implements ExamPersistence {
                        qualification_revocation::text AS qualification_revocation,
                        manual_review::text AS manual_review, supplement_request::text AS supplement_request,
                        notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at,
-                       passed_at, cancelled_at, created_at, updated_at
+                       passed_at, cancelled_at, paused_at, paused_total_seconds, allow_pause, created_at, updated_at
                   FROM exam_sessions
                  ORDER BY created_at
                 """);
@@ -400,6 +401,11 @@ public class ExamPostgresPersistence implements ExamPersistence {
             session.put("expiresAt", isoTime(row.get("expires_at")));
             session.put("passedAt", isoTime(row.get("passed_at")));
             session.put("cancelledAt", isoTime(row.get("cancelled_at")));
+            // 暂停三列（V57）。不回填的话暂停中重启，pausedAt 归 null，前端把「已暂停」画成「正在计时」。
+            session.put("pausedAt", isoTime(row.get("paused_at")));
+            session.put("pausedTotalSeconds", row.get("paused_total_seconds") == null ? 0 : ((Number) row.get("paused_total_seconds")).intValue());
+            // allow_pause 默认 true：老场次没有这一列时按「允许暂停」处理，不能默认关掉。
+            session.put("allowPause", !Boolean.FALSE.equals(row.get("allow_pause")));
             session.put("createdAt", isoTime(row.get("created_at")));
             session.put("updatedAt", isoTime(row.get("updated_at")));
             sessions.add(session);
@@ -453,8 +459,8 @@ public class ExamPostgresPersistence implements ExamPersistence {
 
     private void upsertSession(Map<String, Object> session) {
         jdbc.update("""
-                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, stage, origin, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, pass_score, objective_pass_score, time_limit_minutes, server_type, retake_authorized, qualification_revocation, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO exam_sessions(id, session_id, application_id, onboarding_handoff_version, user_id, display_name_snapshot, minecraft_binding_snapshot, review_direction, stage, origin, attempt_type, difficulty, status, result, template_id, template_version, paper_id, paper_snapshot, answer_snapshot, score_summary, pass_score, objective_pass_score, time_limit_minutes, server_type, retake_authorized, qualification_revocation, manual_review, supplement_request, notification_status, started_at, last_saved_at, submitted_at, reviewed_at, expires_at, passed_at, cancelled_at, paused_at, paused_total_seconds, allow_pause, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (session_id) DO UPDATE SET
                     stage = EXCLUDED.stage,
                     origin = EXCLUDED.origin,
@@ -474,8 +480,12 @@ public class ExamPostgresPersistence implements ExamPersistence {
                     last_saved_at = EXCLUDED.last_saved_at,
                     submitted_at = EXCLUDED.submitted_at,
                     reviewed_at = EXCLUDED.reviewed_at,
+                    expires_at = EXCLUDED.expires_at,
                     passed_at = EXCLUDED.passed_at,
                     cancelled_at = EXCLUDED.cancelled_at,
+                    paused_at = EXCLUDED.paused_at,
+                    paused_total_seconds = EXCLUDED.paused_total_seconds,
+                    allow_pause = EXCLUDED.allow_pause,
                     updated_at = EXCLUDED.updated_at
                 """, UUID.randomUUID(), text(session, "sessionId"), text(session, "applicationId"), intValue(session.get("handoffVersion"), 1),
                 text(session, "userId"), text(session, "displayNameSnapshot"), json(session.get("minecraftBindingSnapshot")), text(session, "reviewDirection"),
@@ -487,7 +497,9 @@ public class ExamPostgresPersistence implements ExamPersistence {
                 text(session, "serverType"), Boolean.TRUE.equals(session.get("retakeAuthorized")), json(session.get("qualificationRevocation")),
                 json(session.get("manualReview")), json(session.get("supplementRequest")), text(session, "notificationStatus"), ts(text(session, "startedAt")),
                 ts(text(session, "lastSavedAt")), ts(text(session, "submittedAt")), ts(text(session, "reviewedAt")), ts(text(session, "expiresAt")),
-                ts(text(session, "passedAt")), ts(text(session, "cancelledAt")), ts(text(session, "createdAt")), ts(text(session, "updatedAt")));
+                ts(text(session, "passedAt")), ts(text(session, "cancelledAt")), ts(text(session, "pausedAt")),
+                intValue(session.get("pausedTotalSeconds"), 0), !Boolean.FALSE.equals(session.get("allowPause")),
+                ts(text(session, "createdAt")), ts(text(session, "updatedAt")));
     }
 
     private Map<String, Object> paperSnapshot(Map<String, Object> session) {
@@ -549,8 +561,8 @@ public class ExamPostgresPersistence implements ExamPersistence {
 
     private void upsertTemplate(Map<String, Object> template) {
         jdbc.update("""
-                INSERT INTO exam_paper_templates(id, template_id, version, name, review_direction, difficulty, status, server_type, time_limit_minutes, pass_score, objective_pass_score, question_rules, content_rule_version, retake_cooldown_hours, created_at, updated_at, published_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?)
+                INSERT INTO exam_paper_templates(id, template_id, version, name, review_direction, difficulty, status, server_type, time_limit_minutes, pass_score, objective_pass_score, question_rules, content_rule_version, retake_cooldown_hours, allow_pause, created_at, updated_at, published_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (template_id) DO UPDATE SET
                     version = EXCLUDED.version,
                     name = EXCLUDED.name,
@@ -562,11 +574,12 @@ public class ExamPostgresPersistence implements ExamPersistence {
                     question_rules = EXCLUDED.question_rules,
                     content_rule_version = EXCLUDED.content_rule_version,
                     retake_cooldown_hours = EXCLUDED.retake_cooldown_hours,
+                    allow_pause = EXCLUDED.allow_pause,
                     updated_at = EXCLUDED.updated_at,
                     published_at = EXCLUDED.published_at
                 """, UUID.randomUUID(), text(template, "templateId"), intValue(template.get("version"), 1), text(template, "name"), text(template, "reviewDirection"),
                 text(template, "difficulty"), text(template, "status"), text(template, "serverType"), intValue(template.get("timeLimitMinutes"), 0), intValue(template.get("passScore"), 0),
-                intValue(template.get("objectivePassScore"), 0), json(template.get("questionRules")), text(template, "contentRuleVersion"), intValue(template.get("retakeCooldownHours"), 0),
+                intValue(template.get("objectivePassScore"), 0), json(template.get("questionRules")), text(template, "contentRuleVersion"), intValue(template.get("retakeCooldownHours"), 0), !Boolean.FALSE.equals(template.get("allowPause")),
                 ts(text(template, "createdAt")), ts(text(template, "updatedAt")), ts(text(template, "publishedAt")));
     }
 

@@ -434,6 +434,152 @@ class ExamSessionRuleFieldsPersistenceTest {
         assertThat(data.path("sessionId").asText()).isEqualTo(sessionId);
     }
 
+    @Test
+    @DisplayName("EXAM-PERSIST-016 暂停态真落库：pause 后重启，paper 仍返回 pausedAt 且库里 paused_at 有值")
+    void pauseStateSurvivesReload() throws Exception {
+        String sessionId = createGeneralSession("retake-token");
+
+        mvc.perform(post("/api/v1/exams/me/sessions/" + sessionId + "/pause")
+                        .header("Authorization", "Bearer retake-token")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("idempotencyKey", "pause-persist-" + UUID.randomUUID()))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+
+        // 库里必须真的写进 paused_at —— V57 建了列但持久化层没接，只活在内存里
+        try (Connection conn = connect();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT paused_at FROM exam_sessions WHERE session_id = ?")) {
+            ps.setString(1, sessionId);
+            try (var rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getTimestamp("paused_at"))
+                        .as("pause 后 exam_sessions.paused_at 必须有值；null 说明暂停态只在内存")
+                        .isNotNull();
+            }
+        }
+
+        refreshStore();
+
+        String body = mvc.perform(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                        .header("Authorization", "Bearer retake-token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode data = json.readTree(body).path("data");
+        assertThat(data.path("pausedAt").isNull())
+                .as("重启后 paper 必须仍带 pausedAt，否则前端把「已暂停」画成「正在计时」")
+                .isFalse();
+        assertThat(data.path("allowPause").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("EXAM-PERSIST-017 resume 顺延的 expiresAt 与 pausedTotalSeconds 真落库")
+    void resumeExtensionSurvivesReload() throws Exception {
+        String sessionId = createGeneralSession("blocked-token");
+        String expiresBefore = mvc.perform(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                        .header("Authorization", "Bearer blocked-token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String originalExpires = json.readTree(expiresBefore).path("data").path("expiresAt").asText();
+
+        mvc.perform(post("/api/v1/exams/me/sessions/" + sessionId + "/pause")
+                        .header("Authorization", "Bearer blocked-token")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("idempotencyKey", "pause-ext-" + UUID.randomUUID()))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        Thread.sleep(1100);
+        mvc.perform(post("/api/v1/exams/me/sessions/" + sessionId + "/resume")
+                        .header("Authorization", "Bearer blocked-token")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("idempotencyKey", "resume-ext-" + UUID.randomUUID()))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+
+        // 顺延后的 expiresAt 必须落库：upsertSession 的 ON CONFLICT 列表原来没有 expires_at
+        try (Connection conn = connect();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT expires_at, paused_at, paused_total_seconds FROM exam_sessions WHERE session_id = ?")) {
+            ps.setString(1, sessionId);
+            try (var rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getTimestamp("paused_at")).as("resume 后 paused_at 必须清空").isNull();
+                assertThat(rs.getInt("paused_total_seconds")).as("累计暂停秒数要落库").isGreaterThanOrEqualTo(1);
+                String dbExpires = rs.getTimestamp("expires_at").toInstant().toString();
+                assertThat(java.time.Instant.parse(dbExpires))
+                        .as("resume 顺延后的 expires_at 必须写回库（原 %s，库 %s）", originalExpires, dbExpires)
+                        .isAfter(java.time.Instant.parse(originalExpires));
+            }
+        }
+
+        refreshStore();
+        String after = mvc.perform(get("/api/v1/exams/me/sessions/" + sessionId + "/paper")
+                        .header("Authorization", "Bearer blocked-token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode data = json.readTree(after).path("data");
+        assertThat(data.path("pausedAt").isNull()).isTrue();
+        assertThat(java.time.Instant.parse(data.path("expiresAt").asText()))
+                .as("重启后读回的 expiresAt 必须是顺延后的值，不是暂停前的")
+                .isAfter(java.time.Instant.parse(originalExpires));
+        assertThat(data.path("pausedTotalSeconds").asInt()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("EXAM-PERSIST-018 模板 allowPause=false 真落库，重启后出卷仍是不暂停连考")
+    void templateAllowPauseSurvivesReload() throws Exception {
+        String templateName = "不暂停连考-" + UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("name", templateName);
+        body.put("reviewDirection", "GENERAL");
+        body.put("difficulty", "NORMAL");
+        body.put("timeLimitMinutes", 30);
+        body.put("passScore", 20);
+        body.put("objectivePassScore", 20);
+        body.put("questionRules", List.of(Map.of("type", "SINGLE_CHOICE", "count", 2, "scoreEach", 10, "tags", List.of("general"))));
+        body.put("contentRuleVersion", "2026-05-22");
+        body.put("retakeCooldownHours", 24);
+        body.put("allowPause", false);
+        body.put("reason", "allowPause persistence check");
+        body.put("idempotencyKey", "tpl-nopause-" + UUID.randomUUID());
+        String created = mvc.perform(post("/api/v1/exams/admin/paper-templates")
+                        .header("Authorization", "Bearer admin-token")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(body)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String templateId = json.readTree(created).path("data").path("templateId").asText();
+
+        try (Connection conn = connect();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT allow_pause FROM exam_paper_templates WHERE template_id = ?")) {
+            ps.setString(1, templateId);
+            try (var rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getBoolean("allow_pause"))
+                        .as("模板 allowPause=false 必须落库到 exam_paper_templates.allow_pause")
+                        .isFalse();
+            }
+        }
+
+        // 重启等价：重新从库加载题库与模板
+        Object store = context.getBean("examStore");
+        var method = store.getClass().getDeclaredMethod("loadPersistedBank");
+        method.setAccessible(true);
+        method.invoke(store);
+
+        String listBody = mvc.perform(get("/api/v1/exams/admin/paper-templates")
+                        .header("Authorization", "Bearer admin-token")
+                        .param("pageSize", "100"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode found = null;
+        for (JsonNode item : json.readTree(listBody).path("data").path("items")) {
+            if (templateId.equals(item.path("templateId").asText())) found = item;
+        }
+        assertThat(found).as("重载后模板列表里必须还能找到 " + templateId).isNotNull();
+        assertThat(found.path("allowPause").asBoolean())
+                .as("重启后 allowPause 必须仍是 false，否则特殊安排的不暂停连考会变成可暂停")
+                .isFalse();
+    }
+
     // ── 辅助 ──
 
     /** 开一张通用卷（不看申请、不用 applicationId），返回 sessionId。 */
