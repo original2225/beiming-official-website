@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = EngagementCoreServiceApplication.class, properties = "server.port=8132")
+@SpringBootTest(classes = EngagementCoreServiceApplication.class, properties = {"server.port=8132", "community.auth.stub-tokens-enabled=true", "activity.auth.stub-tokens-enabled=true", "calendar.auth.stub-tokens-enabled=true", "changelog.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 class EngagementCoreApiContractTest {
     @Autowired

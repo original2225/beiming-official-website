@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"server.port=8132", "changelog.test-controls.enabled=true"})
+@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"changelog.auth.stub-tokens-enabled=true", "server.port=8132", "changelog.test-controls.enabled=true"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class ChangelogEngagementCoreBehaviorContractTest {

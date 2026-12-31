@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>契约见 docs/api-reference.md「activity 模块接口」。此前该端点只在路由守卫清单里出现。
  */
 @SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class,
-        properties = {"server.port=8132", "activity.test-controls.enabled=true"})
+        properties = {"activity.auth.stub-tokens-enabled=true", "server.port=8132", "activity.test-controls.enabled=true"})
 @AutoConfigureMockMvc
 class ActivityCalendarSummaryContractTest {
     @Autowired

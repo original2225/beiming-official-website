@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = PortalCoreServiceApplication.class, properties = {"server.port=8134", "portal-core.test-controls.enabled=true"})
+@SpringBootTest(classes = PortalCoreServiceApplication.class, properties = {"server.port=8134", "portal-core.test-controls.enabled=true", "guide.auth.stub-tokens-enabled=true", "material.auth.stub-tokens-enabled=true", "online-map.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class OnlineMapApiContractTest {

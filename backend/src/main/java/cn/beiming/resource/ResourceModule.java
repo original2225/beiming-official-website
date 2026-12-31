@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -65,8 +66,9 @@ class ResourceModule {
 
     @Bean
     TestResourceAuthProvider resourceAuthProvider(
-            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
-        return new TestResourceAuthProvider(sessionResolver);
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+            @Value("${resource.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
+        return new TestResourceAuthProvider(sessionResolver, stubTokensEnabled);
     }
 
     @Bean
@@ -2109,17 +2111,30 @@ class TestResourceAuthProvider {
 
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
 
+    /** 硬编码桩 token 只在 {@code resource.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
+
     TestResourceAuthProvider() {
-        this(null);
+        this(null, false);
     }
 
     TestResourceAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this(sessionResolver, false);
+    }
+
+    TestResourceAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                             boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     AuthUser requireAuthenticated(String authorization) {
         if (authorization == null || authorization.isBlank()) throw new ApiException(401, 41000, "not logged in");
         String token = authorization.replace("Bearer ", "");
+        // 真实会话优先；解析不到时不再把未知 token 当 USER 放行。
+        AuthUser real = resolveRealSession(token);
+        if (real != null) return real;
+        if (!stubTokensEnabled) throw new ApiException(401, 41001, "invalid session");
         return switch (token) {
             case "auth-unavailable-token" -> throw new ApiException(502, 46600, "auth unavailable");
             case "auth-timeout-token" -> throw new ApiException(504, 46601, "auth timeout");
@@ -2135,7 +2150,8 @@ class TestResourceAuthProvider {
             case "profile-timeout-token" -> new AuthUser("profile-timeout", Set.of("USER"), "PROFILE_TIMEOUT");
             case "profile-bad-token" -> new AuthUser("profile-bad", Set.of("USER"), "PROFILE_BAD");
             case "disabled-token" -> throw new ApiException(502, 46600, "auth unavailable");
-            default -> resolveRealSessionOrDefault(token);
+            case "user-token" -> new AuthUser("user", Set.of("USER"), null);
+            default -> throw new ApiException(401, 41001, "invalid session");
         };
     }
 
@@ -2144,7 +2160,7 @@ class TestResourceAuthProvider {
      * 真实用户一律视为 ACTIVE 会员档案（{@code requireMember} 的第二道门才不会被误拦）；
      * 解析不到才退回 USER（memberStatus=null，与历史 default 完全一致）。
      */
-    private AuthUser resolveRealSessionOrDefault(String token) {
+    private AuthUser resolveRealSession(String token) {
         if (sessionResolver != null) {
             cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
             if (resolver != null) {
@@ -2158,7 +2174,7 @@ class TestResourceAuthProvider {
                 }
             }
         }
-        return new AuthUser("user", Set.of("USER"), null);
+        return null;
     }
 
     AuthUser requireAny(String authorization, String... roles) {

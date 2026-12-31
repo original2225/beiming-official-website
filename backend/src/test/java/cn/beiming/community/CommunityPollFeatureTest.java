@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 3. AFTER_VOTE 时没投票的人看不到票数（票数是 null 不是 0）。
  * 4. 投票后立刻能看到，并且 myOptions 回显自己投的选项。
  */
-@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {
+@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"community.auth.stub-tokens-enabled=true", 
         "server.port=8133",
         "community.test-controls.enabled=true",
         "beiming.community.post-interval-seconds=0"

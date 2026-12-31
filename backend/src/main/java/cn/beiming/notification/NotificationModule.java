@@ -888,6 +888,14 @@ class NotificationAuthContextProvider {
     void setSessionResolver(cn.beiming.core.AuthSessionResolver resolver) {
         this.sessionResolver = resolver;
     }
+    /** 硬编码桩 token 只在 {@code notification.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private boolean stubTokensEnabled;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStubTokensEnabled(
+            @org.springframework.beans.factory.annotation.Value("${notification.auth.stub-tokens-enabled:false}") boolean enabled) {
+        this.stubTokensEnabled = enabled;
+    }
     private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
     private static final Pattern MINECRAFT_UUID_PATTERN = Pattern.compile("[a-f0-9]{32}");
     private static final Set<String> VALID_ROLES = Set.of("OWNER", "ADMIN", "HELPER", "USER");
@@ -973,7 +981,9 @@ class NotificationAuthContextProvider {
         if (resolved != null) {
             return resolved;
         }
-        AuthUser user = usersByToken.get(authorization.substring("Bearer ".length()));
+        AuthUser user = stubTokensEnabled
+                ? usersByToken.get(authorization.substring("Bearer ".length()))
+                : null;
         if (user == null) {
             throw new ApiException(41001, HttpStatus.UNAUTHORIZED, "invalid session");
         }

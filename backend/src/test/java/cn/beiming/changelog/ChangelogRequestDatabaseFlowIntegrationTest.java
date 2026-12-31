@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = EngagementCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "changelog.test-controls.enabled=true"
+        properties = {"changelog.test-controls.enabled=true", "changelog.auth.stub-tokens-enabled=true"}
 )
 @Import(ChangelogRequestDatabaseFlowIntegrationTest.EvidenceConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)

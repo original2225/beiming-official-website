@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = EngagementCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "calendar.test-controls.enabled=true"
+        properties = {"calendar.test-controls.enabled=true", "calendar.auth.stub-tokens-enabled=true"}
 )
 @Import(CalendarRequestDatabaseFlowIntegrationTest.EvidenceConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)

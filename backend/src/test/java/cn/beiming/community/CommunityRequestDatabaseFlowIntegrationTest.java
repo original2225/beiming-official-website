@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = EngagementCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"community.test-controls.enabled=true", "beiming.community.post-interval-seconds=0"}
+        properties = {"community.auth.stub-tokens-enabled=true", "community.test-controls.enabled=true", "beiming.community.post-interval-seconds=0"}
 )
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class CommunityRequestDatabaseFlowIntegrationTest {

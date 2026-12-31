@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = EngagementCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
+        properties = {"activity.auth.stub-tokens-enabled=true", 
                 "spring.autoconfigure.exclude=",
                 "spring.flyway.enabled=true",
                 "activity.test-controls.enabled=true"

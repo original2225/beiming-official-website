@@ -63,8 +63,9 @@ class MaterialModule {
 
     @Bean
     TestMaterialAuthProvider materialAuthProvider(
-            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
-        return new TestMaterialAuthProvider(sessionResolver);
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+            @org.springframework.beans.factory.annotation.Value("${material.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
+        return new TestMaterialAuthProvider(sessionResolver, stubTokensEnabled);
     }
 }
 
@@ -1570,13 +1571,21 @@ record AuthUser(String id, Set<String> roles, String profileMode) {
 class TestMaterialAuthProvider {
 
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+    /** 硬编码桩 token 只在 {@code material.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
 
     TestMaterialAuthProvider() {
-        this(null);
+        this(null, false);
     }
 
     TestMaterialAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this(sessionResolver, false);
+    }
+
+    TestMaterialAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                             boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     AuthUser requireAuthenticated(String authorization) {
@@ -1585,6 +1594,15 @@ class TestMaterialAuthProvider {
         if (authorization == null || authorization.isBlank()) throw new MaterialException(401, 41000, "not logged in");
         if (!authorization.startsWith("Bearer ")) throw new MaterialException(401, 41003, "invalid token");
         String token = authorization.substring("Bearer ".length());
+
+        // 真实会话优先：真实登录 token（ses_...）不在桩名单里，必须先走会话解析，
+        // 否则真实 ADMIN/HELPER 登录会被当成普通 USER → admin/items 一律 403 42001。
+        AuthUser resolved = resolveRealSession(token);
+        if (resolved != null) return resolved;
+
+        // 解析不到（会话过期/伪造）不得退回 USER：原先 default 返回 USER("NONE")，
+        // 任何垃圾 token 都能以 USER 身份读接口。
+        if (!stubTokensEnabled) throw new MaterialException(401, 41001, "invalid session");
         return switch (token) {
             case "auth-unavailable-token" -> throw new MaterialException(502, 46700, "auth unavailable");
             case "auth-timeout-token" -> throw new MaterialException(504, 46701, "auth timeout");
@@ -1593,20 +1611,18 @@ class TestMaterialAuthProvider {
             case "owner-token" -> new AuthUser("owner", Set.of("OWNER"), "ACTIVE");
             case "helper-token" -> new AuthUser("helper", Set.of("HELPER"), "ACTIVE");
             case "member-token" -> new AuthUser("member", Set.of("USER"), "ACTIVE");
+            // 原先把 user-token 留给 default 兜底成 USER；default 封掉后必须显式列出来
+            case "user-token" -> new AuthUser("user", Set.of("USER"), "ACTIVE");
             case "profile-unavailable-token" -> new AuthUser("member", Set.of("USER"), "UNAVAILABLE");
             case "profile-timeout-token" -> new AuthUser("member", Set.of("USER"), "TIMEOUT");
             case "profile-bad-token" -> new AuthUser("member", Set.of("USER"), "BAD");
             case "suspended-member-token" -> new AuthUser("member", Set.of("USER"), "SUSPENDED");
-            default -> resolveRealSessionOrDefault(token);
+            default -> throw new MaterialException(401, 41001, "invalid session");
         };
     }
 
-    /**
-     * 真实登录 token（{@code ses_...}）不在上面 switch 的桩名单里，必须走会话解析，
-     * 否则真实 ADMIN/HELPER 登录会被当成 USER → admin/items 一律 403 42001。
-     * 解析不到（会话过期/伪造）才退回 USER，保持历史「未知 token 当 USER」的行为不变。
-     */
-    private AuthUser resolveRealSessionOrDefault(String token) {
+    /** 真实登录 token 的会话解析；解析不到返回 null。 */
+    private AuthUser resolveRealSession(String token) {
         if (sessionResolver != null) {
             cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
             if (resolver != null) {
@@ -1620,7 +1636,7 @@ class TestMaterialAuthProvider {
                 }
             }
         }
-        return new AuthUser("user", Set.of("USER"), "NONE");
+        return null;
     }
 
     AuthUser requireAny(String authorization, String... roles) {

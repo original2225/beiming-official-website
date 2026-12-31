@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 建出来一定是 DRAFT、提交后进 PENDING_REVIEW、以及两道越权（自审、改别人的）都被挡住。
  */
 @SpringBootTest(classes = cn.beiming.portalcore.PortalCoreServiceApplication.class,
-        properties = {"server.port=8134", "portal-core.test-controls.enabled=true"})
+        properties = {"server.port=8134", "portal-core.test-controls.enabled=true", "guide.auth.stub-tokens-enabled=true", "online-map.auth.stub-tokens-enabled=true", "material.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class GuideMyArticlesTest {

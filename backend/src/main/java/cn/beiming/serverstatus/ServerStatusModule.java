@@ -10,6 +10,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -64,11 +65,12 @@ class ServerStatusModule {
 
     @Bean("serverStatusTestAuthContextProvider")
     TestAuthContextProvider testAuthContextProvider(
-            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+            @Value("${server-status.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
         // 2026-12-13：这里原来只手握测试桩 token（owner-token 之类），真实登录拿到的 ses_* 一律 41001
         // invalid session —— 结果后台线路/采集源一个都录不进去，状态页永远 lines: []。
         // 与 content / resource 对齐：桩 token 优先，认不出来再问 core.AuthSessionResolver。
-        return new TestAuthContextProvider(sessionResolver);
+        return new TestAuthContextProvider(sessionResolver, stubTokensEnabled);
     }
 
     @Bean
@@ -2003,12 +2005,21 @@ class TestStatusCollector {
 class TestAuthContextProvider {
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
 
+    /** 硬编码桩 token 只在 {@code server-status.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
+
     TestAuthContextProvider() {
-        this(null);
+        this(null, false);
     }
 
     TestAuthContextProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this(sessionResolver, false);
+    }
+
+    TestAuthContextProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                            boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     private boolean failUnavailable;
@@ -2052,9 +2063,11 @@ class TestAuthContextProvider {
         if (authorization == null || authorization.isBlank()) throw new ServerStatusException(41000, HttpStatus.UNAUTHORIZED, "not authenticated");
         if (!authorization.startsWith("Bearer ")) throw new ServerStatusException(41003, HttpStatus.UNAUTHORIZED, "invalid token format");
         String token = authorization.substring("Bearer ".length());
-        // 测试桩 token 优先：既有用例全靠它们造角色，不能被真实会话挤掉。
-        AuthUser stub = users.get(token);
-        if (stub != null) return stub;
+        // 测试桩 token 只在开关打开时认；默认关闭，必须走真实会话。
+        if (stubTokensEnabled) {
+            AuthUser stub = users.get(token);
+            if (stub != null) return stub;
+        }
         AuthUser real = resolveRealSession(authorization);
         if (real != null) return real;
         throw new ServerStatusException(41001, HttpStatus.UNAUTHORIZED, "invalid session");

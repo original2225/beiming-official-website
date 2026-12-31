@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = BusinessCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "beiming.business-core.test-control-headers.enabled=true"
+        properties = {"beiming.business-core.test-control-headers.enabled=true", "resource.auth.stub-tokens-enabled=true"}
 )
 class ResourceRequestDatabaseFlowIntegrationTest {
     private static final String FLOW_ID = "resource-flow-" + UUID.randomUUID();

@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = BusinessCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
+        properties = {"server-status.auth.stub-tokens-enabled=true", 
                 "beiming.business-core.test-control-headers.enabled=true",
                 "spring.autoconfigure.exclude=",
                 "spring.flyway.enabled=true"

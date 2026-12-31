@@ -1409,9 +1409,30 @@ class OnlineMapController {
 @Service
 class OnlineMapAuth {
     private final OnlineMapProperties properties;
+    private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+    /** 硬编码桩 token 只在 {@code online-map.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
 
-    OnlineMapAuth(OnlineMapProperties properties) {
+    OnlineMapAuth(OnlineMapProperties properties,
+                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                  @org.springframework.beans.factory.annotation.Value("${online-map.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
         this.properties = properties;
+        this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
+    }
+
+    /** 真实会话解析；解析不到返回 null（原模块完全没接真实会话，生产登录用户恒 41003）。 */
+    private Actor resolveRealSession(String authorization) {
+        if (sessionResolver == null) return null;
+        cn.beiming.core.AuthSessionResolver resolver = sessionResolver.getIfAvailable();
+        if (resolver == null) return null;
+        cn.beiming.core.AuthSessionResolver.ResolvedSession resolved = resolver.resolve(authorization);
+        if (resolved == null) return null;
+        String role = resolved.role() == null || resolved.role().isBlank() ? "USER" : resolved.role();
+        List<String> permissions = resolved.permissions() == null ? List.of() : resolved.permissions();
+        String displayName = resolved.displayName() == null || resolved.displayName().isBlank()
+                ? resolved.username() : resolved.displayName();
+        return new Actor(resolved.userId(), displayName, role, permissions);
     }
 
     Actor current(HttpServletRequest request) {
@@ -1432,6 +1453,12 @@ class OnlineMapAuth {
             throw new OnlineMapException(HttpStatus.UNAUTHORIZED, 41000, "unauthenticated");
         }
         if (!header.startsWith("Bearer ")) {
+            throw new OnlineMapException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
+        }
+        // 真实会话优先：浏览器登录拿到的是 ses_* token，旧 switch 里没有它。
+        Actor real = resolveRealSession(header);
+        if (real != null) return real;
+        if (!stubTokensEnabled) {
             throw new OnlineMapException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
         }
         return switch (header.substring("Bearer ".length())) {

@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 这几条 2026-12-01 之后新增，此前只在路由守卫清单里露过面，没有任何请求打到。
  */
 @SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class,
-        properties = {"server.port=8132", "community.test-controls.enabled=true", "beiming.community.post-interval-seconds=0"})
+        properties = {"community.auth.stub-tokens-enabled=true", "server.port=8132", "community.test-controls.enabled=true", "beiming.community.post-interval-seconds=0"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class CommunityUserSurfaceContractTest {

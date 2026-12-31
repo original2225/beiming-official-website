@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = AdmissionCoreServiceApplication.class, properties = "server.port=8131")
+@SpringBootTest(classes = AdmissionCoreServiceApplication.class, properties = {"server.port=8131", "onboarding.auth.stub-tokens-enabled=true", "exam.auth.stub-tokens-enabled=true", "whitelist.auth.stub-tokens-enabled=true", "attendance.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 class AdmissionCoreApiContractTest {
     @Autowired

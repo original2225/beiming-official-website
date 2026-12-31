@@ -2261,11 +2261,22 @@ class ActivityAuditRecord {
 class ActivityAuth {
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MemberLookup> memberLookup;
+    /** 硬编码桩 token 只在 {@code activity.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
 
+    /** 兼容旧调用（测试直接 new 两参）——默认不开桩 token。 */
     ActivityAuth(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
                  org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MemberLookup> memberLookup) {
+        this(sessionResolver, memberLookup, false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    ActivityAuth(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                 org.springframework.beans.factory.ObjectProvider<cn.beiming.core.MemberLookup> memberLookup,
+                 @org.springframework.beans.factory.annotation.Value("${activity.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
         this.memberLookup = memberLookup;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     /**
@@ -2302,6 +2313,9 @@ class ActivityAuth {
             throw new ApiException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
         }
         String token = header.substring("Bearer ".length());
+        if (!stubTokensEnabled) {
+            return realSession(header);
+        }
         return switch (token) {
             case "owner-token" -> local("owner-user", "OWNER", "Owner", "mem-owner");
             case "admin-token" -> local("admin-user", "ADMIN", "Admin", "mem-admin");

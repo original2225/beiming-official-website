@@ -21,7 +21,8 @@ class ServerStatusRealSessionAuthTest {
     private static TestAuthContextProvider provider(AuthSessionResolver resolver) {
         DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
         if (resolver != null) factory.registerSingleton("authSessionResolver", resolver);
-        return new TestAuthContextProvider(factory.getBeanProvider(AuthSessionResolver.class));
+        // 本用例专门锁「桩优先」的既有语义，显式打开桩 token 开关（生产默认关闭）。
+        return new TestAuthContextProvider(factory.getBeanProvider(AuthSessionResolver.class), true);
     }
 
     @Test

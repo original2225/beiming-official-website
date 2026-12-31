@@ -31,7 +31,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 // 这里显式开启，否则 401 会被误读成「路由没挂载」。
                 "ops-control.auth.stub-tokens-enabled=true",
                 // 网关管理接口也收紧了：硬编码桩 token 默认关闭，这里显式打开才能继续用 helper-token。
-                "api-gateway.auth.local-stub-tokens-enabled=true"
+                "api-gateway.auth.local-stub-tokens-enabled=true",
+                "notification.auth.stub-tokens-enabled=true",
+                "content.auth.stub-tokens-enabled=true",
+                "server-status.auth.stub-tokens-enabled=true",
+                "guide.auth.stub-tokens-enabled=true",
+                "material.auth.stub-tokens-enabled=true",
+                "online-map.auth.stub-tokens-enabled=true",
+                "community.auth.stub-tokens-enabled=true",
+                "activity.auth.stub-tokens-enabled=true",
+                "calendar.auth.stub-tokens-enabled=true",
+                "changelog.auth.stub-tokens-enabled=true",
+                "resource.auth.stub-tokens-enabled=true"
         })
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)

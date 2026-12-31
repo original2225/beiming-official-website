@@ -84,13 +84,14 @@ class CommunityModule {
     @Bean
     TestCommunityAuthProvider communityAuthProvider(
             org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
-            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthUserSnapshotLookup> userSnapshotLookup) {
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthUserSnapshotLookup> userSnapshotLookup,
+            @Value("${community.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
         // 2026-12-03：同 content —— 只认硬编码 token 时真实会话恒 41001，
         // 举报处理台一打开就登出。测试桩仍然优先。
         // 2026-12-17：真实会话的 status 取自 auth 账号快照，不再写死 ACTIVE ——
         // 否则注册后还没建档的账号（auth 状态 PENDING_PROFILE）能发帖，
         // 待激活档案限制在真实用户身上永远不生效。
-        return new TestCommunityAuthProvider(sessionResolver, userSnapshotLookup);
+        return new TestCommunityAuthProvider(sessionResolver, userSnapshotLookup, stubTokensEnabled);
     }
 
     @Bean
@@ -4077,10 +4078,20 @@ class TestCommunityAuthProvider {
         this(sessionResolver, null);
     }
 
+    /** 硬编码桩 token 只在 {@code community.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
+
     TestCommunityAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
                               org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthUserSnapshotLookup> userSnapshotLookup) {
+        this(sessionResolver, userSnapshotLookup, false);
+    }
+
+    TestCommunityAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                              org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthUserSnapshotLookup> userSnapshotLookup,
+                              boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
         this.userSnapshotLookup = userSnapshotLookup;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     CommunityUser requireUser(String authorization) {
@@ -4100,6 +4111,7 @@ class TestCommunityAuthProvider {
         // 命中不到任何桩 token 时才去问会话解析器。
         CommunityUser real = resolveRealSession(authorization);
         if (real != null) return real;
+        if (!stubTokensEnabled) throw new CommunityException(401, 41001, "invalid session");
         return switch (token) {
             case "auth-unavailable-token", "disabled-token", "banned-token", "deleted-token" -> throw new CommunityException(502, 49200, "auth unavailable");
             case "auth-timeout-token" -> throw new CommunityException(504, 49201, "auth timeout");

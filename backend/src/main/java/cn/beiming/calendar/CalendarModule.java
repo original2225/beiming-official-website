@@ -1709,10 +1709,15 @@ class CalendarAuth {
     private final CalendarProperties properties;
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
 
+    /** 硬编码桩 token 只在 {@code calendar.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
+
     CalendarAuth(CalendarProperties properties,
-                 org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+                 org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                 @org.springframework.beans.factory.annotation.Value("${calendar.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
         this.properties = properties;
         this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     Actor current(HttpServletRequest request) {
@@ -1734,6 +1739,9 @@ class CalendarAuth {
             throw new ApiException(HttpStatus.UNAUTHORIZED, 41003, "bad token");
         }
         String token = header.substring("Bearer ".length());
+        if (!stubTokensEnabled) {
+            return realSession(header);
+        }
         return switch (token) {
             case "owner-token" -> local("owner-user", "OWNER", "Owner");
             case "admin-token" -> local("admin-user", "ADMIN", "Admin");

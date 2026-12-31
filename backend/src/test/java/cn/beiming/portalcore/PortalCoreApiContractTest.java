@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = PortalCoreServiceApplication.class, properties = "server.port=8134")
+@SpringBootTest(classes = PortalCoreServiceApplication.class, properties = {"server.port=8134", "guide.auth.stub-tokens-enabled=true", "online-map.auth.stub-tokens-enabled=true", "material.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 class PortalCoreApiContractTest {
     private static final int PORTAL_CORE_PORT = 8134;

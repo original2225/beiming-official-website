@@ -65,8 +65,9 @@ class GuideModule {
 
     @Bean
     TestGuideAuthProvider guideAuthProvider(
-            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
-        return new TestGuideAuthProvider(sessionResolver);
+            org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+            @org.springframework.beans.factory.annotation.Value("${guide.auth.stub-tokens-enabled:false}") boolean stubTokensEnabled) {
+        return new TestGuideAuthProvider(sessionResolver, stubTokensEnabled);
     }
 }
 
@@ -2174,13 +2175,21 @@ record AuthUser(String id, Set<String> roles, String status) {
 class TestGuideAuthProvider {
 
     private final org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver;
+    /** 硬编码桩 token 只在 {@code guide.auth.stub-tokens-enabled=true} 时可用，生产默认 false。 */
+    private final boolean stubTokensEnabled;
 
     TestGuideAuthProvider() {
-        this(null);
+        this(null, false);
     }
 
     TestGuideAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver) {
+        this(sessionResolver, false);
+    }
+
+    TestGuideAuthProvider(org.springframework.beans.factory.ObjectProvider<cn.beiming.core.AuthSessionResolver> sessionResolver,
+                          boolean stubTokensEnabled) {
         this.sessionResolver = sessionResolver;
+        this.stubTokensEnabled = stubTokensEnabled;
     }
 
     AuthUser requireAuthenticated(String authorization) {
@@ -2189,6 +2198,14 @@ class TestGuideAuthProvider {
         if (authorization == null || authorization.isBlank()) throw new GuideException(401, 41000, "unauthenticated");
         if (!authorization.startsWith("Bearer ")) throw new GuideException(401, 41003, "invalid bearer");
         String token = authorization.substring("Bearer ".length());
+
+        // 真实会话优先：登录拿到的 ses_* token 走会话解析。
+        AuthUser resolved = resolveRealSession(authorization);
+        if (resolved != null) return resolved;
+
+        // 真实会话解析不到时，绝不能再把未知/伪造 token 当成普通 USER 放行
+        // （原先 default 分支返回 USER，任何垃圾 token 都能以 USER 身份读接口）。
+        if (!stubTokensEnabled) throw new GuideException(401, 41001, "invalid session");
         return switch (token) {
             case "auth-unavailable-token", "disabled-token", "banned-token", "deleted-token" -> throw new GuideException(502, 46940, "auth unavailable");
             case "auth-timeout-token" -> throw new GuideException(504, 46941, "auth timeout");
@@ -2198,9 +2215,7 @@ class TestGuideAuthProvider {
             case "helper-token" -> new AuthUser("helper", Set.of("HELPER"), "ACTIVE");
             case "member-token" -> new AuthUser("member", Set.of("USER"), "ACTIVE");
             case "user-token" -> new AuthUser("user", Set.of("USER"), "ACTIVE");
-            default -> resolveRealSession(authorization) != null
-                    ? resolveRealSession(authorization)
-                    : new AuthUser("user", Set.of("USER"), "ACTIVE");
+            default -> throw new GuideException(401, 41001, "invalid session");
         };
     }
 

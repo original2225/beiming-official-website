@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = "server.port=8132")
+@SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class, properties = {"server.port=8132", "calendar.auth.stub-tokens-enabled=true"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class CalendarEngagementCoreProductionHardeningTest {

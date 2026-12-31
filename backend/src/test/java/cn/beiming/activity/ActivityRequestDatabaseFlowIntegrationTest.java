@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         classes = EngagementCoreServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "activity.test-controls.enabled=true"
+        properties = {"activity.test-controls.enabled=true", "activity.auth.stub-tokens-enabled=true"}
 )
 @Import(ActivityRequestDatabaseFlowIntegrationTest.EvidenceConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)

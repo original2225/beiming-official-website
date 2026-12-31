@@ -27,7 +27,23 @@ import static org.assertj.core.api.Assertions.assertThat;
                 // owner-token 当主体，否则这里会因 41003 被误判成业务面缺失。
                 "ops-control.auth.stub-tokens-enabled=true",
                 // 网关管理接口同样只认真实会话；预演里拿 admin-token 打 gateway/admin/*，显式开桩。
-                "api-gateway.auth.local-stub-tokens-enabled=true"
+                "api-gateway.auth.local-stub-tokens-enabled=true",
+                "activity.auth.stub-tokens-enabled=true",
+                "attendance.auth.stub-tokens-enabled=true",
+                "calendar.auth.stub-tokens-enabled=true",
+                "changelog.auth.stub-tokens-enabled=true",
+                "community.auth.stub-tokens-enabled=true",
+                "content.auth.stub-tokens-enabled=true",
+                "exam.auth.stub-tokens-enabled=true",
+                "guide.auth.stub-tokens-enabled=true",
+                "material.auth.stub-tokens-enabled=true",
+                "notification.auth.stub-tokens-enabled=true",
+                "onboarding.auth.stub-tokens-enabled=true",
+                "online-map.auth.stub-tokens-enabled=true",
+                "profile.auth.stub-tokens-enabled=true",
+                "resource.auth.stub-tokens-enabled=true",
+                "server-status.auth.stub-tokens-enabled=true",
+                "whitelist.auth.stub-tokens-enabled=true"
         })
 class UnifiedBackendRealHttpRehearsalTest {
     @LocalServerPort

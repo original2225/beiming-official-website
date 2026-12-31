@@ -75,7 +75,9 @@ class PortalCoreRealHttpSmokeIntegrationTest {
                 .run(
                         "--server.port=" + portalPort,
                         "--portal-core.http-smoke.gateway-base-url=http://127.0.0.1:" + gatewayPort,
-                        "--portal-core.http-smoke.timeout-ms=2000"
+                        "--portal-core.http-smoke.timeout-ms=2000",
+                        "--guide.auth.stub-tokens-enabled=true",
+                        "--material.auth.stub-tokens-enabled=true"
                 );
     }
 

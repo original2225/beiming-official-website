@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ol>
  */
 @SpringBootTest(classes = cn.beiming.engagement.EngagementCoreServiceApplication.class,
-        properties = {"server.port=8132", "community.test-controls.enabled=true",
+        properties = {"community.auth.stub-tokens-enabled=true", "server.port=8132", "community.test-controls.enabled=true",
                 "beiming.community.post-interval-seconds=1"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
