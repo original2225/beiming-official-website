@@ -472,3 +472,14 @@ Dockerfile 里那道「源码 mtime 比 jar 新就拒绝打包」的守卫是对
 ### 12-30 首页只保留昼夜绘卷
 
 首屏直接挂载绘卷，全站导航和服务器概览独立可用。`HERO.story` 只提供可选内容，未发布、关闭、请求失败或配置无效时省略字幕和互动。旧首页布局和专属背景已经移除。`useCaptions` 在真实配置到达后选句，不能在首次挂载时把空池固定下来。验收要从导航开始观察 DOM，覆盖慢响应、空配置、请求被阻断和恢复，确认手记、当前幕与昼夜选择没有被重置。
+
+### 12-31 考核台暂停持久化补齐（PR #8 合并后）
+
+PR #8（`9dafd76`）修前端三处（通用卷重考被 `retakeBlocked` 误禁、`reviewDirection` 缺 `onboarding` 兜底、暂停响应解包）已合入 main。
+随后补上后端真问题——V57 建了列但持久化层全断：
+
+- `ExamPostgresPersistence`：`loadSessions` 的 SELECT 加 `paused_at/paused_total_seconds/allow_pause` 并回填；`upsertSession` INSERT 加这三列，`ON CONFLICT DO UPDATE` 补上一直漏的 `expires_at`（resume 顺延写不进库的根因）与三列；`loadTemplates`/`upsertTemplate` 补 `allow_pause`。
+- `ExamModule`：`templateFromRow` 回填 `allowPause`；`requireNotExpired` 在 `pausedAt` 非空时跳过（暂停期不判过期，与 api-reference 1029 一致）；`resume` 脏 `pausedAt` 的 `DateTimeParseException` 分支补 `audit` + `persistSessionWrite`。
+- 测试：`ExamSessionRuleFieldsPersistenceTest` 加 EXAM-PERSIST-016/017/018，`ExamSessionTimeLimitTest` 加 EXAM-LIMIT-007；exam 包 53 tests 全绿。
+- 真容器验收（`scratch/verify-exam-pause-persist.py`）：pause→重启→paper 带 `pausedAt`、resume 顺延 `expires_at` 落库且重启读回、模板 `allowPause=false` 重启仍为 false；均实测通过。
+- 遗留：考试须知第四条「重考要等管理员放行」与通用卷可立即重考仍矛盾（前端文案，未改）。
