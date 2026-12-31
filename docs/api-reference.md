@@ -47,6 +47,28 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 
 公共请求日志表记录 `requestId`、HTTP 方法、路径、操作者、来源 IP、响应码、结果和失败原因。公共审计表记录操作者、角色、权限点、来源 IP、请求编号、目标对象、操作、风险等级、原因、参数摘要、前后状态、结果和失败原因。公共幂等表记录操作者、作用域、幂等键、请求指纹、响应码和响应体。写接口中业务表写入、审计写入、幂等记录和请求日志必须同事务提交；审计或幂等写入失败必须阻断对应写操作。幂等键同一操作者、同一作用域、同一请求指纹返回原结果；同键不同指纹返回 `409/43002`，模块有更细错误码时以模块章节为准。
 
+### 硬编码测试桩 token 只在显式开关下可用（2026-12-31 安全整改）
+
+各模块历史上接受一批硬编码「桩 token」（`owner-token` / `admin-token` / `helper-token` / `user-token` / `member-token` 等）来跳过真实登录。生产环境没有关掉它们，任何人带 `Authorization: Bearer owner-token` 就能拿到 OWNER 身份（guide、material、resource、notification、server-status、activity、calendar、community、changelog、online-map、exam、onboarding、whitelist、attendance、admin、content 等模块都受影响；`online-map` 更是连 `AuthSessionResolver` 都没接，只认硬编码 token）。
+
+现在每个模块各有一个开关，**默认 `false`**，各模块真实会话（`AuthSessionResolver` 解析 `ses_*`）优先：
+
+| 模块 | 开关属性 | 默认 |
+| --- | --- | --- |
+| `guide` | `guide.auth.stub-tokens-enabled` | `false` |
+| `material` | `material.auth.stub-tokens-enabled` | `false` |
+| `notification` | `notification.auth.stub-tokens-enabled` | `false` |
+| `content` | `content.auth.stub-tokens-enabled` | `false` |
+| `server-status` | `server-status.auth.stub-tokens-enabled` | `false` |
+| `profile` | `profile.auth.stub-tokens-enabled` | `false` |
+| `resource` | `resource.auth.stub-tokens-enabled` | `false` |
+| `admin` | `api-gateway.auth.local-stub-tokens-enabled`（网关管理）、`beiming.admin.test-mode`（admin 模块） | `false` / 生产强制 `false` |
+| `onboarding` / `exam` / `whitelist` / `attendance` | `<module>.auth.stub-tokens-enabled` | `false` |
+| `community` / `activity` / `calendar` / `changelog` | `<module>.auth.stub-tokens-enabled` | `false` |
+| `online-map` | `online-map.auth.stub-tokens-enabled`（并新增真实会话解析） | `false` |
+
+开关为 `false` 时，未知 token 一律按 `401/41001 invalid session` 处理，不再回落为 `USER`；开关只在测试属性里显式打开（`<module>.auth.stub-tokens-enabled=true`）。生产 `application-prod.yml` 不带任何桩开关。
+
 ### 可信网关上下文头必须验签（2026-12-31 安全整改）
 
 后端在 `Authorization: Bearer <token>` 之外还接受一套「可信网关身份头」：网关转发时会注入 `X-Gateway-Internal-Request-Id`、`X-Gateway-Internal-Timestamp`、`X-Gateway-Internal-Signature` 和 `X-Beiming-Actor-UserId`、`X-Beiming-Actor-Roles`、`X-Beiming-Actor-Permissions`，模块据此认定操作者。修复前这些头**没有任何校验**：不带 Authorization，只发 `X-Gateway-Internal-Request-Id` + `X-Beiming-Actor-UserId: fake-owner` + `X-Beiming-Actor-Roles: OWNER` 就能以 OWNER 身份调用 `/api/v1/admin/overview`（实测 200）。
