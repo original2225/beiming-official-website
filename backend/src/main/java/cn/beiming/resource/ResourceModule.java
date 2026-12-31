@@ -1836,13 +1836,13 @@ class ResourceStore {
     }
 
     private Map<String, Object> baseResource(String id, String slug, String type, String visibility, String status, String categoryId, List<String> tags) {
-        return mapOf("resourceId", id, "status", status, "type", type, "visibility", visibility, "slug", slug, "title", title(slug), "summary", "summary " + slug, "description", "description " + slug, "coverUrl", "/assets/" + slug + ".png", "categoryId", categoryId, "tags", tags, "maintainerMemberId", "member-active", "maintainerSnapshot", mapOf("memberId", "member-active", "displayName", "Active Member", "avatarUrl", null, "minecraftId", "Steve", "memberStatus", "ACTIVE", "snapshotAt", now()), "adminNote", "secret admin note", "reviewOpinion", null, "notificationStatus", null, "submittedAt", null, "reviewedAt", null, "publishedAt", "PUBLISHED".equals(status) ? "2026-05-22T00:00:00Z" : null, "visibleFrom", "2026-05-20T00:00:00Z", "visibleUntil", "2026-12-31T00:00:00Z", "createdBy", "admin", "updatedBy", "admin", "createdAt", "2026-05-20T00:00:00Z", "updatedAt", "2026-05-22T00:00:00Z", "deletedAt", "DELETED".equals(status) ? now() : null);
+        return mapOf("resourceId", id, "status", status, "type", type, "visibility", visibility, "slug", slug, "title", title(slug), "summary", "summary " + slug, "description", "description " + slug, "coverUrl", "/assets/" + slug + ".png", "categoryId", categoryId, "tags", tags, "maintainerMemberId", "member-active", "maintainerSnapshot", mapOf("memberId", "member-active", "displayName", "Active Member", "avatarUrl", null, "minecraftId", "Steve", "memberStatus", "ACTIVE", "snapshotAt", now()), "adminNote", "secret admin note", "reviewOpinion", null, "notificationStatus", null, "submittedAt", null, "reviewedAt", null, "publishedAt", "PUBLISHED".equals(status) ? "2026-05-22T00:00:00Z" : null, "visibleFrom", null, "visibleUntil", null, "createdBy", "admin", "updatedBy", "admin", "createdAt", "2026-05-20T00:00:00Z", "updatedAt", "2026-05-22T00:00:00Z", "deletedAt", "DELETED".equals(status) ? now() : null);
     }
 
     private Map<String, Object> version(String id, String name, String status, String entryStatus, String provider, String url, String cloudMode) {
         Map<String, Object> version = mapOf("versionId", id, "resourceId", null, "status", status, "versionName", name, "title", "Version " + name, "changelog", "changelog", "minecraftVersions", List.of("1.20.1"), "loader", "Fabric", "fileSizeBytes", 1024, "checksumSha256", "a".repeat(64), "releasedAt", "2026-05-22T00:00:00Z", "createdBy", "admin", "updatedBy", "admin", "createdAt", "2026-05-22T00:00:00Z", "updatedAt", "2026-05-22T00:00:00Z");
         if (entryStatus != null) {
-            version.put("downloadEntry", mapOf("downloadEntryId", "entry-" + id, "provider", provider, "status", entryStatus, "displayName", provider, "shareUrl", url, "lastCheckedAt", now(), "expiresAt", "EXPIRED".equals(entryStatus) ? "2020-01-01T00:00:00Z" : "2026-12-31T00:00:00Z", "adminNote", "entry note", "cloudMode", cloudMode, "passwordRequired", "PASSWORD".equals(cloudMode)));
+            version.put("downloadEntry", mapOf("downloadEntryId", "entry-" + id, "provider", provider, "status", entryStatus, "displayName", provider, "shareUrl", url, "lastCheckedAt", now(), "expiresAt", "EXPIRED".equals(entryStatus) ? "2020-01-01T00:00:00Z" : null, "adminNote", "entry note", "cloudMode", cloudMode, "passwordRequired", "PASSWORD".equals(cloudMode)));
         }
         return version;
     }
@@ -1967,8 +1967,9 @@ class ResourceStore {
         return title.toString();
     }
 
+    /** 运行时时钟。此前这里写死 2026-05-22，所有资源/审计/票据时间永远停在 5 月 22 日。 */
     private static String now() {
-        return "2026-05-22T00:00:00Z";
+        return java.time.Instant.now().toString();
     }
 
     @SafeVarargs

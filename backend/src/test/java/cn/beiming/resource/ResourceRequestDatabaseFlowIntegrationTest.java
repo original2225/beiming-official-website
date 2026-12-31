@@ -245,8 +245,8 @@ class ResourceRequestDatabaseFlowIntegrationTest {
                 Map.entry("categoryId", "cat-client"),
                 Map.entry("tags", List.of("p0", "client")),
                 Map.entry("maintainerMemberId", "member-active"),
-                Map.entry("visibleFrom", "2026-05-20T00:00:00Z"),
-                Map.entry("visibleUntil", "2026-12-31T00:00:00Z"),
+                Map.entry("visibleFrom", java.time.Instant.now().minusSeconds(3600).toString()),
+                Map.entry("visibleUntil", java.time.Instant.now().plusSeconds(86400L * 30).toString()),
                 Map.entry("adminNote", "internal note"),
                 Map.entry("reason", "resource sql evidence")
         ));
@@ -266,7 +266,7 @@ class ResourceRequestDatabaseFlowIntegrationTest {
                         "displayName", "Cloudreve",
                         "shareUrl", "https://cloud.example.com/s/" + versionName,
                         "status", "ACTIVE",
-                        "expiresAt", "2026-12-31T00:00:00Z",
+                        "expiresAt", java.time.Instant.now().plusSeconds(86400L * 30).toString(),
                         "adminNote", "entry note"
                 )),
                 Map.entry("releasedAt", "2026-05-22T00:00:00Z"),

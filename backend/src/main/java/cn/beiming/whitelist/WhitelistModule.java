@@ -686,9 +686,9 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
         app.reapplyRequired = false;
-        app.createdAt = NOW;
-        app.updatedAt = NOW;
-        app.submittedAt = NOW;
+        app.createdAt = nowIso();
+        app.updatedAt = nowIso();
+        app.submittedAt = nowIso();
         consumedHandoffs.add(handoffKey);
         applications.put(app.applicationId, app);
         currentByUser.put(app.userId, app.applicationId);
@@ -743,20 +743,20 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.reviewerUserId = "system:auto-approve";
         app.reviewerDisplayNameSnapshot = "系统自动审核";
         app.reviewComment = reason;
-        app.reviewedAt = NOW;
+        app.reviewedAt = nowIso();
         cn.beiming.core.ProfileActivationResolver.ActivationResult activation = activateProfile(app.userId);
         if (activation != null && "FAILED".equals(activation.status())) {
             app.status = "APPROVAL_BLOCKED";
             app.result = "PENDING";
             app.profileActivation = linkedMap("status", "FAILED", "memberId", null, "profileStatus", null,
-                    "calledAt", NOW, "failureCode", activation.failureCode(),
+                    "calledAt", nowIso(), "failureCode", activation.failureCode(),
                     "failureReason", activation.failureReason());
             audit(user, app.applicationId, "WHITELIST_PROFILE_ACTIVATION_FAILED", "MEDIUM", before, app.status, reason);
             return;
         }
         app.status = "APPROVED";
         app.result = "APPROVED";
-        app.approvedAt = NOW;
+        app.approvedAt = nowIso();
         app.probationStartedAt = nowIso();
         // activation == null 表示 profile 未装配（只加载 whitelist 的切片上下文）。
         // 生产里 profile 一定装配，所以这个分支只在切片测试里成立；仍按 ACTIVATED 记账，
@@ -764,9 +764,9 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.profileActivation = linkedMap("status", "ACTIVATED",
                 "memberId", activation == null ? "member-" + app.userId : activation.memberId(),
                 "profileStatus", activation == null ? "ACTIVE" : activation.profileStatus(),
-                "calledAt", NOW, "failureCode", null, "failureReason", null);
+                "calledAt", nowIso(), "failureCode", null, "failureReason", null);
         app.attendanceHandoff = handoffView(app);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app.applicationId, "WHITELIST_AUTO_APPROVED", "MEDIUM", before, app.status, reason);
         audit(user, app.applicationId, "WHITELIST_PROFILE_ACTIVATED", "MEDIUM", before, app.status, "profile activated");
         auditNotificationFailure(user, app);
@@ -811,7 +811,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
                 "minecraftId", identity.name(),
                 "minecraftUuid", identity.uuid(),
                 "platform", identity.platform().name(),
-                "verifiedAt", NOW,
+                "verifiedAt", nowIso(),
                 "source", identity.platform().name());
     }
 
@@ -853,7 +853,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         failBeforeWrite(request);
         String before = app.status;
         app.materials = normalizeMaterials(body.get("materials"), false);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app.applicationId, "WHITELIST_MATERIALS_UPDATED", "LOW", before, app.status, "materials updated");
         Map<String, Object> value = view(app, false);
         remember(user.userId(), "materials:" + applicationId, body, value);
@@ -871,8 +871,8 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         String before = app.status;
         app.status = "PENDING_REVIEW";
         app.result = "PENDING";
-        if (app.submittedAt == null) app.submittedAt = NOW;
-        app.updatedAt = NOW;
+        if (app.submittedAt == null) app.submittedAt = nowIso();
+        app.updatedAt = nowIso();
         audit(user, app.applicationId, "WHITELIST_APPLICATION_SUBMITTED", "LOW", before, app.status, "submit");
         Map<String, Object> value = view(app, false);
         remember(user.userId(), "submit:" + applicationId, body, value);
@@ -935,11 +935,11 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.status = "SUPPLEMENT_SUBMITTED";
         app.result = "PENDING";
         app.materials = materials;
-        Map<String, Object> requestSummary = linkedMap("requestId", app.supplementRequest == null ? "supp-" + app.applicationId : app.supplementRequest.get("requestId"), "publicComment", app.supplementRequest == null ? "补充材料" : app.supplementRequest.get("publicComment"), "dueAt", app.supplementRequest == null ? null : app.supplementRequest.get("dueAt"), "requestedBy", app.supplementRequest == null ? app.reviewerUserId : app.supplementRequest.get("requestedBy"), "requestedAt", app.supplementRequest == null ? NOW : app.supplementRequest.get("requestedAt"), "submittedAt", NOW, "materials", materials);
+        Map<String, Object> requestSummary = linkedMap("requestId", app.supplementRequest == null ? "supp-" + app.applicationId : app.supplementRequest.get("requestId"), "publicComment", app.supplementRequest == null ? "补充材料" : app.supplementRequest.get("publicComment"), "dueAt", app.supplementRequest == null ? null : app.supplementRequest.get("dueAt"), "requestedBy", app.supplementRequest == null ? app.reviewerUserId : app.supplementRequest.get("requestedBy"), "requestedAt", app.supplementRequest == null ? NOW : app.supplementRequest.get("requestedAt"), "submittedAt", nowIso(), "materials", materials);
         app.supplementRequest = requestSummary;
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(user, app.applicationId, "WHITELIST_SUPPLEMENT_SUBMITTED", "LOW", before, app.status, "supplement");
         auditNotificationFailure(user, app);
         Map<String, Object> value = view(app, false);
@@ -960,8 +960,8 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         String before = app.status;
         app.status = "WITHDRAWN";
         app.result = "WITHDRAWN";
-        app.withdrawnAt = NOW;
-        app.updatedAt = NOW;
+        app.withdrawnAt = nowIso();
+        app.updatedAt = nowIso();
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
         audit(user, app.applicationId, "WHITELIST_APPLICATION_WITHDRAWN", "MEDIUM", before, app.status, "withdraw");
@@ -1022,7 +1022,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.status = "UNDER_REVIEW";
         app.reviewerUserId = reviewer;
         app.reviewerDisplayNameSnapshot = reviewer.equals(actor.userId()) ? actor.displayName() : "Reviewer " + reviewer;
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_REVIEW_ASSIGNED", "LOW", before, app.status, "assign");
         Map<String, Object> value = view(app, true);
         remember(actor.userId(), "assign:" + applicationId, body, value);
@@ -1045,11 +1045,11 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.result = "NEEDS_SUPPLEMENT";
         app.reviewComment = comment;
         app.internalNote = string(body.get("internalNote"));
-        app.supplementRequest = linkedMap("requestId", "supp-" + (++idSeq), "publicComment", comment, "dueAt", body.getOrDefault("dueAt", null), "requestedBy", actor.userId(), "requestedAt", NOW, "submittedAt", null, "materials", List.of());
+        app.supplementRequest = linkedMap("requestId", "supp-" + (++idSeq), "publicComment", comment, "dueAt", body.getOrDefault("dueAt", null), "requestedBy", actor.userId(), "requestedAt", nowIso(), "submittedAt", null, "materials", List.of());
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
-        app.reviewedAt = NOW;
-        app.updatedAt = NOW;
+        app.reviewedAt = nowIso();
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_SUPPLEMENT_REQUESTED", "MEDIUM", before, app.status, "request supplement");
         auditNotificationFailure(actor, app);
         Map<String, Object> value = view(app, true);
@@ -1076,7 +1076,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.reviewerDisplayNameSnapshot = actor.displayName();
         app.reviewComment = comment;
         app.internalNote = string(body.get("internalNote"));
-        app.reviewedAt = NOW;
+        app.reviewedAt = nowIso();
         app.accessDurationDays = accessDays;
         app.accessExpiresAt = accessDays == null ? null : expiryFrom(accessDays);
         app.notificationStatus = notificationStatus(request);
@@ -1084,13 +1084,13 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         if (app.userId.contains("profile-fail")) {
             app.status = "APPROVAL_BLOCKED";
             app.result = "PENDING";
-            app.profileActivation = linkedMap("status", "FAILED", "memberId", null, "profileStatus", null, "calledAt", NOW, "failureCode", "44020", "failureReason", "profile activation conflict");
+            app.profileActivation = linkedMap("status", "FAILED", "memberId", null, "profileStatus", null, "calledAt", nowIso(), "failureCode", "44020", "failureReason", "profile activation conflict");
             audit(actor, app.applicationId, "WHITELIST_PROFILE_ACTIVATION_FAILED", "MEDIUM", before, app.status, "profile failed");
         } else if ("true".equals(testHeader(request, "X-Test-Fail-After-Profile"))) {
             app.status = "APPROVAL_BLOCKED";
             app.result = "PENDING";
-            app.profileActivation = linkedMap("status", "ACTIVATED", "memberId", "member-" + app.userId, "profileStatus", "ACTIVE", "calledAt", NOW, "failureCode", "52003", "failureReason", "whitelist state confirmation failed");
-            app.updatedAt = NOW;
+            app.profileActivation = linkedMap("status", "ACTIVATED", "memberId", "member-" + app.userId, "profileStatus", "ACTIVE", "calledAt", nowIso(), "failureCode", "52003", "failureReason", "whitelist state confirmation failed");
+            app.updatedAt = nowIso();
             audit(actor, app.applicationId, "WHITELIST_PROFILE_ACTIVATED", "MEDIUM", before, app.status, "profile activated");
             audit(actor, app.applicationId, "WHITELIST_DOWNSTREAM_COMPENSATION_REQUIRED", "HIGH", before, app.status, "state confirmation failed");
             throw new WhitelistException(500, 52003, "whitelist downstream compensation required");
@@ -1104,14 +1104,14 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
                 // 与 stub-token / stub-handoff 同一套路——真实能力在就优先真实，不在才回落桩。
                 app.status = "APPROVED";
                 app.result = "APPROVED";
-                app.approvedAt = NOW;
+                app.approvedAt = nowIso();
                 app.probationStartedAt = nowIso();
                 app.profileActivation = linkedMap("status", "ACTIVATED", "memberId", "member-" + app.userId,
-                        "profileStatus", "ACTIVE", "calledAt", NOW, "failureCode", null, "failureReason", null);
+                        "profileStatus", "ACTIVE", "calledAt", nowIso(), "failureCode", null, "failureReason", null);
                 app.attendanceHandoff = handoffView(app);
                 audit(actor, app.applicationId, "WHITELIST_APPROVED", "MEDIUM", before, app.status, "approve");
                 audit(actor, app.applicationId, "WHITELIST_PROFILE_ACTIVATED", "MEDIUM", before, app.status, "profile activated");
-                app.updatedAt = NOW;
+                app.updatedAt = nowIso();
                 auditNotificationFailure(actor, app);
                 Map<String, Object> legacyValue = view(app, true);
                 remember(actor.userId(), "approve:" + applicationId, body, legacyValue);
@@ -1124,9 +1124,9 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
                 app.status = "APPROVAL_BLOCKED";
                 app.result = "PENDING";
                 app.profileActivation = linkedMap("status", "FAILED", "memberId", null, "profileStatus", null,
-                        "calledAt", NOW, "failureCode", activation == null ? "44020" : activation.failureCode(),
+                        "calledAt", nowIso(), "failureCode", activation == null ? "44020" : activation.failureCode(),
                         "failureReason", activation == null ? "profile activation unavailable" : activation.failureReason());
-                app.updatedAt = NOW;
+                app.updatedAt = nowIso();
                 audit(actor, app.applicationId, "WHITELIST_PROFILE_ACTIVATION_FAILED", "MEDIUM", before, app.status, "profile failed");
                 persistence.persistApplicationWrite(request, actor.userId(), actorRole(actor), "whitelist.approve",
                         "WHITELIST_PROFILE_ACTIVATION_FAILED", before, app.status, "approve",
@@ -1135,15 +1135,15 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
             }
             app.status = "APPROVED";
             app.result = "APPROVED";
-            app.approvedAt = NOW;
+            app.approvedAt = nowIso();
             app.probationStartedAt = nowIso();
             app.profileActivation = linkedMap("status", activation.status(), "memberId", activation.memberId(),
-                    "profileStatus", activation.profileStatus(), "calledAt", NOW, "failureCode", null, "failureReason", null);
+                    "profileStatus", activation.profileStatus(), "calledAt", nowIso(), "failureCode", null, "failureReason", null);
             app.attendanceHandoff = handoffView(app);
             audit(actor, app.applicationId, "WHITELIST_APPROVED", "MEDIUM", before, app.status, "approve");
             audit(actor, app.applicationId, "WHITELIST_PROFILE_ACTIVATED", "MEDIUM", before, app.status, "profile activated");
         }
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         auditNotificationFailure(actor, app);
         Map<String, Object> value = view(app, true);
         remember(actor.userId(), "approve:" + applicationId, body, value);
@@ -1185,11 +1185,11 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.internalNote = string(body.get("internalNote"));
         app.reviewerUserId = actor.userId();
         app.reviewerDisplayNameSnapshot = actor.displayName();
-        app.reviewedAt = NOW;
-        app.rejectedAt = NOW;
+        app.reviewedAt = nowIso();
+        app.rejectedAt = nowIso();
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_REJECTED", "MEDIUM", before, app.status, "reject");
         auditNotificationFailure(actor, app);
         Map<String, Object> value = view(app, true);
@@ -1225,7 +1225,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.probationDecidedAt = nowIso();
         app.probationDecidedBy = actor.userId();
         app.probationComment = comment;
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_PROBATION_" + result, "MEDIUM", before, result, "probation decision");
         Map<String, Object> value = view(app, true);
         remember(actor.userId(), "probation:" + applicationId, body, value);
@@ -1250,14 +1250,14 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         String before = app.status;
         app.status = "REMOVED";
         app.result = "REMOVED";
-        app.removedAt = NOW;
+        app.removedAt = nowIso();
         app.removedBy = actor.userId();
         app.removalReason = validateRequiredString(body, "reason", 1, 200);
         app.reapplyRequired = true;
         app.nextExamAttemptType = "RECHECK";
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_REMOVED", "HIGH", before, app.status, "remove");
         auditNotificationFailure(actor, app);
         Map<String, Object> value = view(app, true);
@@ -1283,7 +1283,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.reviewComment = validateRequiredString(body, "publicComment", 1, 1000);
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
-        app.updatedAt = NOW;
+        app.updatedAt = nowIso();
         audit(actor, app.applicationId, "WHITELIST_REOPENED", "MEDIUM", before, app.status, "reopen");
         auditNotificationFailure(actor, app);
         Map<String, Object> value = view(app, true);
@@ -1574,7 +1574,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         // 所以这里必须是 profile 激活返回的真实 member 号 —— 拼 "member-" + userId 会让
         // 下游拿着假号建账户（2026-12-16 收口）。激活失败/未激活时明确给 null，让下游拒收，
         // 不编一个看起来像成员号的字符串。
-        return linkedMap("handoffId", "att-" + app.applicationId, "applicationId", app.applicationId, "userId", app.userId, "memberId", activatedMemberId(app), "minecraftBindingSnapshot", app.minecraftBindingSnapshot, "reviewDirection", app.reviewDirection, "attemptType", app.attemptType, "approvedAt", NOW, "scoreSummary", app.scoreSummary, "initializationStatus", "WAITING_MODULE", "handoffVersion", 1, "generatedAt", NOW, "consumedAt", null);
+        return linkedMap("handoffId", "att-" + app.applicationId, "applicationId", app.applicationId, "userId", app.userId, "memberId", activatedMemberId(app), "minecraftBindingSnapshot", app.minecraftBindingSnapshot, "reviewDirection", app.reviewDirection, "attemptType", app.attemptType, "approvedAt", nowIso(), "scoreSummary", app.scoreSummary, "initializationStatus", "WAITING_MODULE", "handoffVersion", 1, "generatedAt", nowIso(), "consumedAt", null);
     }
 
     /**
@@ -1620,7 +1620,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
             String title = validateRequiredString(input, "title", 2, 80);
             String content = validateRequiredString(input, "content", 1, 2000);
             if ("LINK".equals(type) && !(content.startsWith("http://") || content.startsWith("https://") || content.startsWith("/"))) throw new WhitelistException(400, 40001, "invalid link");
-            materials.add(linkedMap("materialId", "mat-" + (++index), "type", type, "title", title, "content", content, "publicVisibleToApplicant", true, "createdAt", NOW, "updatedAt", NOW));
+            materials.add(linkedMap("materialId", "mat-" + (++index), "type", type, "title", title, "content", content, "publicVisibleToApplicant", true, "createdAt", nowIso(), "updatedAt", nowIso()));
         }
         return materials;
     }
@@ -1721,7 +1721,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
     }
 
     private void audit(WhitelistUser actor, String applicationId, String action, String risk, String before, String after, String reason) {
-        audits.add(linkedMap("id", "audit-" + (++idSeq), "requestId", WhitelistController.requestId(), "actorUserId", actor.userId(), "actorRole", actor.roles().iterator().next(), "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", "WHITELIST_APPLICATION", "targetId", applicationId, "action", action, "riskLevel", risk, "reason", reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", "SUCCESS", "failureReason", null, "createdAt", NOW));
+        audits.add(linkedMap("id", "audit-" + (++idSeq), "requestId", WhitelistController.requestId(), "actorUserId", actor.userId(), "actorRole", actor.roles().iterator().next(), "actorPermissions", List.of(), "sourceIp", "127.0.0.1", "targetType", "WHITELIST_APPLICATION", "targetId", applicationId, "action", action, "riskLevel", risk, "reason", reason, "paramsSummary", "summary", "beforeState", before, "afterState", after, "result", "SUCCESS", "failureReason", null, "createdAt", nowIso()));
     }
 
     /**
@@ -1795,11 +1795,11 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         app.notificationStatus = notificationStatus(request);
         app.notificationFailure = notificationFailure(request);
         app.reapplyRequired = false;
-        app.createdAt = NOW;
-        app.updatedAt = NOW;
-        app.submittedAt = NOW;
-        app.reviewedAt = NOW;
-        app.approvedAt = NOW;
+        app.createdAt = nowIso();
+        app.updatedAt = nowIso();
+        app.submittedAt = nowIso();
+        app.reviewedAt = nowIso();
+        app.approvedAt = nowIso();
         app.probationStartedAt = nowIso();
         // 有效期与人工审核同口径（花蝉 2026-12-14）：游客常常是有期限的。
         // 不传 = 永久；写法和 approve() 保持一致，避免两条入口语义分叉。
@@ -1819,7 +1819,7 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         // PENDING_USER_BINDING，不进 APPROVAL_BLOCKED、不谎报 ACTIVATED。
         if (placeholderUser) {
             app.profileActivation = linkedMap("status", "PENDING_USER_BINDING",
-                    "memberId", null, "profileStatus", null, "calledAt", NOW,
+                    "memberId", null, "profileStatus", null, "calledAt", nowIso(),
                     "failureCode", null,
                     "failureReason", "玩家尚未注册官网，等注册后关联 userId 再建档");
         } else {
@@ -1828,13 +1828,13 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
                 app.status = "APPROVAL_BLOCKED";
                 app.result = "PENDING";
                 app.profileActivation = linkedMap("status", "FAILED", "memberId", null, "profileStatus", null,
-                        "calledAt", NOW, "failureCode", activation.failureCode(),
+                        "calledAt", nowIso(), "failureCode", activation.failureCode(),
                         "failureReason", activation.failureReason());
             } else {
                 app.profileActivation = linkedMap("status", "ACTIVATED",
                         "memberId", activation == null ? "member-" + app.userId : activation.memberId(),
                         "profileStatus", activation == null ? "ACTIVE" : activation.profileStatus(),
-                        "calledAt", NOW, "failureCode", null, "failureReason", null);
+                        "calledAt", nowIso(), "failureCode", null, "failureReason", null);
                 app.attendanceHandoff = handoffView(app);
             }
         }
@@ -1895,9 +1895,9 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
 
     private Map<String, Object> notificationFailure(HttpServletRequest request) {
         return switch (Objects.toString(testHeader(request, "X-Test-Notification-Mode"), "")) {
-            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "47030", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", NOW);
-            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "47031", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", NOW);
-            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "47032", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", NOW);
+            case "unavailable" -> linkedMap("status", "FAILED", "failureCode", "47030", "failureType", "UNAVAILABLE", "failureReason", "notification unavailable", "failedAt", nowIso());
+            case "timeout" -> linkedMap("status", "FAILED", "failureCode", "47031", "failureType", "TIMEOUT", "failureReason", "notification timeout", "failedAt", nowIso());
+            case "bad-schema" -> linkedMap("status", "FAILED", "failureCode", "47032", "failureType", "BAD_SCHEMA", "failureReason", "notification response incompatible", "failedAt", nowIso());
             default -> null;
         };
     }
@@ -2024,7 +2024,8 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
         try {
             if (dueAt == null) throw new WhitelistException(400, 40001, "invalid dueAt");
             Instant value = Instant.parse(dueAt);
-            Instant now = Instant.parse(NOW);
+            // 原来用固定常量 NOW(2026-05-23) 当「现在」：过了 5-23 再加 14 天，所有合法 dueAt 都会被拒。
+            Instant now = Instant.parse(nowIso());
             if (!value.isAfter(now) || value.isAfter(now.plus(Duration.ofDays(14)))) throw new WhitelistException(400, 40001, "invalid dueAt");
         } catch (DateTimeParseException ex) {
             throw new WhitelistException(400, 40001, "invalid dueAt");
@@ -2054,11 +2055,11 @@ class WhitelistStore implements cn.beiming.core.ProbationLookup {
     }
 
     private static Map<String, Object> minecraft(String id, String uuid) {
-        return linkedMap("minecraftId", id, "minecraftUuid", uuid, "verifiedAt", NOW, "source", "MANUAL_VERIFICATION");
+        return linkedMap("minecraftId", id, "minecraftUuid", uuid, "verifiedAt", nowIso(), "source", "MANUAL_VERIFICATION");
     }
 
     private static Map<String, Object> score() {
-        return linkedMap("objectiveScore", 20, "manualScore", 30, "totalScore", 50, "objectivePassed", true, "finalPassed", true, "passScore", 50, "objectivePassScore", 20, "manualRequired", true, "scoredAt", NOW);
+        return linkedMap("objectiveScore", 20, "manualScore", 30, "totalScore", 50, "objectivePassed", true, "finalPassed", true, "passScore", 50, "objectivePassScore", 20, "manualRequired", true, "scoredAt", nowIso());
     }
 
     private String lower(String value) {

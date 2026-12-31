@@ -285,8 +285,8 @@ class ResourcePostgreSqlPersistenceIntegrationTest {
         body.put("categoryId", "cat-client");
         body.put("tags", List.of("p0", "client"));
         body.put("maintainerMemberId", "member-active");
-        body.put("visibleFrom", "2026-05-20T00:00:00Z");
-        body.put("visibleUntil", "2026-12-31T00:00:00Z");
+        body.put("visibleFrom", java.time.Instant.now().minusSeconds(3600).toString());
+        body.put("visibleUntil", java.time.Instant.now().plusSeconds(86400L * 30).toString());
         body.put("adminNote", "internal note");
         body.put("reason", "resource postgres evidence");
         if (idempotencyKey != null) {
@@ -319,7 +319,7 @@ class ResourcePostgreSqlPersistenceIntegrationTest {
         entry.put("displayName", "Cloudreve");
         entry.put("shareUrl", url);
         entry.put("status", "ACTIVE");
-        entry.put("expiresAt", "2026-12-31T00:00:00Z");
+        entry.put("expiresAt", java.time.Instant.now().plusSeconds(86400L * 30).toString());
         entry.put("adminNote", "entry note");
         return entry;
     }

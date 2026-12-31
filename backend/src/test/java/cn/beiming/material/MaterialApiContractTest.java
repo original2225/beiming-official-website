@@ -33,6 +33,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class MaterialApiContractTest {
+    /** 固定一次的时间窗口：每次调用都取 now() 会让同一个幂等键的指纹漂移，重放变 409。 */
+    private static final java.time.Instant T0 = java.time.Instant.now();
     @Autowired
     MockMvc mvc;
 
@@ -722,8 +724,8 @@ class MaterialApiContractTest {
         license.put("sourceUrl", null);
         license.put("creditText", "Steve");
         body.put("license", license);
-        body.put("visibleFrom", "2026-05-20T00:00:00Z");
-        body.put("visibleUntil", "2026-12-31T00:00:00Z");
+        body.put("visibleFrom", T0.minusSeconds(3600).toString());
+        body.put("visibleUntil", T0.plusSeconds(86400L * 30).toString());
         body.put("idempotencyKey", key);
         return body;
     }

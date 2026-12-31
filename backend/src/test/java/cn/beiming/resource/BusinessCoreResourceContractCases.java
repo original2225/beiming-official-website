@@ -30,6 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 abstract class BusinessCoreResourceContractCases {
+    /** 固定一次的时间窗口：每次调用都取 now() 会让幂等指纹漂移，重放变 409。 */
+    private static final java.time.Instant T0 = java.time.Instant.now();
+
     @Autowired
     MockMvc mvc;
 
@@ -603,8 +606,8 @@ abstract class BusinessCoreResourceContractCases {
         body.put("categoryId", "cat-client");
         body.put("tags", List.of("p0", "client"));
         body.put("maintainerMemberId", "member-active");
-        body.put("visibleFrom", "2026-05-20T00:00:00Z");
-        body.put("visibleUntil", "2026-12-31T00:00:00Z");
+        body.put("visibleFrom", T0.minusSeconds(3600).toString());
+        body.put("visibleUntil", T0.plusSeconds(86400L * 30).toString());
         body.put("adminNote", "internal note");
         body.put("reason", "contract test");
         return body;
@@ -644,7 +647,7 @@ abstract class BusinessCoreResourceContractCases {
         entry.put("displayName", "Cloudreve");
         entry.put("shareUrl", url);
         entry.put("status", "ACTIVE");
-        entry.put("expiresAt", "2026-12-31T00:00:00Z");
+        entry.put("expiresAt", T0.plusSeconds(86400L * 30).toString());
         entry.put("adminNote", "entry note");
         return entry;
     }
@@ -652,7 +655,7 @@ abstract class BusinessCoreResourceContractCases {
     private Map<String, Object> reorderedDownloadEntry(String url) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("adminNote", "entry note");
-        entry.put("expiresAt", "2026-12-31T00:00:00Z");
+        entry.put("expiresAt", T0.plusSeconds(86400L * 30).toString());
         entry.put("status", "ACTIVE");
         entry.put("shareUrl", url);
         entry.put("displayName", "Cloudreve");

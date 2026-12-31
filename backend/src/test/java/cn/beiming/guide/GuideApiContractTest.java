@@ -432,10 +432,11 @@ class GuideApiContractTest {
         assertThat(restored.at("/data/toc/0/title").asText()).isEqualTo("Start");
         assertThat(restored.at("/data/commandEntries").size()).isZero();
         assertThat(restored.at("/data/externalChannelRefs").size()).isZero();
-        assertThat(restored.at("/data/visibleFrom").asText()).isEqualTo("2026-05-01T00:00:00Z");
-        assertThat(restored.at("/data/visibleUntil").asText()).isEqualTo("2026-12-31T00:00:00Z");
+        // 时间窗口已改成相对当前时间建稿，恢复后应还原成创建那一刻的值（version 1 快照）
+        assertThat(restored.at("/data/visibleFrom").asText()).isEqualTo(restoreArticle.at("/data/visibleFrom").asText());
+        assertThat(restored.at("/data/visibleUntil").asText()).isEqualTo(restoreArticle.at("/data/visibleUntil").asText());
         assertThat(restored.at("/data/verifiedAt").asText()).isEqualTo("2026-05-20T00:00:00Z");
-        assertThat(restored.at("/data/expiresAt").asText()).isEqualTo("2026-12-31T00:00:00Z");
+        assertThat(restored.at("/data/expiresAt").asText()).isEqualTo(restoreArticle.at("/data/expiresAt").asText());
         assertThat(restored.at("/data/currentVersion").asInt()).isEqualTo(3);
         JsonNode restoredVersion = performJson(get("/api/v1/guides/admin/articles/" + restoreGuideId + "/versions/3").header("Authorization", bearer("admin-token")), 200);
         assertThat(restoredVersion.at("/data/restoredFromVersion").asInt()).isEqualTo(1);
@@ -709,10 +710,10 @@ class GuideApiContractTest {
         body.put("references", java.util.List.of());
         body.put("externalChannelIds", java.util.List.of());
         body.put("maintainerMemberId", "member-active");
-        body.put("visibleFrom", "2026-05-01T00:00:00Z");
-        body.put("visibleUntil", "2026-12-31T00:00:00Z");
+        body.put("visibleFrom", java.time.Instant.now().minusSeconds(3600).toString());
+        body.put("visibleUntil", java.time.Instant.now().plusSeconds(86400L * 30).toString());
         body.put("verifiedAt", "2026-05-20T00:00:00Z");
-        body.put("expiresAt", "2026-12-31T00:00:00Z");
+        body.put("expiresAt", java.time.Instant.now().plusSeconds(86400L * 30).toString());
         body.put("reason", "create guide");
         body.put("idempotencyKey", key);
         return body;

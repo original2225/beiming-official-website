@@ -191,7 +191,7 @@ class WhitelistApiContractTest {
                 Map.of("idempotencyKey", "assign-approve-1", "reason", "领取初审"), 200);
         assertThat(assigned.at("/data/status").asText()).isEqualTo("UNDER_REVIEW");
         performJson(patch("/api/v1/whitelist/admin/applications/" + approveId + "/request-supplement").header("Authorization", bearer("admin-token")),
-                Map.of("idempotencyKey", "supplement-approve-1", "publicComment", "补一段规划", "dueAt", "2026-05-30T12:00:00Z", "reason", "材料不足"), 200);
+                Map.of("idempotencyKey", "supplement-approve-1", "publicComment", "补一段规划", "dueAt", java.time.Instant.now().plusSeconds(86400L * 3).toString(), "reason", "材料不足"), 200);
         JsonNode supplemented = performJson(patch("/api/v1/whitelist/me/applications/" + approveId + "/supplement").header("Authorization", bearer("approve-user-token")),
                 Map.of("idempotencyKey", "supplement-user-1", "materials", materials("补充规划")), 200);
         assertThat(supplemented.at("/data/status").asText()).isEqualTo("SUPPLEMENT_SUBMITTED");
@@ -255,7 +255,7 @@ class WhitelistApiContractTest {
                 createBody("session-passed", "create-due-limit"), 201);
         String dueId = dueSeed.at("/data/applicationId").asText();
         performJson(patch("/api/v1/whitelist/admin/applications/" + dueId + "/request-supplement").header("Authorization", bearer("admin-token")),
-                Map.of("idempotencyKey", "due-too-long", "publicComment", "补充说明", "dueAt", "2026-06-20T12:00:00Z", "reason", "截止过长"), 400, 40001);
+                Map.of("idempotencyKey", "due-too-long", "publicComment", "补充说明", "dueAt", java.time.Instant.now().plusSeconds(86400L * 30).toString(), "reason", "截止过长"), 400, 40001);
         JsonNode dueDetail = performJson(get("/api/v1/whitelist/admin/applications/" + dueId).header("Authorization", bearer("admin-token")), 200);
         assertThat(dueDetail.at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
         performJson(patch("/api/v1/whitelist/admin/applications/" + dueId + "/request-supplement").header("Authorization", bearer("admin-token")),
@@ -263,7 +263,7 @@ class WhitelistApiContractTest {
         performJson(patch("/api/v1/whitelist/admin/applications/" + dueId + "/request-supplement").header("Authorization", bearer("admin-token")),
                 with(Map.of("idempotencyKey", "due-null", "publicComment", "补充说明", "reason", "空截止时间"), "dueAt", null), 400, 40001);
         JsonNode dueOk = performJson(patch("/api/v1/whitelist/admin/applications/" + dueId + "/request-supplement").header("Authorization", bearer("admin-token")),
-                Map.of("idempotencyKey", "due-within-limit", "publicComment", "补充说明", "dueAt", "2026-06-05T12:00:00Z", "reason", "材料不足"), 200);
+                Map.of("idempotencyKey", "due-within-limit", "publicComment", "补充说明", "dueAt", java.time.Instant.now().plusSeconds(86400L * 5).toString(), "reason", "材料不足"), 200);
         assertThat(dueOk.at("/data/status").asText()).isEqualTo("NEEDS_SUPPLEMENT");
 
         JsonNode notificationSeed = performJson(post("/api/v1/whitelist/me/applications").header("Authorization", bearer("reject-user-token")),
@@ -271,7 +271,7 @@ class WhitelistApiContractTest {
         performJson(patch("/api/v1/whitelist/admin/applications/" + notificationSeed.at("/data/applicationId").asText() + "/request-supplement")
                         .header("Authorization", bearer("admin-token"))
                         .header("X-Test-Notification-Mode", "unavailable"),
-                Map.of("idempotencyKey", "notify-failed-supplement", "publicComment", "补充说明", "dueAt", "2026-06-05T12:00:00Z", "reason", "通知失败审计"), 200);
+                Map.of("idempotencyKey", "notify-failed-supplement", "publicComment", "补充说明", "dueAt", java.time.Instant.now().plusSeconds(86400L * 5).toString(), "reason", "通知失败审计"), 200);
         JsonNode notificationAudit = performJson(get("/api/v1/whitelist/admin/audit-logs").header("Authorization", bearer("admin-token")).param("action", "WHITELIST_NOTIFICATION_FAILED"), 200);
         assertThat(notificationAudit.at("/data/total").asInt()).isGreaterThanOrEqualTo(1);
         JsonNode notificationDetail = performJson(get("/api/v1/whitelist/admin/applications/" + notificationSeed.at("/data/applicationId").asText()).header("Authorization", bearer("admin-token")), 200);
