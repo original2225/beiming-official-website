@@ -47,6 +47,25 @@ PostgreSQL 是正式持久化数据库。所有涉及新增、更新、状态流
 
 公共请求日志表记录 `requestId`、HTTP 方法、路径、操作者、来源 IP、响应码、结果和失败原因。公共审计表记录操作者、角色、权限点、来源 IP、请求编号、目标对象、操作、风险等级、原因、参数摘要、前后状态、结果和失败原因。公共幂等表记录操作者、作用域、幂等键、请求指纹、响应码和响应体。写接口中业务表写入、审计写入、幂等记录和请求日志必须同事务提交；审计或幂等写入失败必须阻断对应写操作。幂等键同一操作者、同一作用域、同一请求指纹返回原结果；同键不同指纹返回 `409/43002`，模块有更细错误码时以模块章节为准。
 
+### 可信网关上下文头必须验签（2026-12-31 安全整改）
+
+后端在 `Authorization: Bearer <token>` 之外还接受一套「可信网关身份头」：网关转发时会注入 `X-Gateway-Internal-Request-Id`、`X-Gateway-Internal-Timestamp`、`X-Gateway-Internal-Signature` 和 `X-Beiming-Actor-UserId`、`X-Beiming-Actor-Roles`、`X-Beiming-Actor-Permissions`，模块据此认定操作者。修复前这些头**没有任何校验**：不带 Authorization，只发 `X-Gateway-Internal-Request-Id` + `X-Beiming-Actor-UserId: fake-owner` + `X-Beiming-Actor-Roles: OWNER` 就能以 OWNER 身份调用 `/api/v1/admin/overview`（实测 200）。
+
+统一后端入口加了 `GatewayContextGuardFilter`（`Ordered.HIGHEST_PRECEDENCE`，只挂 `/api/v1/*`），口径固定为：
+
+| 情形 | 处理 |
+| --- | --- |
+| 请求未带任何网关上下文头（`X-Gateway-Internal-Request-Id` / `X-Beiming-Actor-UserId` / `X-Beiming-Actor-Roles`） | 原样放行，走普通 Bearer 链路 |
+| 带了上下文头且签名校验通过 | 原样放行，模块按已认证主体处理 |
+| 带了上下文头但校验不通过（缺签名、签名格式非 `[a-f0-9]{64}`、签名不符、签名时间戳超出 ±5 分钟、密钥未配置） | 入口把所有 `X-Beiming-Actor-*` 与 `X-Gateway-Internal-*` 头从请求里剥掉；下游只能回落 Bearer 真实会话，没有会话就是 `401/41000` |
+
+签名原文固定为 9 个字段按 `
+` 连接后 HMAC-SHA256 的 16 进制小写串，顺序为：`method`（大写）、`path`（含 `/api/v1` 前缀的完整 request URI，无查询串）、`requestId`、`userId`、`roles`（逗号连接）、`permissions`（逗号连接）、`timestamp`（ISO-8601）、`minecraftId`（无则空串）、`minecraftUuid`（无则空串）。
+
+密钥取自 `api-gateway.internal-signing-secret`（环境变量 `BEIMING_GATEWAY_SIGNING_SECRET`）：`application.yml` 给本地/测试默认值 `local-test-gateway-signing-secret`，`application-prod.yml` 强制无默认值，缺失直接启动失败。
+
+错误码：`401/41000`（入口剥头后无会话）、`403/42001`（有会话但角色不够）、`409/43002`（同幂等键不同指纹）。历史上各模块文档里写的「可信网关身份头」一律指**已通过上述验签**的上下文头；伪造头的请求不再被判为已认证。
+
 ## 模块清单
 
 | 模块 | 路径前缀 | 当前承载 | 路由数 |
